@@ -35,7 +35,9 @@ Patches on top of stock 1.07 (addresses in the unpacked image, loaded at 0x0C080
     reset literal 0x0C08AAE0 -> reset_stub, delete's erase literals 0x0C088C58 / 0x0C08917C -> erase_stub, the MARK
     command handler literal 0x0C08F78C -> cmd_stub, the PAD_INFO save's bsr to its table check (0x0C089E1A) ->
     reval_stub (in the dead filename helper; pad_fp moved out of it); the copy / exchange stubs and the tick stub
-    call chop_xop / chop_tick. CHOP_STAGE=A builds test build A: the menu only, none of these hooks
+    call chop_xop / chop_tick; its slots (up to 3 chopped banks) in 4 KB taken from the bottom of Roland's heap (the
+    heap's start word 0x0C138F50 raised from 0x0CE33C54 to 0x0CE34C54). CHOP_STAGE=A builds test build A: the menu
+    only, none of these hooks
 
 usage: python3 src/tools/build.py official/sp404sx_up.bin [-o out/sp404sx_up.bin]
        CHOP_STAGE=A python3 src/tools/build.py ...   (chop mode test build A: its menu only)
@@ -210,6 +212,12 @@ CMD_PTR, CMD_FN, CMD_LOAD = 0x0C08F78C, 0x0C088D78, 0x0C08F6DA
 # the PAD_INFO save 0x0C089DE4 calls its table check 0x0C089C44 with `bsr; nop`; the check's only other caller is the
 # PAD_INFO load (0x0C08A4E0), which is left alone
 REVAL_SITE, REVAL_OLD, REVAL_FN = 0x0C089E1A, bytes.fromhex('bf13 0009'), 0x0C089C44
+# Roland's heap is [end of .bss 0x0CE33C54, kernel pool 0x0CFA0000), its bounds in two words read only by the
+# allocator 0x0C0EFF70's first-call set-up (0x0C0EFF9E); it hands out blocks from the top down. Chop mode's slots take
+# CHOPRAM_LEN bytes from its bottom (link.ld region chopram) by raising the start word: build B only.
+HEAP_LO, HEAP_HI = 0x0C138F50, 0x0CFA0000
+HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, literal) of the start / limit word's address
+CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
 CHR_DATA = ('chrk', 'chrg')                      # areas holding only chromatic tables, texts and state (no code)
 CF = '-m4-nofpu -mb -Os -ffreestanding -fno-pic -fno-builtin -nostdlib -fno-asynchronous-unwind-tables -fno-jump-tables'.split()
 
@@ -532,6 +540,12 @@ def build(official):
         d = (syms['reval_stub'] - (REVAL_SITE + 4)) // 2
         assert syms['reval_stub'] % 2 == 0 and 0 <= d < 0x800
         new[REVAL_SITE - BASE:REVAL_SITE - BASE + 2] = struct.pack('>H', 0xB000 | d)   # bsr reval_stub
+        assert u32(img, HEAP_LO + 4) == HEAP_HI and not const_loads_into(img, HEAP_LO, HEAP_LO + 8, []) and \
+            sorted(const_loads_into_value(img, HEAP_LO) + const_loads_into_value(img, HEAP_LO + 4)) == HEAP_LOADS and \
+            [BASE + i for i in range(0, len(img) - 3, 2) if struct.unpack('>I', img[i:i + 4])[0] in (HEAP_LO, HEAP_LO + 4)] == \
+            [t for _, t in HEAP_LOADS], 'heap bounds'
+        assert syms['chop_tab'] == CHOPRAM and syms['chop_st'] < CHOPRAM, 'chop slots'
+        put32(new, HEAP_LO, CHOPRAM, CHOPRAM + CHOPRAM_LEN)       # Roland's heap starts above the slots
     new[TEST_GATE - BASE:TEST_GATE - BASE + 2] = struct.pack('>H', TEST_GATE_NEW)
     assert img[LED_RANGE - BASE:LED_RANGE - BASE + 6] == LED_RANGE_OLD, 'TIME/BPM LED range check not found'
     new[LED_RANGE - BASE:LED_RANGE - BASE + 2] = struct.pack('>H', LED_RANGE_NEW)
@@ -627,7 +641,8 @@ def build(official):
                {x - BASE for n, lo, hi, slot, ret0 in EXTRA for x in (*range(lo, lo + len(extra[n])), *(x for s in slots_of(slot) for x in range(s, s + 4)))} | {TEST_GATE - BASE, TEST_GATE - BASE + 1, LED_RANGE - BASE + 1, REFRESH_RANGE - BASE + 1, LED_BLINK - BASE + 1} |
                {a - BASE + 1 for a, _, _ in VERSION_TEXT} |
                set(range(VT - BASE, VT - BASE + len(vt))) | set(range(vtd - BASE, vtd - BASE + len(vtdata))) |
-               {a - BASE + k for a in chop_hooks for k in range(4)} | ({REVAL_SITE - BASE, REVAL_SITE - BASE + 1} if CHOP_FULL else set()))
+               {a - BASE + k for a in chop_hooks for k in range(4)} |
+               ({REVAL_SITE - BASE, REVAL_SITE - BASE + 1, *range(HEAP_LO - BASE, HEAP_LO - BASE + 4)} if CHOP_FULL else set()))
     assert set(diff) <= allowed, [hex(BASE + d) for d in diff if d not in allowed]
     info = dict(extra={n: len(b) for n, b in extra.items()}, dev=len(dev), cave=len(cave), dump=len(dump), diff=len(diff), rewritten=rewritten, seen=sorted(seen),
                 stubs=dict(disp=disp_stub, ev=ev_stub, fill_fwd=fill_fwd, fill_rev=fill_rev, dump_ok=dump_ok),

@@ -84,6 +84,7 @@ static int job_copy_tick(void){ job_copy(); ticks(1); return 0; }   /* the backg
 static void refresh(void){ shbuf[0]=0; mute_page_refresh(0, mock_pg); }
 
 int main(){
+  chop_st.init = 1;                              /* (build B: the first tick past the UI guard has cleared chop mode's slots) */
   /* ---- opening */
   mock_cur=-1; mock_shift=1;
   CHECK(btn(BTN_MARK,1) && !mute_st.open, "SHIFT + MARK with no current pad: Roland's, no menu");

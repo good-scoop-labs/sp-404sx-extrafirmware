@@ -39,13 +39,13 @@ static void reset_entry(int pad) {                      /* Roland's 0x0C089BFC: 
 static int resets[120];                                  /* entry resets that reached Roland's table */
 static void orig_reset(int pad) { resets[pad]++; reset_entry(pad); }
 /* ---- the card: our settings files, and the sample files (named after their pad) */
-static char fname[8][40]; static unsigned char fdata[8][600]; static int flen[8], fpos[8], fwrites, fw[8], fseq[8];
+static char fname[8][40]; static unsigned char fdata[8][1600]; static int flen[8], fpos[8], fwrites, fw[8], fseq[8];
 static int slot_of(const char *p) { for (int i = 0; i < 8; i++) if (!strcmp(fname[i], p)) return i; for (int i = 0; i < 8; i++) if (!fname[i][0]) { strcpy(fname[i], p); return i; } abort(); }
 static void lk(int n) {}
 static int cr(const char *p) { int s = slot_of(p); flen[s] = 0; fpos[s] = 0; return s; }
 static int op(const char *p, int m) { for (int i = 0; i < 8; i++) if (!strcmp(fname[i], p) && flen[i]) { fpos[i] = 0; return i; } return -1; }
 static int rd(int f, void *b, int n) { int k = flen[f] - fpos[f]; if (k > n) k = n; if (k < 0) k = 0; memcpy(b, fdata[f] + fpos[f], k); fpos[f] += k; return k; }
-static int wr(int f, const void *b, int n) { if (fpos[f] + n > 600) abort(); memcpy(fdata[f] + fpos[f], b, n); fpos[f] += n; if (fpos[f] > flen[f]) flen[f] = fpos[f]; fwrites++; fw[f]++; fseq[f] = fwrites; return n; }
+static int wr(int f, const void *b, int n) { if (fpos[f] + n > 1600) abort(); memcpy(fdata[f] + fpos[f], b, n); fpos[f] += n; if (fpos[f] > flen[f]) flen[f] = fpos[f]; fwrites++; fw[f]++; fseq[f] = fwrites; return n; }
 static int cardok(void) { return 1; }
 static unsigned char smp[120];                           /* a sample file exists for this pad number */
 static int opens[120], bad_close;                        /* handles open on each pad's file (2 per loaded buffer) */
@@ -119,6 +119,7 @@ static int hf(int p) { return ((int *)(heads[p] + 90152))[0] >= 0 ? held[p].file
 static int fails = 0;
 #define CHECK(c, what) do { int ok_ = (c); printf("%s: %s\n", ok_ ? "ok  " : "FAIL", what); if (!ok_) fails++; } while (0)
 static const char *CPATH = "/ROLAND/SP-404SX/SMPL/CHOP.BIN";
+static int file_of(const char *p) { for (int i = 0; i < 8; i++) if (!strcmp(fname[i], p) && flen[i]) return i; return -1; }
 /* ---- the play page */
 static int pevs; static struct event last; static int pev_orig(void *page, struct event *e) { pevs++; last = *e; return 0; }
 static int ev(int type, int id, int val) { struct event e = { type, (unsigned char)id, (signed char)val }; int n = pevs; mock_page[0] = VT_PLAY; mute_page_event(0, &e, pev_orig); return pevs > n; }
@@ -160,7 +161,7 @@ static void new_card(void) {
   for (int p = 0; p < 120; p++) { reset_entry(p); padptr[p] = padinfo + p * 32; ((int *)(heads[p] + 90152))[0] = ((int *)(heads[p] + 90152))[1] = -1; held[p].file = -1; }
   /* bank C (pads 24..35): 24, 26, 27, 29, 31 hold samples; 26 is the source in most cases */
   sample(24, 3, 0, 0, 2); sample(26, 20, 4096 + 512, 1600512, 2); sample(27, 5, 0, 0, 1); sample(29, 7, 0, 0, 2); sample(31, 9, 0, 0, 2);
-  sample(2, 4, 0, 0, 2); sample(50, 12, 0, 0, 2); sample(55, 6, 0, 0, 2);
+  sample(2, 4, 0, 0, 2); sample(50, 12, 0, 0, 2); sample(55, 6, 0, 0, 2); sample(84, 5, 0, 0, 2);
   roland_load(); work(3);
   memcpy(snap, padinfo, sizeof snap);
   memset(resets, 0, sizeof resets); memset(stopped, 0, sizeof stopped); bad_close = 0;
@@ -179,14 +180,21 @@ static int own(int p) {                                  /* pad p is its own pad
   if (!smp[p]) return hf(p) < 0;
   return hf(p) == p && held[p].start == w[2] && held[p].end == w[3] && heads[p][90168] == p;
 }
+/* the slot of a chopped bank, in our table or in a copy of CHOP.BIN (0: not chopped) */
+static struct chop *slot_in(struct chopf *f, int bank) { for (int s = 0; s < CHOP_SLOTS; s++) if (f->s[s].on && f->s[s].bank == bank) return &f->s[s]; return 0; }
+static struct chop *cb(int bank) { return slot_in(&chop_tab, bank); }
+static int nchopped(void) { int k = 0; for (int s = 0; s < CHOP_SLOTS; s++) k += chop_tab.s[s].on != 0; return k; }
+static int todo_left(void) { return (chop_st.todo[0] | chop_st.todo[1] | chop_st.todo[2] | chop_st.todo[3]) != 0; }
+static struct chopf cfile;
+static struct chopf *card_chop(void) { memcpy(&cfile, fdata[file_of(CPATH)], sizeof cfile); return &cfile; }
 /* pads first..first+n-1 are the n equal slices of src's region; the pads above are their own */
 static int sliced(int src, int n) {
   const unsigned *sw = (const unsigned *)(snap + src * 32); const unsigned char *se = snap + src * 32;
-  int first = src / 12 * 12; unsigned a = sw[2], len = (sw[3] - sw[2]) / n;
-  if (!chop_tab.on || !chop_st.ready || chop_tab.bank != src / 12 || chop_tab.src != src || chop_tab.n != n) return 0;
+  int first = src / 12 * 12; unsigned a = sw[2], len = (sw[3] - sw[2]) / n; struct chop *t = cb(src / 12);
+  if (!t || !(chop_st.ready >> (t - chop_tab.s) & 1) || t->src != src || t->n != n) return 0;
   for (int i = 0; i < n; i++) {
     int p = first + i; const unsigned char *e = padptr[p]; const unsigned *w = (const unsigned *)e;
-    if (e != chop_tab.sh[i]) return 0;
+    if (e != t->sh[i]) return 0;
     if (w[0] != sw[0] || w[1] != sw[1] || w[2] != a || (i == n - 1 ? w[3] != sw[3] : (w[3] - a > len + 4 || w[3] - a + 4 < len)) || (w[2] - sw[2]) % 4) return 0;
     if (e[16] != se[16] || e[17] != se[17] || e[18] != 0 || e[19] != 1 || e[20] != se[20] || e[21] != se[21] || e[22] != se[22] || e[23] != se[23] || w[6] != sw[6] || w[7] != sw[7]) return 0;
     if (hf(p) != src || held[p].start != w[2] || held[p].end != w[3] || heads[p][90168] != p) return 0;
@@ -202,7 +210,6 @@ static void copy_roland_save(void) {                     /* Roland's PAD_INFO sa
 }
 static int job_calls; static int job_ok(void) { job_calls++; return 0; }
 static int erased = -1; static void orig_erase(int pad) { erased = pad; }
-static int file_of(const char *p) { for (int i = 0; i < 8; i++) if (!strcmp(fname[i], p) && flen[i]) return i; return -1; }
 
 int main(void) {
   /* ---- the menu */
@@ -250,17 +257,17 @@ int main(void) {
   CHECK(req(K_PANEL, 33) && req(K_PANEL, 24), "  until the slices are in place, every pad of the bank still plays");
   { int p0 = posts; tick(); CHECK(posts == p0 + 1 && queued == 1, "the next tick posts the MARK command with our argument"); tick(); tick(); CHECK(posts == p0 + 1, "  once, while it is on its way"); }
   { int l0 = load_calls; run_cmds();
-    CHECK(chop_st.ready && chop_tab.on && padptr[24] == chop_tab.sh[0] && padptr[31] == chop_tab.sh[7] && padptr[32] == padinfo + 32 * 32 && load_calls == l0,
+    CHECK(chop_st.ready && cb(2) && padptr[24] == cb(2)->sh[0] && padptr[31] == cb(2)->sh[7] && padptr[32] == padinfo + 32 * 32 && load_calls == l0,
           "first command: the 8 slices' entries are in place, pads 9..12 keep theirs; no card access yet");
     CHECK(!playing[24] && !playing[26] && playing[33] && playing[50] && hf(24) < 0 && hf(31) < 0 && own(32), "  the slices' pads are stopped and unloaded; other pads play on"); }
   { int ok = 1; for (int i = 0; i < 8; i++) { int l0 = load_calls; tick(); run_cmds(); if (load_calls - l0 != 1 || hf(24 + i) != 26) ok = 0; if (i < 7 && hf(25 + i) >= 0) ok = 0; }
     CHECK(ok, "then one head buffer per tick, each from the source's file"); }
-  { int p0 = posts; work(5); CHECK(posts == p0 && !chop_st.todo, "nothing more is posted when all are loaded"); }
+  { int p0 = posts; work(5); CHECK(posts == p0 && !todo_left(), "nothing more is posted when all are loaded"); }
   CHECK(sliced(26, 8), "pads 1..8: 8 equal slices of the region, in order, 4-byte steps, GATE on, LOOP off, the rest as the source's");
   CHECK(table_same() && no_resets(), "Roland's PAD_INFO table is untouched");
   CHECK(handles_ok() && opens[26] == 16 && !opens[24] && !opens[27], "file handles: the source's file 8 times, the hidden pads' files closed");
   { int ok = 1; for (int i = 0; i < 8; i++) if (vari_tab.e[24 + i].pos != 7 || mute_st.g[24 + i] != 3 || pan_tab.v[24 + i] != -20) ok = 0;
-    CHECK(ok && chop_tab.real[0][0] == -5 && chop_tab.real[1][3] == 9 && chop_tab.real[2][5] == 33 && chop_tab.real[0][2] == 7, "the slices have the source's speed, mute group and pan; the pads' own are kept aside"); }
+    CHECK(ok && cb(2)->real[0][0] == -5 && cb(2)->real[1][3] == 9 && cb(2)->real[2][5] == 33 && cb(2)->real[0][2] == 7, "the slices have the source's speed, mute group and pan; the pads' own are kept aside"); }
   /* what can be triggered in the chopped bank (as in a chromatic bank): pads and MIDI play the slices only */
   CHECK(req(K_PANEL, 24) && req(K_PANEL, 31) && req(K_MIDI, 28), "a slice's pad plays (panel, MIDI)");
   { int r0 = mock_reqs; int r = chr_request(0, K_PANEL, 32, 100);
@@ -268,8 +275,8 @@ int main(void) {
   CHECK(!req(K_PANEL, 35) && !req(K_MIDI, 33), "  pad 12, and MIDI on the SP's own channel to a pad above the slices: the same");
   CHECK(req(2, 33), "  pattern playback still plays it (as in a chromatic bank: patterns use normal pads)");
   CHECK(req(K_PANEL, 36) && req(K_PANEL, 23) && req(K_MIDI, 2), "pads of other banks play as usual");
-  CHECK(PAD_E(25)[22] == 2 && pad_fp(25) == 0 && pad_fp(26) == chop_tab.fp, "pan's channel lookup sees the slice; fingerprints see the pads' own samples");
-  work(12); CHECK(file_of(CPATH) >= 0 && flen[file_of(CPATH)] == (int)sizeof chop_tab + 4, "CHOP.BIN is written about a second later (table + checksum)");
+  CHECK(PAD_E(25)[22] == 2 && pad_fp(25) == 0 && pad_fp(26) == cb(2)->fp, "pan's channel lookup sees the slice; fingerprints see the pads' own samples");
+  work(12); CHECK(file_of(CPATH) >= 0 && flen[file_of(CPATH)] == (int)sizeof chop_tab + 4 && sizeof chop_tab == 4 + CHOP_SLOTS * sizeof(struct chop), "CHOP.BIN is written about a second later (table + checksum)");
   { int w0 = fwrites; work(30); CHECK(fwrites == w0, "  once"); }
 
   /* ---- the menu on a chopped bank */
@@ -285,19 +292,19 @@ int main(void) {
   knob(2, 0); confirm(); CHECK(!chop_st.go, "  CTRL 3 turned there, CTRL 2 not: REC does nothing of ours");
   open_menu(33); knob(1, 100); knob(1, 0); confirm(); CHECK(!chop_st.go, "  CTRL 2 to EqL and back to OFF there: REC does nothing of ours (the bank stays chopped)");
   open_menu(33); knob(1, 100); CHECK(!mock_led[LED_REC], "  CTRL 2 to EqL there: REC doesn't blink (one chopped sample per bank)");
-  confirm(); CHECK(!chop_st.go && chop_tab.src == 26, "  and REC doesn't chop pad 10 in its place");
+  confirm(); CHECK(!chop_st.go && cb(2)->src == 26, "  and REC doesn't chop pad 10 in its place");
   knobs[2] = 127;
   /* a slice edited with Roland's tools (through its pointer), its speed changed */
   ((unsigned *)padptr[25])[2] += 4000; padptr[25][16] = 50; r_fillhead(heads[25]); vari_tab.e[25].pos = -9;
   open_menu(25); knob(2, 127 * 6 / 10); CHECK(chop_st.m_n == 8, "  CTRL 3 back on 8"); confirm();
   CHECK(!chop_st.go, "  same count confirmed again: edited slices stay");
   work(15);
-  { struct chop f; memcpy(&f, fdata[file_of(CPATH)], sizeof f);
-    CHECK(((unsigned *)f.sh[1])[2] == ((unsigned *)chop_tab.sh[1])[2] && f.sh[1][16] == 50 && f.cur[0][1] == -9 && f.real[0][1] == 0 && table_same(), "the edit and the slice's speed are saved in CHOP.BIN, not in PAD_INFO"); }
+  { struct chop *f = slot_in(card_chop(), 2);
+    CHECK(f && ((unsigned *)f->sh[1])[2] == ((unsigned *)cb(2)->sh[1])[2] && f->sh[1][16] == 50 && f->cur[0][1] == -9 && f->real[0][1] == 0 && table_same(), "the edit and the slice's speed are saved in CHOP.BIN, not in PAD_INFO"); }
 
   /* ---- Roland's own work around a chopped bank */
   copy_roland_save();
-  CHECK(padptr[24] == chop_tab.sh[0] && padptr[31] == chop_tab.sh[7] && padptr[32] == padinfo + 32 * 32, "Roland's PAD_INFO save points every pad at its table; the slices are put back right after");
+  CHECK(padptr[24] == cb(2)->sh[0] && padptr[31] == cb(2)->sh[7] && padptr[32] == padinfo + 32 * 32, "Roland's PAD_INFO save points every pad at its table; the slices are put back right after");
   chop_reset(27, orig_reset); chop_reset(26, orig_reset); CHECK(no_resets(), "an entry reset by number for a slice's pad doesn't reach Roland's table");
   chop_reset(33, orig_reset); CHECK(resets[33] == 1, "  for any other pad it does"); memcpy(padinfo, snap, sizeof snap); resets[33] = 0;
   ((unsigned *)padptr[30])[3] = ((unsigned *)padptr[30])[2] + 100; r_fillhead(heads[30]);
@@ -321,7 +328,7 @@ int main(void) {
   tick();
   CHECK(chop_st.go == 2 && !chop_st.ready, "first tick: CHOP.BIN read and found good, the sample task is asked");
   work(12);
-  CHECK(chop_st.ready && padptr[25] == chop_tab.sh[1] && ((unsigned *)padptr[25])[2] == ((unsigned *)snap)[26 * 8 + 2] + (1600512 - 4608) / 8 / 4 * 4 + 4000 && padptr[25][16] == 50,
+  CHECK(chop_st.ready && padptr[25] == cb(2)->sh[1] && ((unsigned *)padptr[25])[2] == ((unsigned *)snap)[26 * 8 + 2] + (1600512 - 4608) / 8 / 4 * 4 + 4000 && padptr[25][16] == 50,
         "the bank is chopped again, with the edited slice");
   CHECK(hf(25) == 26 && held[25].start == ((unsigned *)padptr[25])[2] && hf(30) < 0 && hf(31) == 26 && table_same() && no_resets() && handles_ok(), "  buffers from the source's file; the too-short slice stays silent");
   CHECK(vari_tab.e[25].pos == -9 && vari_tab.e[24].pos == 7 && mute_st.g[27] == 3 && pan_tab.v[29] == -20, "  the slices' speed / group / pan are back");
@@ -333,11 +340,11 @@ int main(void) {
   CHECK(chop_st.go == 1 && chop_st.r_src == 26 && chop_st.r_n == 4, "menu on a slice, C 4, REC: a request for the bank's source");
   work(14);
   CHECK(sliced(26, 4) && !playing[25] && table_same() && no_resets() && handles_ok(), "4 slices on pads 1..4; pads 5..12 are their own again, loaded from their own files");
-  CHECK(vari_tab.e[28].pos == 0 && mute_st.g[27] == 3 && pan_tab.v[29] == 33 && vari_tab.e[24].pos == 7 && chop_tab.real[0][0] == -5, "  their own speed / group / pan too");
+  CHECK(vari_tab.e[28].pos == 0 && mute_st.g[27] == 3 && pan_tab.v[29] == 33 && vari_tab.e[24].pos == 7 && cb(2)->real[0][0] == -5, "  their own speed / group / pan too");
   /* one chopped sample per bank: pad 8 (above the slices) can't be chopped in place of pad 3's sample */
   chop(31, 2); CHECK(!chop_st.go, "another source in the chopped bank (pad 8): refused, the bank stays chopped");
   open_menu(24); knob(1, 0); confirm(); work(16);
-  CHECK(!chop_tab.on && own(31) && req(K_PANEL, 33), "  off first (CTRL 2 OFF + REC on a slice): pads above play again");
+  CHECK(!cb(2) && own(31) && req(K_PANEL, 33), "  off first (CTRL 2 OFF + REC on a slice): pads above play again");
   chop(31, 2); work(20);
   CHECK(sliced(31, 2) && own(26) && own(27) && own(31) && vari_tab.e[24].pos == 0 && vari_tab.e[26].pos == 7 && table_same() && handles_ok(), "another source in the same bank (pad 8, 2 slices): pads 1..2 slices of it, pad 8 itself untouched");
   CHECK(opens[31] == 6 && mute_st.g[24] == 0 && pan_tab.v[24] == 0, "  (its file: own buffer + 2 slices; the slices have its speed / group / pan)");
@@ -345,17 +352,30 @@ int main(void) {
   chop_erase(31, orig_erase); CHECK(erased == -1, "  delete on that source: not passed on");
   prm[60] = 31; prm[61] = 50; CHECK(chop_xop(job_ok, 1) == 1, "  exchange with it: refused"); CHECK(chop_xop(job_ok, 0) == 0, "  copy of it: Roland's");
 
-  /* ---- another bank: the first one goes back first */
-  chop(50, 12); tick(); run_cmds();
-  CHECK(!chop_st.ready && !chop_tab.on && chop_st.go == 1 && padptr[24] == padinfo + 24 * 32, "chop in another bank: first command removes the old slices");
-  work(30);
-  CHECK(sliced(50, 12) && own(24) && own(25) && vari_tab.e[24].pos == -5 && table_same() && no_resets() && handles_ok() && opens[50] == 24, "then bank E is chopped in 12; bank C's pads are their own, with their speed");
-
-  /* ---- off: CTRL 2 to OFF + REC, and SHIFT + MARK + CANCEL */
+  /* ---- several banks at once (CHOP_SLOTS = 3), each with its own slices; the others untouched */
+  chop(50, 12); work(30);
+  CHECK(sliced(50, 12) && sliced(31, 2) && nchopped() == 2 && table_same() && no_resets() && handles_ok() && opens[50] == 24, "another bank (E, 12 slices): chopped too, bank C keeps its 2 slices");
+  CHECK(!req(K_PANEL, 26) && req(K_PANEL, 59) && req(K_PANEL, 25), "  each bank plays its own slices only");
+  chop(2, 3); work(20);
+  CHECK(sliced(2, 3) && sliced(50, 12) && sliced(31, 2) && nchopped() == 3 && table_same() && handles_ok(), "a third bank (A, 3 slices): three banks chopped");
+  open_menu(84); knob(1, 100); CHECK(!mock_led[LED_REC], "a fourth bank: REC doesn't blink (3 at most)");
+  confirm(); work(10); CHECK(!chop_st.go && !cb(7) && own(84) && nchopped() == 3, "  and REC doesn't chop it");
+  work(12); { struct chopf *f = card_chop(); CHECK(slot_in(f, 0) && slot_in(f, 2) && slot_in(f, 4) && slot_in(f, 4)->n == 12, "CHOP.BIN holds all three"); }
+  copy_roland_save();
+  CHECK(padptr[0] == cb(0)->sh[0] && padptr[24] == cb(2)->sh[0] && padptr[59] == cb(4)->sh[11] && padptr[3] == padinfo + 3 * 32, "Roland's PAD_INFO save: every bank's slices are put back");
+  roland_load(); work(40);
+  CHECK(sliced(2, 3) && sliced(50, 12) && sliced(31, 2) && table_same() && no_resets() && handles_ok(), "power off and on: the three banks are chopped again");
   open_menu(52); knob(1, 0); confirm(); work(16);
-  CHECK(!chop_tab.on && !chop_st.ready && own(48) && own(50) && own(55) && own(59) && opens[50] == 2 && table_same() && handles_ok(), "CTRL 2 OFF + REC: every pad of the bank is its own again");
-  work(12);
-  { struct chop f; memcpy(&f, fdata[file_of(CPATH)], sizeof f); CHECK(f.on == 0, "  and CHOP.BIN says so"); }
+  CHECK(!cb(4) && own(48) && own(50) && own(55) && own(59) && opens[50] == 2 && sliced(2, 3) && sliced(31, 2) && table_same() && handles_ok(), "CTRL 2 OFF + REC on bank E: its pads are their own again, banks A and C stay chopped");
+  work(12); CHECK(!slot_in(card_chop(), 4) && slot_in(card_chop(), 2), "  and CHOP.BIN says so");
+  chop(84, 2); work(12); CHECK(sliced(84, 2) && nchopped() == 3, "a slot free again: bank H can be chopped");
+  work(12); sample(84, 6, 0, 0, 2); memcpy(snap, padinfo, sizeof snap); roland_load(); work(40);
+  CHECK(!cb(7) && own(84) && sliced(2, 3) && sliced(31, 2) && table_same() && handles_ok(), "one bank's source replaced while away: that bank isn't chopped, the others are");
+  open_menu(1); knob(1, 0); confirm(); work(10);
+  open_menu(24); knob(1, 0); confirm(); work(16);
+  CHECK(!nchopped() && !chop_st.ready && own(0) && own(2) && own(24) && own(31) && table_same() && handles_ok(), "(all off)");
+
+  /* ---- off: SHIFT + MARK + CANCEL (CTRL 2 to OFF + REC: above) */
   chop(26, 6); work(20); CHECK(sliced(26, 6), "(chopped again: bank C, 6)");
   mock_cur = 29; mock_bank = 2; mock_shift = 1; btn(BTN_MARK, 1);
   CHECK(mute_st.open, "SHIFT + MARK held: the menu opens");
@@ -368,9 +388,9 @@ int main(void) {
   CHECK(!chop_st.go, "SHIFT + MARK + CANCEL on a bank that isn't chopped: nothing");
 
   /* ---- what can't be chopped */
-  chop(25, 4); work(5); CHECK(!chop_tab.on && !chop_st.go && own(24), "an empty pad: nothing happens");
+  chop(25, 4); work(5); CHECK(!cb(2) && !chop_st.go && own(24), "an empty pad: nothing happens");
   sample(60, 1, 512, 512 + 4 * 2048 * 3 - 4, 2); padptr[60] = padinfo + 60 * 32; memcpy(snap, padinfo, sizeof snap);
-  chop(60, 3); work(5); CHECK(!chop_tab.on && !chop_st.go, "a region too short for 3 slices of the shortest length: nothing happens");
+  chop(60, 3); work(5); CHECK(!cb(5) && !chop_st.go, "a region too short for 3 slices of the shortest length: nothing happens");
   chop(60, 2); work(8); CHECK(sliced(60, 2), "  2 slices fit");
   chop(60, 5); work(8); CHECK(sliced(60, 2), "  asking for 5 then: the 2 slices stay");
 
@@ -399,19 +419,19 @@ int main(void) {
     CHECK(fseq[cf] > fseq[vf], "turning it off: the other files get the pads' own values back first, then CHOP.BIN says off");
     chop(26, 8); work(40); }
   CHECK(sliced(26, 8) && file_of(CPATH) >= 0, "(chopped and saved)");
-  { int f = file_of(CPATH); unsigned char keep[600]; int kl = flen[f]; memcpy(keep, fdata[f], kl);
+  { int f = file_of(CPATH); unsigned char keep[1600]; int kl = flen[f]; memcpy(keep, fdata[f], kl);
     /* the source's sample replaced while the card was away */
     sample(26, 21, 0, 0, 2); memcpy(snap, padinfo, sizeof snap); roland_load(); work(15);
-    CHECK(!chop_tab.on && !chop_st.ready && own(24) && own(26) && table_same(), "source sample changed while away: not chopped");
+    CHECK(!cb(2) && !chop_st.ready && own(24) && own(26) && table_same(), "source sample changed while away: not chopped");
     CHECK(vari_tab.e[24].pos == -5 && pan_tab.v[25] == 11, "  the pads' own speed / pan are put back (the other files held the slices' ones)");
-    { struct chop c; memcpy(&c, fdata[f], sizeof c); CHECK(c.on == 0, "  and CHOP.BIN is written off on the card, so that isn't done again later"); }
+    { CHECK(!slot_in(card_chop(), 2), "  and CHOP.BIN is written off on the card, so that isn't done again later"); }
     sample(26, 20, 4096 + 512, 1600512, 2); memcpy(snap, padinfo, sizeof snap);
     memcpy(fdata[f], keep, kl); flen[f] = kl; fdata[f][200] ^= 1; roland_load(); work(15);
-    CHECK(!chop_tab.on && own(24) && table_same(), "a damaged CHOP.BIN (checksum): not chopped");
+    CHECK(!nchopped() && own(24) && table_same(), "a damaged CHOP.BIN (checksum): not chopped");
     memcpy(fdata[f], keep, kl); flen[f] = kl - 4; roland_load(); work(15);
-    CHECK(!chop_tab.on && own(24), "a short CHOP.BIN: not chopped");
+    CHECK(!nchopped() && own(24), "a short CHOP.BIN: not chopped");
     flen[f] = 0; roland_load(); work(15);
-    CHECK(!chop_tab.on && own(24) && !chop_st.go, "no CHOP.BIN: not chopped");
+    CHECK(!nchopped() && own(24) && !chop_st.go, "no CHOP.BIN: not chopped");
     memcpy(fdata[f], keep, kl); flen[f] = kl; roland_load(); work(15);
     CHECK(sliced(26, 8) && table_same() && no_resets() && handles_ok(), "the good file again: chopped"); }
   /* ---- power-on order. The tick task runs before Roland has loaded PAD_INFO (the start-up load of the other
@@ -419,12 +439,13 @@ int main(void) {
   work(15);
   { int cf = file_of(CPATH), w0 = fwrites; unsigned char keep[sizeof padinfo]; memcpy(keep, padinfo, sizeof keep);
     for (int p = 0; p < 120; p++) { int *h = (int *)(heads[p] + 90152); padptr[p] = padinfo + p * 32; if (h[0] >= 0) { cl(h[0]); cl(h[1]); } h[0] = h[1] = -1; reset_entry(p); }
-    memset(&chop_tab, 0, sizeof chop_tab); memset(&chop_st, 0, sizeof chop_st); queued = 0;   /* RAM as the image has it */
+    memset(&chop_tab, 0xA5, sizeof chop_tab); memset(&chop_st, 0, sizeof chop_st); queued = 0;
+    /* chop_st as the image has it; the tables' RAM (taken from Roland's heap, never cleared by Roland) holds garbage */
     vari_need_load = 1; mock_ui = 0;
     work(25);
     CHECK(!chop_st.go && !chop_st.need && !queued && fwrites == w0 && !vari_need_load, "power-on, UI not up yet: the other tables' tick runs, chop mode does nothing, nothing is written");
     mock_ui = 1; work(25);
-    CHECK(!chop_st.go && !chop_tab.on && fwrites == w0, "UI up, PAD_INFO not loaded yet: CHOP.BIN isn't read against the empty table, nothing is written");
+    CHECK(!chop_st.go && !nchopped() && fwrites == w0, "UI up, PAD_INFO not loaded yet: CHOP.BIN isn't read against the empty table, nothing is written");
     memcpy(padinfo, keep, sizeof keep); mock_ui = 0; roland_load(); work(5);
     CHECK(chop_st.need && !chop_st.go && !chop_st.ready && own(24), "PAD_INFO loaded while the UI isn't up: remembered, not acted on");
     copy_roland_save(); CHECK(padptr[24] == padinfo + 24 * 32, "  (nothing of an old state is live meanwhile)");
@@ -440,14 +461,14 @@ int main(void) {
   chop(26, 3); tick(); queued = 0;
   { int p0 = posts; for (int i = 0; i < 29; i++) tick(); CHECK(posts == p0, "a lost command: not posted again for 3 s"); tick(); tick(); CHECK(posts == p0 + 1 && queued == 1, "  then it is"); }
   run_cmds(); tick(); run_cmds();
-  CHECK(chop_st.ready && chop_st.todo, "(slices in place, buffers still loading)");
+  CHECK(chop_st.ready && todo_left(), "(slices in place, buffers still loading)");
   tick(); roland_load();
   CHECK(queued == 1, "(PAD_INFO reloaded mid-way, a command still on its way)");
   copy_roland_save(); chop_erase(24, orig_erase);
   CHECK(padptr[24] == padinfo + 24 * 32 && erased == 24, "  until the next tick nothing of the old slices is acted on (a save, a delete)"); erased = -1;
   run_cmds(); tick();
-  CHECK(chop_st.go != 1 && !chop_st.todo && own(24) && own(25) && own(26) && table_same() && no_resets() && handles_ok(), "  the command does nothing, the unfinished work is dropped, every pad its own");
-  work(15); CHECK(!chop_tab.on || sliced(26, 3), "  then CHOP.BIN decides");
+  CHECK(chop_st.go != 1 && !todo_left() && own(24) && own(25) && own(26) && table_same() && no_resets() && handles_ok(), "  the command does nothing, the unfinished work is dropped, every pad its own");
+  work(15); CHECK(!cb(2) || sliced(26, 3), "  then CHOP.BIN decides");
   CHECK(table_same() && no_resets() && handles_ok(), "at the end: Roland's table untouched, no entry reset, no handle left open or closed twice");
   printf("%d failures\n", fails);
   return fails != 0;

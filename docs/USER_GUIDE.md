@@ -158,7 +158,7 @@ set with comes up with no group.
 Chop mode cuts one sample into **2 to 12 equal slices** and puts them on pads 1 to 12 of the sample's bank, in
 order. Nothing is copied and nothing is changed: the sample, its start / end points and the other samples of the
 bank stay as they are on the card. While a bank is chopped, the samples on the slices' pads are hidden; they come
-back, with their settings, when chop mode is turned off. One bank can be chopped at a time.
+back, with their settings, when chop mode is turned off. Up to three banks can be chopped at once.
 
 ### Chopping a sample
 
@@ -197,8 +197,9 @@ CTRL 3, press REC.
 
 The bank's pads play their own samples again, with their own points, speed, mute group and pan.
 
-One sample can be chopped per bank: to chop another sample of a chopped bank, turn chop mode off first. Chopping
-a sample in another bank turns the current one off first (one chopped bank at a time for now).
+One sample can be chopped per bank: to chop another sample of a chopped bank, turn chop mode off first. Up to
+three banks can be chopped at once, each with its own slices; with three chopped, REC doesn't blink for a fourth
+until one of them is turned off. Turning one bank off leaves the others chopped.
 
 ### What you can't do with slices
 
