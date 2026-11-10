@@ -465,7 +465,7 @@ CHR(pageenter) int chr_page_enter(void *page, pgfn orig) {
     chr_st.show = 1;
     chr_st.menu = 0;
     mute_st.open = 0;
-    mute_st.eat = 0;                                /* a MARK release owed to the mute menu went elsewhere */
+    mute_st.eat = 0;                                /* a MARK / REC release owed to the mute menu went elsewhere */
     return r;
 }
 CHR(pagerefres) int chr_page_refresh(void *page, pgfn orig) {
@@ -604,9 +604,11 @@ CHR(ratio) static u32 chr_ratio(int pad, u32 r) {
    group, OFF fully left, then 1..10; the display shows OFF / M 1 .. M10 and MARK blinks. MARK closes it; the pad it
    edits plays and keeps it open; any other pad or button closes it and does what it does. Groups are saved in
    MUTEGRP.BIN (below). Roland's button -> LED table (0x0C138B74): MARK = button 36, LED 18. CTRL 2 / CTRL 3 in the
-   menu are chop mode's (chop.c). */
+   menu are chop mode's (chop.c); REC confirms them (button 32, LED 64; on the play page it opens sampling, page 4). */
 #define BTN_MARK 36
 #define LED_MARK 18
+#define BTN_REC  32
+#define LED_REC  64
 #ifndef R_LED
 #define R_LED ((void (*)(int led, int v))0x0C0AD8F4)   /* LED: 0 off, 1 on, 2 blink */
 #endif
@@ -622,6 +624,7 @@ MUTE(num) static char *show_num(int c, int n) {
 MUTE(close) static void mute_close(void) {
     mute_st.open = 0;
     R_LED(LED_MARK, 0);
+    R_LED(LED_REC, 0);
 }
 /* The menu's events (mute_page_event) and display (mute_show) are in chop.c, with chop mode's part of the menu. */
 /* Play page refresh hook (pref_stub): Roland's refresh and C.ON, then the menu over them while it's open. */

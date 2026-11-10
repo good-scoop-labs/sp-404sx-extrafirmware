@@ -140,7 +140,7 @@ Play a pad, then press **SHIFT + MARK** on the main screen: the menu opens for t
 | CTRL 1 | The pad's group: fully left `OFF` (no group), then `M 1` … `M10` turning right |
 | CTRL 2, CTRL 3 | Chop mode (below); the effects don't move while the menu is open |
 
-- **MARK** closes the menu (and confirms a chop mode change, see below).
+- **MARK** closes the menu. A chop mode change is confirmed with **REC** instead (see below).
 - **The pad you're editing** plays as usual and the menu stays open.
 - **Any other pad or button** closes the menu and then does what it normally does.
 - MARK on its own still sets start / end points as on the stock SP-404SX/A.
@@ -164,15 +164,16 @@ back, with their settings, when chop mode is turned off. One bank can be chopped
 
 1. Play the pad, then press **SHIFT + MARK**: the menu opens (the same menu as the mute groups) and MARK blinks.
 2. Turn **CTRL 2** to the right: the display changes from `OFF` to `EqL` (equal slices).
-3. Turn **CTRL 3** to the number of slices: `C 2` … `C12`.
-4. Press **MARK**. About a tenth of a second per slice later, pads 1 to n of the bank play the slices.
+3. Turn **CTRL 3** to the number of slices: `C 2` … `C12`. **REC blinks**: there is a change to confirm.
+4. Press **REC**. About a tenth of a second per slice later, pads 1 to n of the bank play the slices.
 
 The sample is cut **between its start and end points** (the whole sample if you never set them). The pads above
 the last slice keep their own samples. If the slices would be shorter than about a twentieth of a second (a
 tenth for a mono sample), nothing happens.
 
-Closing the menu any other way (another pad, another button) changes nothing, and neither does MARK if you
-didn't turn CTRL 2 or CTRL 3.
+REC blinks only while pressing it would change something; turning the knobs back to the current setting stops
+it. Closing the menu any other way (MARK, another pad, another button) changes nothing. While REC isn't blinking,
+REC closes the menu and opens sampling as usual.
 
 ### Playing and editing slices
 
@@ -182,11 +183,11 @@ group and pan of the sample it was cut from; each of these can then be changed p
 
 A slice's **start and end points and level** are edited with START/END/LEVEL and MARK exactly as on a normal pad.
 Edits stay until you chop again with a **different number** of slices: open the menu on one of the slices, turn
-CTRL 3, press MARK.
+CTRL 3, press REC.
 
 ### Turning it off
 
-- Open the menu on one of the slices, turn **CTRL 2** fully left (`OFF`) and press **MARK**, or
+- Open the menu on one of the slices, turn **CTRL 2** fully left (`OFF`) and press **REC** (it blinks), or
 - on any pad of the chopped bank, hold **SHIFT + MARK** (the menu opens) and press **CANCEL**.
 
 The bank's pads play their own samples again, with their own points, speed, mute group and pan.

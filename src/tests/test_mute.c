@@ -152,6 +152,22 @@ int main(){
   mock_shift=1; CHECK(!btn(BTN_MARK,1) && !mute_st.open, "SHIFT + MARK in the menu: closes it"); mock_shift=0;
   btn(BTN_MARK,0);
 
+  /* chop mode's confirmation: REC blinks once there is something to confirm, and confirms (build A: nothing to do) */
+  open_menu(26); btn(BTN_MARK,0);
+  CHECK(mock_led[LED_REC]==0, "menu open: REC doesn't blink");
+  knob(1,100); CHECK(mock_led[LED_REC]==2, "  CTRL 2 to EqL: REC blinks");
+  CHECK(!btn(BTN_REC,1) && !mute_st.open && mock_led[LED_REC]==0 && mock_led[LED_MARK]==0 && chop_st.go==(CHOP_FULL?1:0),
+        "  REC: confirmed (build A: nothing requested), menu closes, not passed to Roland");
+  CHECK(!btn(BTN_REC,0) && btn(BTN_REC,1) && btn(BTN_REC,0), "  its release is taken, the next REC is Roland's");
+  chop_st.go=0;
+  open_menu(26); btn(BTN_MARK,0);
+  CHECK(btn(BTN_REC,1) && !mute_st.open && last.id==BTN_REC, "REC with nothing to confirm: menu closes, Roland gets REC (sampling)");
+  CHECK(btn(BTN_REC,0), "  and its release");
+  open_menu(26); knob(1,100);                    /* MARK still held from opening */
+  CHECK(!btn(BTN_REC,1) && !btn(BTN_MARK,0) && !btn(BTN_REC,0), "REC confirming with MARK still held: both releases are taken (no start / end point)");
+  CHECK(btn(BTN_MARK,1) && btn(BTN_MARK,0) && btn(BTN_REC,1) && btn(BTN_REC,0), "  after that MARK and REC are Roland's");
+  chop_st.go=0;
+
   open_menu(26); btn(BTN_MARK,0);
   { int r=0; chr_page_enter(0, mock_pg); r=mute_st.open; CHECK(!r, "play page entered again: menu closed"); }
   CHECK(mute_st.g[26]==g70, "the group set stays after closing");

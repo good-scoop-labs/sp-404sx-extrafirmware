@@ -809,10 +809,19 @@ Implementation (vari.c "chromatic mode"):
 - Checks: host tests; patch.py output identical to the build; the web patcher's code run in JavaScriptCore: official
   file accepted, result byte-identical with the release hash, patched file recognised, modified input refused.
 
-## Chop mode, test builds A / B (branch chop-mode; neither on hardware yet)
-A: SHA-256 7a205b9e..., MD5 6c737c19...; B: SHA-256 d68e252e..., MD5 afebf690... (GCC 13.3.0 Ubuntu / binutils 2.42;
-the same toolchain rebuilds v2.20 byte for byte). Earlier files of the same day (A 7ec0997e..., B a0f41eb7... /
-856c3af6...) are superseded: that B could overwrite the speed / mute group / pan files at power-on (below).
+## Chop mode, test builds A / B (branch chop-mode; the REC builds not on hardware yet)
+A: SHA-256 d83335158276230a..., MD5 455ecbc2...; B: SHA-256 fd14cc887bd869f1..., MD5 8416a5d2... (GCC 13.3.0 /
+binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). Superseded: the MARK-confirm files A 7a205b9e... /
+B d68e252e... (B tried once on hardware: MARK, meant to confirm a chop, set a start / end point instead; MARK had
+stopped blinking before it was pressed, so the menu had already closed, cause not found), and earlier ones of the
+same day (A 7ec0997e..., B a0f41eb7... / 856c3af6...: that B could overwrite the speed / mute group / pan files at
+power-on, below).
+- Confirming with REC (owner's change after that test): CTRL 2 / CTRL 3 changes are confirmed with REC (button 32,
+  LED 64 from Roland's button -> LED table; the play page's handler opens sampling, page 4, with it). REC blinks
+  while chop_pend() says confirming would change something; REC then confirms and closes the menu, press and release
+  taken. REC with nothing to confirm closes the menu and is Roland's (sampling as usual). MARK in the menu only
+  closes it. mute_st.eat is now a set of owed releases (EAT_MARK, EAT_REC), so a REC confirm while the opening MARK
+  is still held owes both.
 - Owner's design: non-destructive chop, in the SHIFT + MARK menu's reserved knobs. CTRL 2: OFF / equal slices / auto
   (transients, later); CTRL 3: 2..12 slices; between the sample's start and end points; slices on pads 1..n of the
   bank; the bank's other samples hidden, not lost; each slice a normal pad (polyphony, varispeed, patterns, MIDI,
@@ -880,9 +889,9 @@ the same toolchain rebuilds v2.20 byte for byte). Earlier files of the same day 
     last changed (found by checksum each tick, so edits made with Roland's START/END/LEVEL count), before the other
     files when a bank was just chopped, after them when turned off.
   - Menu (mute_page_event / mute_show moved into chop.c): CTRL 2 OFF below 43, EqL above (right third kept for
-    auto); CTRL 3 C 2 .. C12 in 11 zones; the display shows the knob last turned. Nothing happens until MARK, and
-    only if CTRL 2 / CTRL 3 were turned: on a slice OFF = off, another count = re-slice its source; on another pad
-    EqL = chop that pad. SHIFT + MARK + CANCEL (CANCEL while both are still held from opening) = the bank's chop
+    auto); CTRL 3 C 2 .. C12 in 11 zones; the display shows the knob last turned. Nothing happens until REC (blinking
+    only while there is something to confirm: CTRL 2 / CTRL 3 turned, and on a slice OFF = off, another count =
+    re-slice its source; on another pad EqL = chop that pad); MARK closes without confirming. SHIFT + MARK + CANCEL (CANCEL while both are still held from opening) = the bank's chop
     mode off.
 - Power-on order and recovery, traced. The task that starts everything else (entry 0x0C0F1558) first runs
   0x0C0F127C: up to 30 x 100 ms (0x0C0ED4AC) for the card (0x0C0EF484), then the **update check 0x0C0F0F78**
@@ -906,17 +915,19 @@ the same toolchain rebuilds v2.20 byte for byte). Earlier files of the same day 
   marked unsaved; had Roland's load come more than a second later, the speed / group / pan files would have been
   written from those emptied tables. Now load_stub stores 2 and CHOP.BIN is read only then (chop_st.need); the
   start-up tick doesn't touch it. A bank written off at a real load is written off on the card too.
-- Space: the vtable block is a new area `vt` (3340 B: 2764 B code + 532 B data in B); CPageTestVer methods 2..3 =
+- Space: the vtable block is a new area `vt` (3340 B: 2796 B code + 532 B data in B); CPageTestVer methods 2..3 =
   `chopv` (280 B; its pool is used by chrl and chrw, which chra calls too: POOL_SPANS + branches allowed from other
   test page areas). pad_fp moved from the filename helper to vt (the helper holds reval_stub, in bsr range of the
-  save). 500 B left in B. build.py checks the block's ends, every pointer into it (stock and patched), each new
+  save). For REC: chop_pend in chopv, chop_live moved chopv -> chrd, chop_count pand -> led. 360 B left in B
+  (vt 12, chopv 28, led 20, chrd 16, mutea 16, pand 0, helper 40, ...). build.py checks the block's ends, every pointer into it (stock and patched), each new
   literal's value and load sites, and that nothing lands on the bsr's delay slot.
 - Stages (CHOP_STAGE=A python3 src/tools/build.py ...; default B). A = the menu only: the vtable block in use (the
   play page's event hook and the menu's display run from it on every event), pan_fill's channel lookup through the
   pointer table, nothing else: no hook, no pad touched, nothing saved. B = everything above. Unpacked images: A
-  differs from v2.20 only in vt, pand, chopv, led, chra and two literals (chri, chrw); B from A in those, the four
+  differs from v2.20 only in vt, pand, chopv, led, chra, chrd, mutea and two literals (chri, chrw) (chrd and mutea
+  since REC, from the link map); B from A in those, the four
   Roland literals, the bsr, the helper, the tick stub's literal and pad_fp's callers' literals.
-- Host test test_chop (102 checks) against a model of the Roland parts (table + pointers, head buffers with handles
+- Host test test_chop (118 checks) against a model of the Roland parts (table + pointers, head buffers with handles
   and the reset-on-close, MARK command, save, card): menu zones and texts; request / post / one step per tick;
   slices' entries, points (also 20000 random regions x 2..12), buffers and handles; Roland's table byte-identical
   throughout and never reset; speed / group / pan in and out; edits saved and reloaded; fewer slices; another
@@ -935,10 +946,11 @@ the same toolchain rebuilds v2.20 byte for byte). Earlier files of the same day 
   of the new code.
 - To check on hardware, A (first; the unit must boot and behave as v2.20): boot with and without a card; play page
   buttons and knobs; SHIFT + MARK menu: CTRL 1 as before, CTRL 2 `OFF` / `EqL` (is `EqL` readable?), CTRL 3 `C 2` ..
-  `C12`, MARK closes, MARK blinks; SHIFT + MARK + CANCEL closes; mute groups, pan (mono and stereo pads), varispeed,
+  `C12`, MARK blinks and closes, REC blinks once CTRL 2 is at `EqL` (is it the REC light?), REC then closes
+  without opening sampling, REC with nothing blinking opens sampling; SHIFT + MARK + CANCEL closes; mute groups, pan (mono and stereo pads), varispeed,
   chromatic mode as before.
 - To check on hardware, B (with a backup of the card): boot; MARK alone still sets points; chop a stereo and a mono
-  sample into 2, 8, 12: each pad plays its slice at once, several at a time, with the source's speed and pan; the
+  sample into 2, 8, 12 with REC (MARK in the menu sets no point): each pad plays its slice at once, several at a time, with the source's speed and pan; the
   other pads of the bank silent for a moment only while loading; a pattern with the slices; MIDI; edit a slice's
   start / end / level, GATE, LOOP, REVERSE, power cycle: still there; fewer slices: pads above are their own samples
   again; another bank; OFF by CTRL 2 and by SHIFT + MARK + CANCEL: the bank exactly as before (samples, points,

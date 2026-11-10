@@ -45,11 +45,11 @@ SECTIONS {
   .wsp : { *(.rodata.wsp) . = ALIGN(4); } > wsp
   .helper : { *(.text.helper) . = ALIGN(4); } > helper
   .midi : { *(.text.midi) . = ALIGN(4); } > midi
-  .led : { *(.text.chrpagerefres) *(.text.led) *(.text.chopreset) *(.text.chopsum) . = ALIGN(4); } > led
+  .led : { *(.text.chrpagerefres) *(.text.led) *(.text.chopreset) *(.text.chopsum) *(.text.chopcount) . = ALIGN(4); } > led
   .dev : { *(.text.dev) . = ALIGN(4); } > dev
   .chra : { *(.text.panfill) *(.text.choperase) . = ALIGN(4); } > chra
   .chrb : { *(.text.chrratio) . = ALIGN(4); } > chrb
-  .chrd : { *(.text.chrkeyof) *(.text.chrstop) *(.text.chrsave) *(.text.mutedue) *(.text.chrknob) *(.text.chrholdclr) *(.text.chrmenuev) *(.text.chrgate) . = ALIGN(4); } > chrd
+  .chrd : { *(.text.choplive) *(.text.chrkeyof) *(.text.chrstop) *(.text.chrsave) *(.text.mutedue) *(.text.chrknob) *(.text.chrholdclr) *(.text.chrmenuev) *(.text.chrgate) . = ALIGN(4); } > chrd
   .chrf : { *(.text.chrpageevent) *(.text.chrtick) *(.text.panstubs) . = ALIGN(4); } > chrf
   .chri : { *(.text.muterefresh) *(.text.chrrequest) *(.text.mutenum) . = ALIGN(4); } > chri
   .chrl : { *(.text.chrkeydown) *(.text.chrpage) *(.text.panvch) . = ALIGN(4); } > chrl
@@ -67,8 +67,8 @@ SECTIONS {
   .muteb : { *(.pandata) *(.text.panopen) . = ALIGN(4); } > muteb
   .muted : { *(.text.muteload) *(.text.mutetick) . = ALIGN(4); } > muted
   .mutee : { *(.text.mutesave) *(.text.panev) *(.rodata.mute) . = ALIGN(4); } > mutee
-  .pand : { *(.text.chopshow) *(.text.chopopen) *(.text.chopknob) *(.text.chopcount) *(.text.chopmine) . = ALIGN(4); } > pand
-  .chopv : { *(.text.chopconfirm) *(.text.chopslot) *(.text.choplive) . = ALIGN(4); } > chopv
+  .pand : { *(.text.chopshow) *(.text.chopopen) *(.text.chopknob) *(.text.chopmine) . = ALIGN(4); } > pand
+  .chopv : { *(.text.chopconfirm) *(.text.chopslot) *(.text.choppend) . = ALIGN(4); } > chopv
   .vt : { *(.text.chop*) . = ALIGN(4); } > vt
   .vtdata : { vtdata_start = .; *(.rodata.chop) . = ALIGN(4); *(.chopdata) . = ALIGN(4); vtdata_end = .; } > vt
   .chrk : { *(.chrdata) . = ALIGN(4); } > chrk

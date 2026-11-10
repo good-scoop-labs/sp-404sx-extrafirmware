@@ -1,7 +1,8 @@
 /* SP-404SX/A EXTRAfirmware: chop mode (equal slices), included at the end of vari.c.
    SHIFT + MARK on the play page opens the mute group menu for the last pad played; in it CTRL 2 chooses OFF / EqL
-   (equal slices) and CTRL 3 the number of slices, C 2 .. C12. MARK confirms: the pad's sample, between its start and
-   end points, is cut into that many equal slices on pads 1..n of its bank. SHIFT + MARK + CANCEL turns it off.
+   (equal slices) and CTRL 3 the number of slices, C 2 .. C12. REC blinks, and confirms: the pad's sample, between
+   its start and end points, is cut into that many equal slices on pads 1..n of its bank (MARK closes the menu
+   without confirming). SHIFT + MARK + CANCEL turns it off.
 
    Nothing of the bank is changed on the card or in Roland's PAD_INFO table. Roland reaches every pad's settings
    through a pointer (PADPTR[pad] -> the pad's PAD_INFO entry); for the slices those pointers go to entries of our
@@ -103,19 +104,22 @@ CHOP(knob) static void chop_knob(int id, int v) {
     else chop_st.m_n = (unsigned char)chop_count(v);
     chop_st.turned = 1;
 }
-/* MARK closes the menu and, if CTRL 2 or CTRL 3 was turned in it, confirms what they show. On a slice: OFF turns
-   the bank's chop mode off, another number of slices chops its source again (the same number: nothing, so slices
-   that were edited stay). On any other pad: EqL chops that pad (in place of the chopped bank, if there is one), OFF
-   does nothing. off: SHIFT + MARK + CANCEL, on any pad of the chopped bank: its chop mode off. */
-CHOP(confirm) static void chop_confirm(int off) {
+/* There is something for REC to confirm (REC blinks): CTRL 2 or CTRL 3 was turned in the menu, and what they show
+   would change something. On a slice: OFF turns the bank's chop mode off, another number of slices chops its source
+   again (the same number: nothing, so slices that were edited stay). On any other pad: EqL chops that pad (in place
+   of the chopped bank, if there is one), OFF does nothing. */
+CHOP(pend) static int chop_pend(void) {
     int sl = chop_slot(mute_st.pad) >= 0;
-    if (off ? !chop_mine() : !chop_st.turned) return;
-    if (off || !chop_st.m_mode) {
-        if (!off && !sl) return;
-        chop_st.r_mode = 0;
-    } else {
-        if (sl && chop_tab.n == chop_st.m_n) return;
-        chop_st.r_src = sl ? chop_tab.src : mute_st.pad;
+    if (!chop_st.turned) return 0;
+    if (!chop_st.m_mode) return sl;
+    return !sl || chop_tab.n != chop_st.m_n;
+}
+/* REC confirms what chop_pend found. off: SHIFT + MARK + CANCEL, on any pad of the chopped bank: its chop mode off. */
+CHOP(confirm) static void chop_confirm(int off) {
+    if (off ? !chop_mine() : !chop_pend()) return;
+    if (off || !chop_st.m_mode) chop_st.r_mode = 0;
+    else {
+        chop_st.r_src = chop_slot(mute_st.pad) >= 0 ? chop_tab.src : mute_st.pad;
         chop_st.r_n = chop_st.m_n;
         chop_st.r_mode = 1;
     }
@@ -123,7 +127,7 @@ CHOP(confirm) static void chop_confirm(int off) {
     chop_st.go = 1;
 #endif
 }
-/* The menu's display (and MARK blinking): the knob last turned. */
+/* The menu's display (MARK blinking, REC too while there is something to confirm): the knob last turned. */
 CHOP(show) static void mute_show(void) {
     int g = mute_st.g[mute_st.pad];
     const char *s = g ? show_num('M', g) : STR_OFF;
@@ -131,16 +135,24 @@ CHOP(show) static void mute_show(void) {
     if (chop_st.mk == 2) s = show_num('C', chop_st.m_n);
     R_SHOWS(s, 1);
     R_LED(LED_MARK, 2);
+    R_LED(LED_REC, chop_pend() ? 2 : 0);
 }
 /* Play page event hook (pev_stub), before chromatic mode's and Roland's. SHIFT + MARK opens the menu for the
    current pad; the MARK press that opens or closes it and its release are taken (Roland would start or end setting
    the pad's start / end points with them). In the menu: knobs are its own (CTRL 1: mute group OFF, then 1..10;
-   CTRL 2 / CTRL 3: chop mode); MARK closes it and confirms the chop setting; CANCEL while SHIFT and MARK are still
-   held from opening it turns chop mode off and closes it (as SHIFT + TIME/BPM + CANCEL does for chromatic mode); the
-   edited pad plays as usual; any other pad or button closes it first; releases and SHIFT: Roland's. */
+   CTRL 2 / CTRL 3: chop mode); MARK closes it (the chop setting not confirmed); REC, while it blinks, confirms the
+   chop setting and closes it, press and release taken (Roland would open the sampling page); CANCEL while SHIFT and
+   MARK are still held from opening it turns chop mode off and closes it (as SHIFT + TIME/BPM + CANCEL does for
+   chromatic mode); the edited pad plays as usual; any other pad or button (REC too when it doesn't blink) closes it
+   first; releases and SHIFT: Roland's. mute_st.eat: the releases still owed to the menu (EAT_MARK, EAT_REC). */
+#define EAT_MARK 1
+#define EAT_REC  2
 CHOP(ev) int mute_page_event(void *page, struct event *e, evfn orig) {
-    int id = e->id, pad;
-    if (e->type == 0 && id == BTN_MARK && !e->val && mute_st.eat) { mute_st.eat = 0; return 0; }
+    int id = e->id, pad, bit = id == BTN_MARK ? EAT_MARK : id == BTN_REC ? EAT_REC : 0;
+    if (e->type == 0 && (mute_st.eat & bit)) {
+        mute_st.eat &= (unsigned char)~bit;
+        if (!e->val) return 0;                      /* a new press instead: the release went to another page */
+    }
     if (mute_st.open) {
         if (e->type != 0) {
             if (e->type == 1 && id <= 2) {
@@ -156,20 +168,19 @@ CHOP(ev) int mute_page_event(void *page, struct event *e, evfn orig) {
         }
         if (e->val && id != BTN_SHIFT) {
             int off = id == BTN_CANCEL && R_HELD(BTN_SHIFT) && R_HELD(BTN_MARK);
-            if (id == BTN_MARK || off) {
-                chop_confirm(off);
+            if (id == BTN_MARK || off || (id == BTN_REC && chop_pend())) {
+                if (id != BTN_MARK) chop_confirm(off);
                 mute_close();
-                if (!off) mute_st.eat = 1;          /* off: MARK is still down, and its release is owed already */
+                mute_st.eat |= (unsigned char)bit;  /* off: MARK is still down, and its release is owed already */
                 return 0;
             }
             if (!(id >= 1 && id <= 12 && R_GET(P_BANK, -1) * 12 + id - 1 == mute_st.pad)) mute_close();
         }
     } else if (e->type == 0 && e->id == BTN_MARK && e->val) {
-        mute_st.eat = 0;                            /* a new press: a release still owed went to another page */
         if (R_HELD(BTN_SHIFT) && (pad = cur_pad()) >= 0) {
             mute_st.pad = (unsigned char)pad;
             mute_st.open = 1;
-            mute_st.eat = 1;
+            mute_st.eat |= EAT_MARK;
             chop_open();
             mute_show();
             return 0;

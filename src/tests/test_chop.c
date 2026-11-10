@@ -125,7 +125,9 @@ static int ev(int type, int id, int val) { struct event e = { type, (unsigned ch
 static int btn(int id, int val) { if (id == BTN_MARK) mock_mark = val; return ev(0, id, val); }
 static int knob(int id, int val) { return ev(1, id, val); }
 static void open_menu(int pad) { mock_cur = pad; mock_bank = pad / 12; mock_shift = 1; btn(BTN_MARK, 1); mock_shift = 0; btn(BTN_MARK, 0); }
-static void confirm(void) { btn(BTN_MARK, 1); btn(BTN_MARK, 0); }
+static void confirm(void) { btn(BTN_REC, 1); btn(BTN_REC, 0); }
+static int pg_none(void *page) { return 0; }
+static void refresh(void) { mute_page_refresh(0, pg_none); }
 /* ---- the sample task: Roland's MARK command handler, and one background tick */
 static int marks; static int orig_mark(unsigned char *e) { marks++; return 7; }
 static int cmds;
@@ -214,19 +216,35 @@ int main(void) {
   knob(0, 127); CHECK(!strcmp(shbuf, "M10") && mute_st.g[26] == 10, "CTRL 1 is still the mute group");
   mute_st.g[26] = 0; mute_st.dirty = 0;
   CHECK(!chop_st.go && table_same(), "turning the knobs changes nothing yet");
-  knob(1, 0); confirm();
-  CHECK(!mute_st.open && !chop_st.go && !mock_led[LED_MARK], "MARK with CTRL 2 at OFF on a normal bank: the menu closes, nothing to do");
+  CHECK(mock_led[LED_REC] == 2, "  (CTRL 2 left at EqL: REC blinks)");
+  knob(1, 0); CHECK(!mock_led[LED_REC], "  CTRL 2 back to OFF on a normal bank: REC doesn't blink, nothing to confirm");
+  { int r = btn(BTN_REC, 1);
+    CHECK(r && last.id == BTN_REC && !mute_st.open && !chop_st.go && !mock_led[LED_MARK], "REC with nothing to confirm: the menu closes, Roland gets REC (sampling)"); }
+  CHECK(btn(BTN_REC, 0), "  and its release");
   open_menu(26); CHECK(chop_st.m_mode == 0, "the menu opens with chop mode at OFF whatever CTRL 2 was left at");
   knobs[2] = 127; btn(BTN_BPM, 1); open_menu(26); CHECK(chop_st.m_n == 12, "  and the slices where CTRL 3 is");
   knob(1, 100); btn(1, 1);
-  CHECK(!mute_st.open && !chop_st.go, "another pad: the menu closes, nothing confirmed");
-  open_menu(26); confirm(); CHECK(!chop_st.go, "CTRL 2 not turned: MARK only closes");
+  CHECK(!mute_st.open && !chop_st.go && !mock_led[LED_REC], "another pad: the menu closes, nothing confirmed, REC stops blinking");
+  open_menu(26); confirm(); CHECK(!chop_st.go, "CTRL 2 not turned: REC only closes");
+  /* REC confirms; it blinks while there is something to confirm; MARK closes without confirming */
+  open_menu(26); knob(2, 0); CHECK(!mock_led[LED_REC], "CTRL 3 turned, CTRL 2 still OFF: REC doesn't blink");
+  knob(1, 100); CHECK(mock_led[LED_REC] == 2 && mock_led[LED_MARK] == 2, "CTRL 2 to EqL: REC blinks (MARK too: the menu is open)");
+  mock_led[LED_REC] = 0; refresh(); CHECK(mock_led[LED_REC] == 2, "  the play page refresh keeps REC blinking");
+  { int r = btn(BTN_MARK, 1); CHECK(!r && !mute_st.open && !chop_st.go && !mock_led[LED_REC] && !mock_led[LED_MARK], "MARK: the menu closes, nothing confirmed, not passed to Roland (no start / end point set)"); }
+  CHECK(!btn(BTN_MARK, 0) && btn(BTN_MARK, 1) && btn(BTN_MARK, 0), "  its release is taken; the next MARK is Roland's");
+  open_menu(26); knob(1, 100);
+  { int r = btn(BTN_REC, 1); CHECK(!r && !mute_st.open && chop_st.go == 1 && chop_st.r_src == 26 && chop_st.r_n == 12 && !mock_led[LED_REC], "REC while it blinks: the chop is requested, the menu closes, Roland doesn't get REC (no sampling page)"); }
+  CHECK(!btn(BTN_REC, 0), "  its release is taken too");
+  CHECK(btn(BTN_REC, 1) && btn(BTN_REC, 0), "  after that REC is Roland's again");
+  chop_st.go = 0;
+  open_menu(26); knob(1, 100); btn(BTN_REC, 1); btn(BTN_BPM, 1); chop_st.go = 0;
+  CHECK(btn(BTN_REC, 1) && btn(BTN_REC, 0), "REC's release lost to another page: the next REC press and release are Roland's");
 
   /* ---- chopping: 20 * 100000-byte sample on pad 26 (bank C pad 3), region 4608 .. 1600512, into 8 */
   vari_tab.e[26].pos = 7; mute_st.g[26] = 3; pan_tab.v[26] = -20; vari_tab.e[24].pos = -5; mute_st.g[27] = 9; pan_tab.v[29] = 33;
   playing[24] = playing[26] = playing[33] = playing[50] = 1;
   chop(26, 8);
-  CHECK(chop_st.go == 1 && chop_st.r_src == 26 && chop_st.r_n == 8 && !chop_st.ready && own(24) && own(26), "MARK with EqL / C 8: a request, nothing touched in the UI task");
+  CHECK(chop_st.go == 1 && chop_st.r_src == 26 && chop_st.r_n == 8 && !chop_st.ready && own(24) && own(26), "REC with EqL / C 8: a request, nothing touched in the UI task");
   { int p0 = posts; tick(); CHECK(posts == p0 + 1 && queued == 1, "the next tick posts the MARK command with our argument"); tick(); tick(); CHECK(posts == p0 + 1, "  once, while it is on its way"); }
   { int l0 = load_calls; run_cmds();
     CHECK(chop_st.ready && chop_tab.on && padptr[24] == chop_tab.sh[0] && padptr[31] == chop_tab.sh[7] && padptr[32] == padinfo + 32 * 32 && load_calls == l0,
@@ -246,12 +264,16 @@ int main(void) {
 
   /* ---- the menu on a chopped bank */
   open_menu(28);
-  CHECK(chop_st.m_mode == 1 && chop_st.m_n == 8, "menu on a slice: chop mode shows EqL and 8");
-  confirm(); CHECK(!chop_st.go, "  MARK without a change: the slices stay as they are");
+  CHECK(chop_st.m_mode == 1 && chop_st.m_n == 8 && !mock_led[LED_REC], "menu on a slice: chop mode shows EqL and 8, REC doesn't blink");
+  knob(2, 0); CHECK(mock_led[LED_REC] == 2, "  another count: REC blinks");
+  knob(2, 127 * 6 / 10); CHECK(!mock_led[LED_REC], "  back on 8: REC stops blinking");
+  knob(1, 0); CHECK(mock_led[LED_REC] == 2, "  CTRL 2 to OFF: REC blinks (it would turn chop mode off)");
+  knob(1, 100); CHECK(!mock_led[LED_REC], "  back to EqL / 8: nothing to confirm");
+  confirm(); CHECK(!chop_st.go, "  REC without a change: the slices stay as they are");
   knobs[2] = 60; open_menu(33);
   CHECK(chop_st.m_mode == 0 && chop_st.m_n == 7, "menu on a pad of the bank that isn't a slice (pad 10): OFF, slices where CTRL 3 is");
-  knob(2, 0); confirm(); CHECK(!chop_st.go, "  CTRL 3 turned there, CTRL 2 not: MARK does nothing");
-  open_menu(33); knob(1, 100); knob(1, 0); confirm(); CHECK(!chop_st.go, "  CTRL 2 to EqL and back to OFF there: MARK does nothing (the bank stays chopped)");
+  knob(2, 0); confirm(); CHECK(!chop_st.go, "  CTRL 3 turned there, CTRL 2 not: REC does nothing of ours");
+  open_menu(33); knob(1, 100); knob(1, 0); confirm(); CHECK(!chop_st.go, "  CTRL 2 to EqL and back to OFF there: REC does nothing of ours (the bank stays chopped)");
   knobs[2] = 127;
   /* a slice edited with Roland's tools (through its pointer), its speed changed */
   ((unsigned *)padptr[25])[2] += 4000; padptr[25][16] = 50; r_fillhead(heads[25]); vari_tab.e[25].pos = -9;
@@ -293,10 +315,10 @@ int main(void) {
   CHECK(vari_tab.e[25].pos == -9 && vari_tab.e[24].pos == 7 && mute_st.g[27] == 3 && pan_tab.v[29] == -20, "  the slices' speed / group / pan are back");
   { int f = file_of(CPATH), w0 = fw[f]; work(30); CHECK(fw[f] == w0, "  CHOP.BIN isn't written after loading"); }
 
-  /* ---- fewer slices: confirmed with MARK, edits go, pads 5..8 are their own again */
+  /* ---- fewer slices: confirmed with REC, edits go, pads 5..8 are their own again */
   playing[25] = 1;
   chop(25, 4);
-  CHECK(chop_st.go == 1 && chop_st.r_src == 26 && chop_st.r_n == 4, "menu on a slice, C 4, MARK: a request for the bank's source");
+  CHECK(chop_st.go == 1 && chop_st.r_src == 26 && chop_st.r_n == 4, "menu on a slice, C 4, REC: a request for the bank's source");
   work(14);
   CHECK(sliced(26, 4) && !playing[25] && table_same() && no_resets() && handles_ok(), "4 slices on pads 1..4; pads 5..12 are their own again, loaded from their own files");
   CHECK(vari_tab.e[28].pos == 0 && mute_st.g[27] == 3 && pan_tab.v[29] == 33 && vari_tab.e[24].pos == 7 && chop_tab.real[0][0] == -5, "  their own speed / group / pan too");
@@ -313,9 +335,9 @@ int main(void) {
   work(30);
   CHECK(sliced(50, 12) && own(24) && own(25) && vari_tab.e[24].pos == -5 && table_same() && no_resets() && handles_ok() && opens[50] == 24, "then bank E is chopped in 12; bank C's pads are their own, with their speed");
 
-  /* ---- off: CTRL 2 to OFF + MARK, and SHIFT + MARK + CANCEL */
+  /* ---- off: CTRL 2 to OFF + REC, and SHIFT + MARK + CANCEL */
   open_menu(52); knob(1, 0); confirm(); work(16);
-  CHECK(!chop_tab.on && !chop_st.ready && own(48) && own(50) && own(55) && own(59) && opens[50] == 2 && table_same() && handles_ok(), "CTRL 2 OFF + MARK: every pad of the bank is its own again");
+  CHECK(!chop_tab.on && !chop_st.ready && own(48) && own(50) && own(55) && own(59) && opens[50] == 2 && table_same() && handles_ok(), "CTRL 2 OFF + REC: every pad of the bank is its own again");
   work(12);
   { struct chop f; memcpy(&f, fdata[file_of(CPATH)], sizeof f); CHECK(f.on == 0, "  and CHOP.BIN says so"); }
   chop(26, 6); work(20); CHECK(sliced(26, 6), "(chopped again: bank C, 6)");
