@@ -30,8 +30,15 @@ Patches on top of stock 1.07 (addresses in the unpacked image, loaded at 0x0C080
   * pan menu: CPageSmplEdit enter / refresh slots 0x0C12F404 / 0x0C12F42C -> pan_enter_stub / pan_refresh_stub
     (START/END/LEVEL blinks in mode 10); pan sound: the fill stubs call pan_fill; voice start literals 0x0C0942A4 /
     0x0C0945C0 / 0x0C09468C -> vstart_stub (a panned mono pad starts as 2 channels)
+  * chop mode: code and state in the 14 factory test pages' vtables / type information / texts (0x0C12F6B0..0x0C1303BB,
+    read by nothing once test mode is off) and in CPageTestVer methods 2..3; the head buffer close's PAD_INFO entry
+    reset literal 0x0C08AAE0 -> reset_stub, delete's erase literals 0x0C088C58 / 0x0C08917C -> erase_stub, the MARK
+    command handler literal 0x0C08F78C -> cmd_stub, the PAD_INFO save's bsr to its table check (0x0C089E1A) ->
+    reval_stub (in the dead filename helper; pad_fp moved out of it); the copy / exchange stubs and the tick stub
+    call chop_xop / chop_tick. CHOP_STAGE=A builds test build A: the menu only, none of these hooks
 
 usage: python3 src/tools/build.py official/sp404sx_up.bin [-o out/sp404sx_up.bin]
+       CHOP_STAGE=A python3 src/tools/build.py ...   (chop mode test build A: its menu only)
 """
 import argparse, hashlib, os, struct, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -124,7 +131,9 @@ EXTRA = (('midi', 0x0C0CDDDC, 0x0C0CDEBC, 0x0C12FD24, 0x0C0CE074),     # CPageTe
          ('muted', 0x0C0CEFAC, 0x0C0CF1BC, None, None),
          ('mutee', 0x0C0CE548, 0x0C0CE720, None, None),
          # pan: two helper functions of CPageTestDevice method 5 (dev), up to chrm
-         ('pand', 0x0C0CF34C, 0x0C0CF49C, None, None))
+         ('pand', 0x0C0CF34C, 0x0C0CF49C, None, None),
+         # chop mode: CPageTestVer methods 2..3, between chrl and chra; their pool is used by methods 0..1 (chrl)
+         ('chopv', 0x0C0CECEC, 0x0C0CEE04, (0x0C130134, 0x0C13013C), 0x0C0CEF48))
 # Helper blocks: (the only branches into the block, the span of test page methods they all come from (no constructor,
 # reached only through test vtables), the 4 bytes before the block or None for "after a pool word / rts / nop").
 # chrw: from CPageTestVer methods; 4 of them are inside chrl, which is replaced by our code. muted / mutee: from the
@@ -141,7 +150,10 @@ HELPER_BLOCKS = {'chrw': ((0x0C0CEC9E, 0x0C0CECA8, 0x0C0CECB4, 0x0C0CECB8, 0x0C0
 POOL_SPANS = {'chrx': (0x0C0CD474, 0x0C0CD56C), 'chry': (0x0C0CDD88, 0x0C0CDEE4),
               # helpers called only by the page's methods (CPageTestVolume: 0x0C0CEFAC, 0x0C0CF030; CPageTestSw:
               # 0x0C0CE548, 0x0C0CE608, then method 0 = chrp)
-              'mutea': (0x0C0CEFAC, 0x0C0CF1BC), 'muteb': (0x0C0CE548, 0x0C0CE768)}
+              'mutea': (0x0C0CEFAC, 0x0C0CF1BC), 'muteb': (0x0C0CE548, 0x0C0CE768),
+              # CPageTestVer methods 2..3: their pool serves methods 0..1 (chrl) and the helpers before them (chrw),
+              # which methods 4..5 (chra) call too
+              'chopv': (0x0C0CE860, 0x0C0CECEC)}
 TEST_VTABLES = (0x0C12F6B0, 0x0C12F794, 0x0C1302E4, 0x0C12F880, 0x0C12F970, 0x0C12FA4C, 0x0C12FB28, 0x0C12FC14,
                 0x0C12FD08, 0x0C12FE00, 0x0C12FEDC, 0x0C130038, 0x0C130118, 0x0C1301F0)
 TEST_VT_AREA = (0x0C12F6B0, 0x0C130330)
@@ -179,6 +191,25 @@ PANR_SLOT, PANR_FN = 0x0C12F42C, 0x0C0CC0D8      # CPageSmplEdit vtable: refresh
 # literals, each loaded only at its call sites; all three go to vstart_stub (a panned mono pad starts with 2 channels)
 VSTART_FN = 0x0C0963AC
 VSTART_LITS = {0x0C0942A4: (0x0C094046, 0x0C0941D2), 0x0C0945C0: (0x0C09430C, 0x0C0944E0), 0x0C09468C: (0x0C094632,)}
+# Chop mode. VT: the factory test pages' read-only data, one block per page in link order: vtable (first two words
+# 0, type information pointer), type information of the class and its bases, the page's texts; from CPageTestBattery's
+# vtable to the last name of CPageTestDevice's type information. The page objects are built at boot (their
+# constructors store the vtable address) and registered in the page table, but a page's vtable is only read when
+# the page is shown, and test mode is off (TEST_GATE). Everything else that points into the block is a literal of
+# test page code that is already known dead (the areas above).
+VT, VT_END = 0x0C12F6B0, 0x0C1303BC
+CHOP_FULL = os.environ.get('CHOP_STAGE', 'B').upper() != 'A'   # A: the menu only (no hooks, pad_fp stays in the helper)
+# Roland's head buffer close 0x0C08A880 resets the PAD_INFO entry of the buffer's pad through its own literal, loaded
+# at its two calls (jsr/n @r3; jsr @r3)
+RESET_PTR, RESET_FN, RESET_LOADS = 0x0C08AAE0, 0x0C089BFC, (0x0C08A89A, 0x0C08A8B6)
+# erase(pad) 0x0C0954A0 (close the buffer, delete the pad's files) is called by the two delete commands' handlers
+# through their own literals, each loaded once, and by nothing else
+ERASE_FN, ERASE_LITS = 0x0C0954A0, {0x0C088C58: 0x0C088C28, 0x0C08917C: 0x0C089038}
+# the command switch 0x0C08F5B0 calls the MARK command's handler (command 13) through its own literal, loaded once
+CMD_PTR, CMD_FN, CMD_LOAD = 0x0C08F78C, 0x0C088D78, 0x0C08F6DA
+# the PAD_INFO save 0x0C089DE4 calls its table check 0x0C089C44 with `bsr; nop`; the check's only other caller is the
+# PAD_INFO load (0x0C08A4E0), which is left alone
+REVAL_SITE, REVAL_OLD, REVAL_FN = 0x0C089E1A, bytes.fromhex('bf13 0009'), 0x0C089C44
 CHR_DATA = ('chrk', 'chrg')                      # areas holding only chromatic tables, texts and state (no code)
 CF = '-m4-nofpu -mb -Os -ffreestanding -fno-pic -fno-builtin -nostdlib -fno-asynchronous-unwind-tables -fno-jump-tables'.split()
 
@@ -195,24 +226,27 @@ def run(cmd, **kw):
 
 def compile_all():
     run(['python3', 'gen_ratio.py'])
+    stage = f'-DCHOP_FULL={int(CHOP_FULL)}'
     for c in ('vari.c', 'ratio.c'):
-        run(['sh4-linux-gnu-gcc', *CF, '-c', c, '-o', c[:-2] + '.o'])
-    run(['sh4-linux-gnu-gcc', '-mb', '-c', 'stubs.S', '-o', 'stubs.o'])
+        run(['sh4-linux-gnu-gcc', *CF, stage, '-c', c, '-o', c[:-2] + '.o'])
+    run(['sh4-linux-gnu-gcc', '-mb', stage, '-c', 'stubs.S', '-o', 'stubs.o'])
     run(['sh4-linux-gnu-ld', '-EB', '--no-warn-rwx-segments', '-z', 'noexecstack', '-T', 'link.ld',
          '-Map', 'vari.map', '-o', 'vari.elf', 'stubs.o', 'vari.o', 'ratio.o'])
     run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.entry', 'vari.elf', 'cave.bin'])
     run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.text', 'vari.elf', 'dump.bin'])
-    for sec in ('persist', 'wsp', 'helper', 'dev', *(n for n, *_ in EXTRA)):
+    for sec in ('persist', 'wsp', 'helper', 'dev', 'vt', 'vtdata', *(n for n, *_ in EXTRA)):
         run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.' + sec, 'vari.elf', sec + '.bin'])
     syms = {}
     for line in run(['sh4-linux-gnu-nm', 'vari.elf']).splitlines():
         a, t, n = line.split()
         syms[n] = int(a, 16)
     assert not run(['sh4-linux-gnu-nm', '-u', 'vari.elf']).strip(), 'undefined symbols'
-    code = ('.entry', '.text', '.persist', '.helper', '.dev', *('.' + n for n, *_ in EXTRA if n not in CHR_DATA))
+    code = ('.entry', '.text', '.persist', '.helper', '.dev', '.vt', *('.' + n for n, *_ in EXTRA if n not in CHR_DATA))
     dis = run(['sh4-linux-gnu-objdump', '-d', *(x for s in code for x in ('-j', s)), 'vari.elf'])
     rd = lambda n: open(os.path.join(SRC, n), 'rb').read()
-    return rd('cave.bin'), rd('dump.bin'), rd('persist.bin'), rd('wsp.bin'), rd('helper.bin'), rd('dev.bin'), {n: rd(n + '.bin') for n, *_ in EXTRA}, syms, dis
+    extra = {n: rd(n + '.bin') for n, *_ in EXTRA}
+    extra['vt'], extra['vtdata'] = rd('vt.bin'), rd('vtdata.bin')      # not EXTRA areas: placed and checked on their own
+    return rd('cave.bin'), rd('dump.bin'), rd('persist.bin'), rd('wsp.bin'), rd('helper.bin'), rd('dev.bin'), extra, syms, dis
 
 def check_instructions(dis, syms, cave_len):
     """Decoded instructions in code ranges must be on the SH-2A allow-list.
@@ -326,7 +360,10 @@ def build(official):
     assert DEV + len(dev) <= DEV_END and syms['base_bpm'] == DEV
     for n, lo, hi, slot, ret0 in EXTRA:
         assert lo + len(extra[n]) <= hi and extra[n], f'{n} empty or too big'
-    assert syms['vari_path'] >= WSPFN and syms['pad_fp'] == HELPER_CODE and syms['resync'] >= OSFN
+    assert syms['vari_path'] >= WSPFN and syms['reval_stub' if CHOP_FULL else 'pad_fp'] == HELPER_CODE and syms['resync'] >= OSFN
+    vt, vtdata, vtd = extra.pop('vt'), extra.pop('vtdata'), syms['vtdata_start']
+    assert vt and vtdata and VT + len(vt) <= vtd and vtd % 4 == 0 and vtd + len(vtdata) == syms['vtdata_end'] <= VT_END
+    assert vtd <= syms['chop_tab'] and syms['chop_st'] + 24 <= VT_END
     load_stub, tick_stub = syms['load_stub'], syms['tick_stub']
     disp_stub, ev_stub, fill_fwd, fill_rev, dump_ok = (syms[n] for n in ('disp_stub', 'ev_stub', 'fill_fwd', 'fill_rev', 'dump_ok'))
 
@@ -376,11 +413,13 @@ def build(official):
         if n in POOL_SPANS:
             s0, s1 = POOL_SPANS[n]
             assert s1 == lo and all(s0 <= a < s1 for a, _ in loads), f'constant loads into {n} from outside its span'
-            assert not branches_into(img, s0, hi), f'something branches into the span of {n}'   # span + area
+            assert not [b for b in branches_into(img, s0, hi) if not any(a <= int(b[0], 16) < z for _, a, z, _, _ in EXTRA)], \
+                f'something branches into the span of {n}'   # span + area: only from other test page areas
             assert not [a for a in ctor_loads if s0 <= a < s1], f'a constructor in the span of {n}'
             sp = [BASE + i for i in range(0, len(img) - 3, 4) if s0 <= struct.unpack('>I', img[i:i + 4])[0] < s1]
             assert all(TEST_VT_AREA[0] <= p < TEST_VT_AREA[1] for p in sp), f'pointers into the span of {n}: {sp}'
-            assert img[hi - BASE:hi - BASE + 4] in (bytes(4), bytes.fromhex('e000 006b')) or hi + 4 == ret0, f'{n} end'
+            assert img[hi - BASE:hi - BASE + 4] in (bytes(4), bytes.fromhex('e000 006b')) or hi + 4 == ret0 or \
+                any(a == hi for _, a, *_ in EXTRA), f'{n} end'
         else:
             assert not loads, f'constant loads into {n}'
             assert img[hi - BASE - 2:hi - BASE] == bytes.fromhex('006b') or \
@@ -392,6 +431,38 @@ def build(official):
         assert img[lo - BASE:lo - BASE + 2] in (bytes.fromhex('4f22'), bytes.fromhex('006b')) and (img[lo - BASE - 2:lo - BASE] in
             (bytes.fromhex('0009'), bytes.fromhex('006b')) or lo - 2 in literal_pools(img)), f'{n} start'   # 006b: a method that only returns
         assert img[ret0 - BASE:ret0 - BASE + 4] == bytes.fromhex('e000 006b'), f'{n} return-0 method'
+    # the test pages' vtable block (chop mode). Its ends; every word of the image that points into it is inside it, or
+    # is a constructor's literal of a vtable (stored into the page object, loaded nowhere else), or a literal loaded
+    # only by test page code in the areas checked above
+    assert img[VT_END - BASE - 12:VT_END - BASE] == b'CHMITools\0\0\0' and u32(img, VT) == 0 and u32(img, VT + 4) == 0x0C12F6F8, 'vtable block'
+    assert all(VT <= v < VT_END for v in TEST_VTABLES) and TEST_VT_AREA[0] == VT and TEST_VT_AREA[1] <= VT_END
+    dead = [(lo, hi) for _, lo, hi, _, _ in EXTRA] + [(DEV_METHOD, DEV_END), *POOL_SPANS.values()]
+    loaders = {}
+    for a, t in const_loads_into(img, BASE, BASE + len(img), []): loaders.setdefault(t, []).append(a)
+    for i in range(0, len(img) - 3, 2):
+        v, a = struct.unpack('>I', img[i:i + 4])[0], BASE + i
+        if not VT <= v < VT_END or VT <= a < VT_END: continue
+        ld = loaders.get(a, [])
+        assert a % 4 == 0 and ld and (all(any(lo <= x < hi for lo, hi in dead) for x in ld) or
+                                      (v in TEST_VTABLES and all(x in ctor_loads for x in ld))), \
+            f'{a:#x} points into the vtable block ({v:#x}), loaded at {[hex(x) for x in ld]}'
+    assert sorted(v for v in TEST_VTABLES) == sorted({u32(img, t) for a in ctor_loads for t in
+                                                      [(a & ~3) + 4 + (img[a - BASE + 1]) * 4]}), 'constructors'
+    if CHOP_FULL:
+        assert u32(img, RESET_PTR) == RESET_FN and sorted(a for a, _ in const_loads_into(img, RESET_PTR, RESET_PTR + 4, [])) == \
+            sorted(RESET_LOADS) and img[RESET_LOADS[0] - BASE + 6:RESET_LOADS[0] - BASE + 8] == bytes.fromhex('434b') \
+            and img[RESET_LOADS[1] - BASE + 6:RESET_LOADS[1] - BASE + 8] == bytes.fromhex('430b'), 'entry reset literal of the buffer close'
+        assert sorted(BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == ERASE_FN) == \
+            sorted(ERASE_LITS) and not branches_into(img, ERASE_FN - 2, ERASE_FN + 2), 'erase is referenced from elsewhere'
+        for lit, site in ERASE_LITS.items():
+            assert const_loads_into(img, lit, lit + 4, []) == [(site, lit)], f'erase literal {lit:#x}'
+        assert u32(img, CMD_PTR) == CMD_FN and const_loads_into(img, CMD_PTR, CMD_PTR + 4, []) == [(CMD_LOAD, CMD_PTR)] and \
+            img[CMD_LOAD - BASE + 2:CMD_LOAD - BASE + 4] == bytes.fromhex('434b'), 'MARK command handler literal'
+        assert [BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == CMD_FN] == [CMD_PTR] \
+            and not branches_into(img, CMD_FN - 2, CMD_FN + 2), 'the MARK command handler is referenced from elsewhere'
+        assert img[REVAL_SITE - BASE:REVAL_SITE - BASE + 4] == REVAL_OLD and not branches_into(img, REVAL_SITE, REVAL_SITE + 4) \
+            and sorted(int(a, 16) for a, _ in branches_into(img, REVAL_FN - 2, REVAL_FN + 2)) == [REVAL_SITE, 0x0C08A4E0] \
+            and not [i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == REVAL_FN], 'PAD_INFO table check call'
     assert img[TEST_GATE - BASE - 2:TEST_GATE - BASE + 6] == TEST_GATE_OLD, 'test-mode gate not found'
     assert [i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == 0x0C0BFC40] == \
         [0x0C0D1978 - BASE], 'test-mode first page is reachable from elsewhere'
@@ -451,6 +522,16 @@ def build(official):
     for n, lo, hi, slot, ret0 in EXTRA:
         new[lo - BASE:lo - BASE + len(extra[n])] = extra[n]
         for s in slots_of(slot): put32(new, s, u32(img, s), ret0)
+    new[VT - BASE:VT - BASE + len(vt)] = vt                 # over the test pages' vtables (and the slots set above)
+    new[vtd - BASE:vtd - BASE + len(vtdata)] = vtdata
+    chop_hooks = {}
+    if CHOP_FULL:
+        chop_hooks = {RESET_PTR: (RESET_FN, syms['reset_stub']), CMD_PTR: (CMD_FN, syms['cmd_stub']),
+                      **{lit: (ERASE_FN, syms['erase_stub']) for lit in ERASE_LITS}}
+        for lit, (old, stub) in chop_hooks.items(): put32(new, lit, old, stub)
+        d = (syms['reval_stub'] - (REVAL_SITE + 4)) // 2
+        assert syms['reval_stub'] % 2 == 0 and 0 <= d < 0x800
+        new[REVAL_SITE - BASE:REVAL_SITE - BASE + 2] = struct.pack('>H', 0xB000 | d)   # bsr reval_stub
     new[TEST_GATE - BASE:TEST_GATE - BASE + 2] = struct.pack('>H', TEST_GATE_NEW)
     assert img[LED_RANGE - BASE:LED_RANGE - BASE + 6] == LED_RANGE_OLD, 'TIME/BPM LED range check not found'
     new[LED_RANGE - BASE:LED_RANGE - BASE + 2] = struct.pack('>H', LED_RANGE_NEW)
@@ -502,7 +583,7 @@ def build(official):
 
     # after patching: no live code outside our areas loads a constant from inside them
     ours = [(CAVE, CAVE_END), (DUMP, DUMP_END), (HELPER, HELPER_END), (DISP, DISP + 12),
-            (OSFN, OSFN_END), (WSPFN, WSPFN_END), (DEV_METHOD, DEV_END)] + [(lo, hi) for _, lo, hi, _, _ in EXTRA]
+            (OSFN, OSFN_END), (WSPFN, WSPFN_END), (DEV_METHOD, DEV_END), (VT, VT_END)] + [(lo, hi) for _, lo, hi, _, _ in EXTRA]
     for lo, hi in ((DUMP, DUMP_END), (CAVE, CAVE_END), (DISP, DISP + 12), (OSFN, OSFN_END), (WSPFN, WSPFN_END),
                    (HELPER_CODE, HELPER_END), (DEV, DEV_END), *[(lo, hi) for _, lo, hi, _, _ in EXTRA]):
         # a literal-pool word of the stock image stays data even when its only loader was in an area we reused
@@ -513,7 +594,14 @@ def build(official):
             and not any(lo - BASE <= i < hi - BASE for lo, hi in ours)]
     assert not left, f'pointers into the reused test page method: {left}'
     hooks = {REQ_PTR: syms['req_stub'], PLAY_PTR: syms['play_stub'], REL_PTR: syms['rel_stub'], PEV_SLOT: syms['pev_stub'], NOTE_PTR: syms['note_stub'], GATE_PTR: syms['gate_stub'], GATE2_PTR: syms['gate2_stub'], HOLD_PTR: syms['hold_stub'], HOLD2_PTR: syms['hold_stub'], PMASK_PTR: syms['chr_playmask'], XCOPY_PTR: syms['xcopy_stub'], XEXCH_PTR: syms['xexch_stub'], PEN_SLOT: syms['pen_stub'], PREF_SLOT: syms['pref_stub'], PANE_SLOT: syms['pan_enter_stub'], PANR_SLOT: syms['pan_refresh_stub'],
-             **{lit: syms['vstart_stub'] for lit in VSTART_LITS}}   # planned entries
+             **{lit: syms['vstart_stub'] for lit in VSTART_LITS},
+             **{lit: stub for lit, (_, stub) in chop_hooks.items()}}   # planned entries
+    # the vtable block: outside our areas only stock words (checked above: constructors' literals and literals of
+    # dead test page code) and our hooks point into it
+    left = [hex(BASE + i) for i in range(0, len(new) - 3, 2) for v in [struct.unpack('>I', new[i:i + 4])[0]]
+            if VT <= v < VT_END and not any(a - BASE <= i < b - BASE for a, b in ours)
+            and new[i:i + 4] != img[i:i + 4] and hooks.get(BASE + i) != v]
+    assert not left, f'pointers into the vtable block: {left}'
     for n, lo, hi, slot, ret0 in EXTRA:
         left = [hex(BASE + i) for i in range(0, len(new) - 3, 4) if lo <= struct.unpack('>I', new[i:i + 4])[0] < hi
                 and not any(a - BASE <= i < b - BASE for a, b in ours)
@@ -537,11 +625,14 @@ def build(official):
                {a - BASE + k for a in (LOAD_PTR, TICK_PTR, DEV_SLOT, REQ_PTR, PLAY_PTR, REL_PTR, PEV_SLOT, NOTE_PTR, GATE_PTR, GATE2_PTR, HOLD_PTR, HOLD2_PTR, PMASK_PTR, XCOPY_PTR, XEXCH_PTR, PEN_SLOT, PREF_SLOT, PANE_SLOT, PANR_SLOT, *VSTART_LITS) for k in range(4)} |
                set(range(DEV - BASE, DEV - BASE + len(dev))) |
                {x - BASE for n, lo, hi, slot, ret0 in EXTRA for x in (*range(lo, lo + len(extra[n])), *(x for s in slots_of(slot) for x in range(s, s + 4)))} | {TEST_GATE - BASE, TEST_GATE - BASE + 1, LED_RANGE - BASE + 1, REFRESH_RANGE - BASE + 1, LED_BLINK - BASE + 1} |
-               {a - BASE + 1 for a, _, _ in VERSION_TEXT})
+               {a - BASE + 1 for a, _, _ in VERSION_TEXT} |
+               set(range(VT - BASE, VT - BASE + len(vt))) | set(range(vtd - BASE, vtd - BASE + len(vtdata))) |
+               {a - BASE + k for a in chop_hooks for k in range(4)} | ({REVAL_SITE - BASE, REVAL_SITE - BASE + 1} if CHOP_FULL else set()))
     assert set(diff) <= allowed, [hex(BASE + d) for d in diff if d not in allowed]
     info = dict(extra={n: len(b) for n, b in extra.items()}, dev=len(dev), cave=len(cave), dump=len(dump), diff=len(diff), rewritten=rewritten, seen=sorted(seen),
                 stubs=dict(disp=disp_stub, ev=ev_stub, fill_fwd=fill_fwd, fill_rev=fill_rev, dump_ok=dump_ok),
                 ram=(syms['vari_vs'], syms['vari_tab'] + 244), persist=len(persist), wsp=len(wsp), helper=len(helper),
+                vt=(len(vt), vtd - VT, len(vtdata), VT_END - vtd),
                 load_stub=load_stub, tick_stub=tick_stub)
     return out, info
 
@@ -559,4 +650,6 @@ if __name__ == '__main__':
     print('stubs:', {k: hex(v) for k, v in info['stubs'].items()}, 'load', hex(info['load_stub']), 'tick', hex(info['tick_stub']))
     print(f"OS routine area: {info['persist']} of {OSFN_END - OSFN} B; effects area: {info['wsp']} of {WSPFN_END - WSPFN} B; "
           f"helper: {info['helper']} of {HELPER_END - HELPER_CODE} B; test-page areas: {info['dev']} of {DEV_END - DEV} B, {info['extra']}")
+    print(f"vtable block (chop mode{'' if CHOP_FULL else ', test build A: menu only'}): code {info['vt'][0]} of {info['vt'][1]} B, "
+          f"data {info['vt'][2]} of {info['vt'][3]} B")
     print('instructions used:', ' '.join(info['seen']))

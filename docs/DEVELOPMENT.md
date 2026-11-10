@@ -29,6 +29,8 @@ SP-404SX's own updater copies it to flash. EXTRAfirmware adds code to that image
 | `fill()` wrapper stubs (retargeted) | Pan: the far channel turned down after varispeed (`pan_fill`) |
 | Voice start literals (`0x0C0942A4`, `0x0C0945C0`, `0x0C09468C`) | Pan: a panned mono pad starts as a two-channel voice |
 | 100 ms tick, copy / exchange stubs (retargeted) | `MUTEGRP.BIN` and `PAN.BIN` saved and following the sample |
+| Factory test pages' vtable block (`0x0C12F6B0`–`0x0C1303BB`), CPageTestVer methods 2–3 | Chop mode (test builds): code, the slices' PAD_INFO entries, state |
+| Head buffer close's reset literal, delete's erase literals, MARK command literal, the PAD_INFO save's call to its table check | Chop mode (test build B): Roland kept off the hidden pads; our work run in Roland's sample task |
 
 `src/tools/build.py` documents every patch site; `docs/DEV_NOTES.md` has the reverse-engineering log.
 
@@ -40,7 +42,7 @@ patch.py                      user patcher (Python, no packages)
 docs/index.html               web patcher (GitHub Pages)
 docs/patcher-core.js          patch logic shared by the page and the Node check
 docs/extrafirmware-patch.js   release patch data (generated)
-src/firmware/                 vari.c (C), stubs.S (entry stubs), link.ld, gen_ratio.py (knob table)
+src/firmware/                 vari.c and chop.c (C), stubs.S (entry stubs), link.ld, gen_ratio.py (knob table)
 src/tools/build.py            builds sp404sx_up.bin from the official file and src/firmware, with safety checks
 src/tools/sp404fw.py          update container: unpack, pack, minimal-change repack (splice)
 src/tools/make_patch_data.py  writes docs/extrafirmware-patch.js from a build
@@ -69,6 +71,9 @@ Needs Python 3.8+ and an SH cross toolchain. On Ubuntu 24.04 (or inside the `Doc
 sudo apt install gcc-sh4-linux-gnu binutils-sh4-linux-gnu
 python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin
 ```
+
+Chop mode is in test builds: `CHOP_STAGE=A python3 src/tools/build.py ...` builds stage A (its menu only, no
+hooks); without it the full feature is built (stage B). See "Chop mode" in `docs/DEV_NOTES.md`.
 
 The code is compiled for SH-4 without FPU (`-m4-nofpu -mb -Os`), and every generated instruction is checked
 against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12 and v2.20 with GCC 13.3.0 /

@@ -138,9 +138,9 @@ Play a pad, then press **SHIFT + MARK** on the main screen: the menu opens for t
 | Control | Sets |
 |---|---|
 | CTRL 1 | The pad's group: fully left `OFF` (no group), then `M 1` … `M10` turning right |
-| CTRL 2, CTRL 3 | Nothing yet (reserved); the effects don't move while the menu is open |
+| CTRL 2, CTRL 3 | Chop mode (below); the effects don't move while the menu is open |
 
-- **MARK** closes the menu.
+- **MARK** closes the menu (and confirms a chop mode change, see below).
 - **The pad you're editing** plays as usual and the menu stays open.
 - **Any other pad or button** closes the menu and then does what it normally does.
 - MARK on its own still sets start / end points as on the stock SP-404SX/A.
@@ -152,6 +152,61 @@ back at power-on. Like the speeds, a group follows the **sample**: **copy** give
 **exchange** swaps the groups with the samples, and **deleting, recording over or importing** onto a pad clears
 its group. With another card, or samples changed on a computer, a pad whose sample isn't the one its group was
 set with comes up with no group.
+
+## Chop mode (test builds only, not in a release yet)
+
+Chop mode cuts one sample into **2 to 12 equal slices** and puts them on pads 1 to 12 of the sample's bank, in
+order. Nothing is copied and nothing is changed: the sample, its start / end points and the other samples of the
+bank stay as they are on the card. While a bank is chopped, the samples on the slices' pads are hidden; they come
+back, with their settings, when chop mode is turned off. One bank can be chopped at a time.
+
+### Chopping a sample
+
+1. Play the pad, then press **SHIFT + MARK**: the menu opens (the same menu as the mute groups) and MARK blinks.
+2. Turn **CTRL 2** to the right: the display changes from `OFF` to `EqL` (equal slices).
+3. Turn **CTRL 3** to the number of slices: `C 2` … `C12`.
+4. Press **MARK**. About a tenth of a second per slice later, pads 1 to n of the bank play the slices.
+
+The sample is cut **between its start and end points** (the whole sample if you never set them). The pads above
+the last slice keep their own samples. If the slices would be shorter than about a twentieth of a second (a
+tenth for a mono sample), nothing happens.
+
+Closing the menu any other way (another pad, another button) changes nothing, and neither does MARK if you
+didn't turn CTRL 2 or CTRL 3.
+
+### Playing and editing slices
+
+Each slice is a pad like any other: slices can sound together (up to the usual 12 voices), play from patterns
+and MIDI, and can be resampled. A slice starts with **GATE on and LOOP off** and with the speed (varispeed), mute
+group and pan of the sample it was cut from; each of these can then be changed per slice.
+
+A slice's **start and end points and level** are edited with START/END/LEVEL and MARK exactly as on a normal pad.
+Edits stay until you chop again with a **different number** of slices: open the menu on one of the slices, turn
+CTRL 3, press MARK.
+
+### Turning it off
+
+- Open the menu on one of the slices, turn **CTRL 2** fully left (`OFF`) and press **MARK**, or
+- on any pad of the chopped bank, hold **SHIFT + MARK** (the menu opens) and press **CANCEL**.
+
+The bank's pads play their own samples again, with their own points, speed, mute group and pan.
+
+Chopping another sample (in the same bank or another one) turns the current one off first.
+
+### What you can't do with slices
+
+- **Delete**, **copy** and **exchange** do nothing on a slice's pad, and delete and exchange do nothing on the
+  pad of the sample that is chopped. Turn chop mode off first.
+- You can't sample or resample onto a slice's pad (like any pad that isn't empty). Free pads above the last slice
+  work as usual.
+
+### Saving
+
+The chopped bank, its slices and their edits are saved on the card in `/ROLAND/SP-404SX/SMPL/CHOP.BIN` and come
+back at power-on. If the chopped sample is replaced while the card is away, chop mode is off at the next power-on.
+Roland's own `PAD_INFO.BIN` is never changed by chop mode. While a bank is chopped, the files for speed, mute
+groups and pan hold the slices' values for the slices' pads; the pads' own values are kept in `CHOP.BIN` and
+restored when chop mode is turned off, so turn it off before using the card with other firmware.
 
 ## Pan
 

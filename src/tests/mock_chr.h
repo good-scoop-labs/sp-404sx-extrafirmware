@@ -28,7 +28,8 @@ static int mock_playreq(void *q, int kind, int pad, int vel) {   /* Roland: load
   return chr_play(kind, pad, vel);
 }
 static void mock_rel(int pad) { mock_relpad = pad; }
-static int mock_held_fn(int id) { return id == 40 ? mock_held : id == 20 ? mock_shift : 0; }   /* TIME/BPM, SHIFT */
+static int mock_mark;                                        /* MARK held */
+static int mock_held_fn(int id) { return id == 40 ? mock_held : id == 20 ? mock_shift : id == 36 ? mock_mark : 0; }   /* TIME/BPM, SHIFT, MARK */
 static void mock_msg_fn(const char *s) { mock_msg = s; mock_msgs++; }
 #define R_PLAYREQ mock_playreq
 #define R_PLAYPAD mock_playpad

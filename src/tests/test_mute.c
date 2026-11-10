@@ -123,7 +123,8 @@ int main(){
 
   /* ---- refresh: Roland's, then the menu over it */
   refreshes=0; mock_led[LED_MARK]=0; refresh();
-  CHECK(refreshes==1 && shbuf[0]=='M' && mock_led[LED_MARK]==2, "refresh: Roland's first, then the menu text and MARK blinking");
+  CHECK(refreshes==1 && shbuf[0]=='C' && mock_led[LED_MARK]==2, "refresh: Roland's first, then the menu text (the knob last turned: CTRL 3, chop mode's slices) and MARK blinking");
+  knob(0, 70); refresh(); CHECK(shbuf[0]=='M', "  CTRL 1 turned again: the group again");
 
   /* ---- pads and buttons while open */
   mock_bank=2;                                   /* pad 26 = bank C pad 3 */
