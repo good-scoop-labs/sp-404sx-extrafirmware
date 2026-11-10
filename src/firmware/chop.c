@@ -106,13 +106,14 @@ CHOP(knob) static void chop_knob(int id, int v) {
 }
 /* There is something for REC to confirm (REC blinks): CTRL 2 or CTRL 3 was turned in the menu, and what they show
    would change something. On a slice: OFF turns the bank's chop mode off, another number of slices chops its source
-   again (the same number: nothing, so slices that were edited stay). On any other pad: EqL chops that pad (in place
-   of the chopped bank, if there is one), OFF does nothing. */
+   again (the same number: nothing, so slices that were edited stay). On a pad of another bank: EqL chops that pad
+   (in place of the chopped bank, if there is one); on the chopped bank's other pads nothing (one chopped sample per
+   bank: off first). OFF on a pad that isn't a slice does nothing. */
 CHOP(pend) static int chop_pend(void) {
     int sl = chop_slot(mute_st.pad) >= 0;
     if (!chop_st.turned) return 0;
     if (!chop_st.m_mode) return sl;
-    return !sl || chop_tab.n != chop_st.m_n;
+    return sl ? chop_tab.n != chop_st.m_n : !chop_mine();
 }
 /* REC confirms what chop_pend found. off: SHIFT + MARK + CANCEL, on any pad of the chopped bank: its chop mode off. */
 CHOP(confirm) static void chop_confirm(int off) {
@@ -190,6 +191,15 @@ CHOP(ev) int mute_page_event(void *page, struct event *e, evfn orig) {
 }
 
 #if CHOP_FULL
+/* Note handler's play request (chr_request, sample task), a pad press or a MIDI note on the SP's own channel: a pad
+   of the chopped bank above its slices doesn't play, as in a chromatic bank only its keys play (pattern playback
+   isn't asked). 1: drop it, as Roland's request drops a pad with no sample. */
+CHOP(shut) int chop_shut(int pad) {
+    if (!chop_live()) return 0;
+    pad -= chop_tab.bank * 12 + chop_tab.n;
+    return (unsigned)pad < (unsigned)(12 - chop_tab.n);
+}
+
 /* ---- the slices (sample task) */
 /* Speed (0), mute group (1) and pan (2) of n pads from `first`: read into v, or written from it. */
 CHOP(tabs) static void chop_tabs(int put, s8 (*v)[12], int first, int n) {

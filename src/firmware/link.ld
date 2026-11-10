@@ -45,12 +45,12 @@ SECTIONS {
   .wsp : { *(.rodata.wsp) . = ALIGN(4); } > wsp
   .helper : { *(.text.helper) . = ALIGN(4); } > helper
   .midi : { *(.text.midi) . = ALIGN(4); } > midi
-  .led : { *(.text.chrpagerefres) *(.text.led) *(.text.chopreset) *(.text.chopsum) *(.text.chopcount) . = ALIGN(4); } > led
+  .led : { *(.text.chrpagerefres) *(.text.led) *(.text.chopreset) *(.text.chopshut) . = ALIGN(4); } > led
   .dev : { *(.text.dev) . = ALIGN(4); } > dev
   .chra : { *(.text.panfill) *(.text.choperase) . = ALIGN(4); } > chra
   .chrb : { *(.text.chrratio) . = ALIGN(4); } > chrb
   .chrd : { *(.text.choplive) *(.text.chrkeyof) *(.text.chrstop) *(.text.chrsave) *(.text.mutedue) *(.text.chrknob) *(.text.chrholdclr) *(.text.chrmenuev) *(.text.chrgate) . = ALIGN(4); } > chrd
-  .chrf : { *(.text.chrpageevent) *(.text.chrtick) *(.text.panstubs) . = ALIGN(4); } > chrf
+  .chrf : { *(.text.chrpageevent) *(.text.chrtick) *(.text.panstubs) *(.text.chopcount) . = ALIGN(4); } > chrf
   .chri : { *(.text.muterefresh) *(.text.chrrequest) *(.text.mutenum) . = ALIGN(4); } > chri
   .chrl : { *(.text.chrkeydown) *(.text.chrpage) *(.text.panvch) . = ALIGN(4); } > chrl
   .chrm : { *(.text.vshow) *(.text.panled) . = ALIGN(4); } > chrm
@@ -59,7 +59,7 @@ SECTIONS {
   .chrs : { *(.text.chrrelease) . = ALIGN(4); } > chrs
   .chru : { *(.text.chrfree) *(.text.chrstubs) *(.text.chrplaymask) *(.text.panshow) . = ALIGN(4); } > chru
   .chrv : { *(.text.chrpageenter) *(.text.chrused) *(.text.chrmenu) . = ALIGN(4); } > chrv
-  .chrx : { *(.text.chropen) *(.text.chrload) *(.text.chrcancel) *(.text.chroff) . = ALIGN(4); } > chrx
+  .chrx : { *(.text.chropen) *(.text.chrload) *(.text.chrcancel) *(.text.chroff) *(.text.chopsum) . = ALIGN(4); } > chrx
   .chry : { *(.text.chrnote) *(.text.chrcheck) . = ALIGN(4); } > chry
   .chrw : { *(.text.chrxop) *(.text.chrxset) *(.text.chrshow) *(.text.chrstubs2) *(.text.chrpadkey) *(.text.chrplay) *(.text.chrbankof) . = ALIGN(4); } > chrw
   .chrg : { *(.rodata.chr) . = ALIGN(4); *(.mutedata) . = ALIGN(4); } > chrg

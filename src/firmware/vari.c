@@ -488,9 +488,17 @@ CHR(keydown) static int chr_keydown(int b, int pad) {
     chr_st.show = 1;
     return chr_tab.b[b].src - 1;
 }
+#if !defined(CHOP_FULL) || CHOP_FULL
+int chop_shut(int pad);                             /* chop.c: a pad of a chopped bank above its slices */
+#endif
 CHR(request) int chr_request(void *q, int kind, int pad, int vel) {
     int b = -1, r;
-    if (kind == K_PANEL || kind == K_MIDI) b = chr_keyof(pad);
+    if (kind == K_PANEL || kind == K_MIDI) {
+        b = chr_keyof(pad);
+#if !defined(CHOP_FULL) || CHOP_FULL
+        if (b < 0 && chop_shut(pad)) return 0;      /* chop mode: only the slices play, as only a chromatic bank's keys */
+#endif
+    }
     if (b >= 0) pad = chr_keydown(b, pad);
     r = R_PLAYREQ(q, kind, pad, vel);
     chr_st.pend = 0;

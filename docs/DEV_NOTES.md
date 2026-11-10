@@ -810,8 +810,9 @@ Implementation (vari.c "chromatic mode"):
   file accepted, result byte-identical with the release hash, patched file recognised, modified input refused.
 
 ## Chop mode, test builds A / B (branch chop-mode; the REC builds not on hardware yet)
-A: SHA-256 d83335158276230a..., MD5 455ecbc2...; B: SHA-256 fd14cc887bd869f1..., MD5 8416a5d2... (GCC 13.3.0 /
-binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). Superseded: the MARK-confirm files A 7a205b9e... /
+A: SHA-256 d8384c6374cb29f6..., MD5 aed737a9...; B: SHA-256 990bdebdaa1cc894..., MD5 7faf827d... (GCC 13.3.0 /
+binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). Superseded: the first REC files (A d8333515...,
+B fd14cc88...: pads above the slices still played), the MARK-confirm files A 7a205b9e... /
 B d68e252e... (B tried once on hardware: MARK, meant to confirm a chop, set a start / end point instead; MARK had
 stopped blinking before it was pressed, so the menu had already closed, cause not found), and earlier ones of the
 same day (A 7ec0997e..., B a0f41eb7... / 856c3af6...: that B could overwrite the speed / mute group / pan files at
@@ -822,6 +823,11 @@ power-on, below).
   taken. REC with nothing to confirm closes the menu and is Roland's (sampling as usual). MARK in the menu only
   closes it. mute_st.eat is now a set of owed releases (EAT_MARK, EAT_REC), so a REC confirm while the opening MARK
   is still held owes both.
+- Only the slices play (owner's change, as in a chromatic bank): chr_request (the note handler's play request) asks
+  chop_shut(pad) for kinds 6 (panel) and 3 (MIDI on the SP's own channel) when the pad isn't a chromatic key; a pad
+  of the chopped bank above its slices, chop live, is dropped (return 0, as Roland's request does for a pad with no
+  sample, so it doesn't become the current pad either). Pattern playback (kind 2) isn't asked, as for chromatic
+  banks. B only. One chopped sample per bank: chop_pend refuses EqL on the chopped bank's other pads (off first).
 - Owner's design: non-destructive chop, in the SHIFT + MARK menu's reserved knobs. CTRL 2: OFF / equal slices / auto
   (transients, later); CTRL 3: 2..12 slices; between the sample's start and end points; slices on pads 1..n of the
   bank; the bank's other samples hidden, not lost; each slice a normal pad (polyphony, varispeed, patterns, MIDI,
@@ -918,16 +924,17 @@ power-on, below).
 - Space: the vtable block is a new area `vt` (3340 B: 2796 B code + 532 B data in B); CPageTestVer methods 2..3 =
   `chopv` (280 B; its pool is used by chrl and chrw, which chra calls too: POOL_SPANS + branches allowed from other
   test page areas). pad_fp moved from the filename helper to vt (the helper holds reval_stub, in bsr range of the
-  save). For REC: chop_pend in chopv, chop_live moved chopv -> chrd, chop_count pand -> led. 360 B left in B
-  (vt 12, chopv 28, led 20, chrd 16, mutea 16, pand 0, helper 40, ...). build.py checks the block's ends, every pointer into it (stock and patched), each new
+  save). For REC: chop_pend in chopv, chop_live moved chopv -> chrd, chop_count pand -> led. For only the slices
+  playing: chop_shut in led, chop_count led -> chrf, chop_sum led -> chrx. 276 B left in B (vt 12, chopv 16, led 8,
+  chrx 24, chrf 12, chri 0, chrd 16, mutea 16, pand 0, helper 40, ...). build.py checks the block's ends, every pointer into it (stock and patched), each new
   literal's value and load sites, and that nothing lands on the bsr's delay slot.
 - Stages (CHOP_STAGE=A python3 src/tools/build.py ...; default B). A = the menu only: the vtable block in use (the
   play page's event hook and the menu's display run from it on every event), pan_fill's channel lookup through the
   pointer table, nothing else: no hook, no pad touched, nothing saved. B = everything above. Unpacked images: A
-  differs from v2.20 only in vt, pand, chopv, led, chra, chrd, mutea and two literals (chri, chrw) (chrd and mutea
-  since REC, from the link map); B from A in those, the four
+  differs from v2.20 only in vt, pand, chopv, led, chra, chrd, chrf, chrx, mutea and two literals (chri, chrw)
+  (chrd, chrf, chrx and mutea since REC, from the link map); B also in chri (chr_request); B from A in those, the four
   Roland literals, the bsr, the helper, the tick stub's literal and pad_fp's callers' literals.
-- Host test test_chop (118 checks) against a model of the Roland parts (table + pointers, head buffers with handles
+- Host test test_chop (130 checks) against a model of the Roland parts (table + pointers, head buffers with handles
   and the reset-on-close, MARK command, save, card): menu zones and texts; request / post / one step per tick;
   slices' entries, points (also 20000 random regions x 2..12), buffers and handles; Roland's table byte-identical
   throughout and never reset; speed / group / pan in and out; edits saved and reloaded; fewer slices; another
@@ -950,7 +957,8 @@ power-on, below).
   without opening sampling, REC with nothing blinking opens sampling; SHIFT + MARK + CANCEL closes; mute groups, pan (mono and stereo pads), varispeed,
   chromatic mode as before.
 - To check on hardware, B (with a backup of the card): boot; MARK alone still sets points; chop a stereo and a mono
-  sample into 2, 8, 12 with REC (MARK in the menu sets no point): each pad plays its slice at once, several at a time, with the source's speed and pan; the
+  sample into 2, 8, 12 with REC (MARK in the menu sets no point); pads above the slices silent from the pads and
+  MIDI, patterns still play them; EqL on such a pad: REC doesn't blink; each pad plays its slice at once, several at a time, with the source's speed and pan; the
   other pads of the bank silent for a moment only while loading; a pattern with the slices; MIDI; edit a slice's
   start / end / level, GATE, LOOP, REVERSE, power cycle: still there; fewer slices: pads above are their own samples
   again; another bank; OFF by CTRL 2 and by SHIFT + MARK + CANCEL: the bank exactly as before (samples, points,

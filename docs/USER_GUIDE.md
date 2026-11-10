@@ -168,7 +168,8 @@ back, with their settings, when chop mode is turned off. One bank can be chopped
 4. Press **REC**. About a tenth of a second per slice later, pads 1 to n of the bank play the slices.
 
 The sample is cut **between its start and end points** (the whole sample if you never set them). The pads above
-the last slice keep their own samples. If the slices would be shorter than about a twentieth of a second (a
+the last slice keep their own samples but don't play while the bank is chopped (see below). If the slices would
+be shorter than about a twentieth of a second (a
 tenth for a mono sample), nothing happens.
 
 REC blinks only while pressing it would change something; turning the knobs back to the current setting stops
@@ -181,6 +182,10 @@ Each slice is a pad like any other: slices can sound together (up to the usual 1
 and MIDI, and can be resampled. A slice starts with **GATE on and LOOP off** and with the speed (varispeed), mute
 group and pan of the sample it was cut from; each of these can then be changed per slice.
 
+As in a chromatic bank, **only the slices play** from the pads and from MIDI on the SP-404SX/A's own channel: the
+pads above the last slice are silent, even those with a sample of their own, until chop mode is turned off.
+Pattern playback still plays every pad (patterns record pads, as with chromatic mode).
+
 A slice's **start and end points and level** are edited with START/END/LEVEL and MARK exactly as on a normal pad.
 Edits stay until you chop again with a **different number** of slices: open the menu on one of the slices, turn
 CTRL 3, press REC.
@@ -192,14 +197,15 @@ CTRL 3, press REC.
 
 The bank's pads play their own samples again, with their own points, speed, mute group and pan.
 
-Chopping another sample (in the same bank or another one) turns the current one off first.
+One sample can be chopped per bank: to chop another sample of a chopped bank, turn chop mode off first. Chopping
+a sample in another bank turns the current one off first (one chopped bank at a time for now).
 
 ### What you can't do with slices
 
 - **Delete**, **copy** and **exchange** do nothing on a slice's pad, and delete and exchange do nothing on the
   pad of the sample that is chopped. Turn chop mode off first.
 - You can't sample or resample onto a slice's pad (like any pad that isn't empty). Free pads above the last slice
-  work as usual.
+  can be sampled into as usual (they play once chop mode is off).
 
 ### Saving
 

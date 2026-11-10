@@ -128,6 +128,8 @@ static void open_menu(int pad) { mock_cur = pad; mock_bank = pad / 12; mock_shif
 static void confirm(void) { btn(BTN_REC, 1); btn(BTN_REC, 0); }
 static int pg_none(void *page) { return 0; }
 static void refresh(void) { mute_page_refresh(0, pg_none); }
+/* the note handler's play request for a pad (kind 6 panel, 3 MIDI, 2 pattern): 1 if it reached Roland's request */
+static int req(int kind, int pad) { int n = mock_reqs; chr_request(0, kind, pad, 100); return mock_reqs > n; }
 /* ---- the sample task: Roland's MARK command handler, and one background tick */
 static int marks; static int orig_mark(unsigned char *e) { marks++; return 7; }
 static int cmds;
@@ -245,6 +247,7 @@ int main(void) {
   playing[24] = playing[26] = playing[33] = playing[50] = 1;
   chop(26, 8);
   CHECK(chop_st.go == 1 && chop_st.r_src == 26 && chop_st.r_n == 8 && !chop_st.ready && own(24) && own(26), "REC with EqL / C 8: a request, nothing touched in the UI task");
+  CHECK(req(K_PANEL, 33) && req(K_PANEL, 24), "  until the slices are in place, every pad of the bank still plays");
   { int p0 = posts; tick(); CHECK(posts == p0 + 1 && queued == 1, "the next tick posts the MARK command with our argument"); tick(); tick(); CHECK(posts == p0 + 1, "  once, while it is on its way"); }
   { int l0 = load_calls; run_cmds();
     CHECK(chop_st.ready && chop_tab.on && padptr[24] == chop_tab.sh[0] && padptr[31] == chop_tab.sh[7] && padptr[32] == padinfo + 32 * 32 && load_calls == l0,
@@ -258,6 +261,13 @@ int main(void) {
   CHECK(handles_ok() && opens[26] == 16 && !opens[24] && !opens[27], "file handles: the source's file 8 times, the hidden pads' files closed");
   { int ok = 1; for (int i = 0; i < 8; i++) if (vari_tab.e[24 + i].pos != 7 || mute_st.g[24 + i] != 3 || pan_tab.v[24 + i] != -20) ok = 0;
     CHECK(ok && chop_tab.real[0][0] == -5 && chop_tab.real[1][3] == 9 && chop_tab.real[2][5] == 33 && chop_tab.real[0][2] == 7, "the slices have the source's speed, mute group and pan; the pads' own are kept aside"); }
+  /* what can be triggered in the chopped bank (as in a chromatic bank): pads and MIDI play the slices only */
+  CHECK(req(K_PANEL, 24) && req(K_PANEL, 31) && req(K_MIDI, 28), "a slice's pad plays (panel, MIDI)");
+  { int r0 = mock_reqs; int r = chr_request(0, K_PANEL, 32, 100);
+    CHECK(!r && mock_reqs == r0, "a pad above the slices (pad 9): its press doesn't reach Roland's request"); }
+  CHECK(!req(K_PANEL, 35) && !req(K_MIDI, 33), "  pad 12, and MIDI on the SP's own channel to a pad above the slices: the same");
+  CHECK(req(2, 33), "  pattern playback still plays it (as in a chromatic bank: patterns use normal pads)");
+  CHECK(req(K_PANEL, 36) && req(K_PANEL, 23) && req(K_MIDI, 2), "pads of other banks play as usual");
   CHECK(PAD_E(25)[22] == 2 && pad_fp(25) == 0 && pad_fp(26) == chop_tab.fp, "pan's channel lookup sees the slice; fingerprints see the pads' own samples");
   work(12); CHECK(file_of(CPATH) >= 0 && flen[file_of(CPATH)] == (int)sizeof chop_tab + 4, "CHOP.BIN is written about a second later (table + checksum)");
   { int w0 = fwrites; work(30); CHECK(fwrites == w0, "  once"); }
@@ -274,6 +284,8 @@ int main(void) {
   CHECK(chop_st.m_mode == 0 && chop_st.m_n == 7, "menu on a pad of the bank that isn't a slice (pad 10): OFF, slices where CTRL 3 is");
   knob(2, 0); confirm(); CHECK(!chop_st.go, "  CTRL 3 turned there, CTRL 2 not: REC does nothing of ours");
   open_menu(33); knob(1, 100); knob(1, 0); confirm(); CHECK(!chop_st.go, "  CTRL 2 to EqL and back to OFF there: REC does nothing of ours (the bank stays chopped)");
+  open_menu(33); knob(1, 100); CHECK(!mock_led[LED_REC], "  CTRL 2 to EqL there: REC doesn't blink (one chopped sample per bank)");
+  confirm(); CHECK(!chop_st.go && chop_tab.src == 26, "  and REC doesn't chop pad 10 in its place");
   knobs[2] = 127;
   /* a slice edited with Roland's tools (through its pointer), its speed changed */
   ((unsigned *)padptr[25])[2] += 4000; padptr[25][16] = 50; r_fillhead(heads[25]); vari_tab.e[25].pos = -9;
@@ -322,10 +334,14 @@ int main(void) {
   work(14);
   CHECK(sliced(26, 4) && !playing[25] && table_same() && no_resets() && handles_ok(), "4 slices on pads 1..4; pads 5..12 are their own again, loaded from their own files");
   CHECK(vari_tab.e[28].pos == 0 && mute_st.g[27] == 3 && pan_tab.v[29] == 33 && vari_tab.e[24].pos == 7 && chop_tab.real[0][0] == -5, "  their own speed / group / pan too");
-  /* the source's own pad isn't a slice now (pad 3 is, pad... 26 = index 2 is): chop from a source above the slices */
+  /* one chopped sample per bank: pad 8 (above the slices) can't be chopped in place of pad 3's sample */
+  chop(31, 2); CHECK(!chop_st.go, "another source in the chopped bank (pad 8): refused, the bank stays chopped");
+  open_menu(24); knob(1, 0); confirm(); work(16);
+  CHECK(!chop_tab.on && own(31) && req(K_PANEL, 33), "  off first (CTRL 2 OFF + REC on a slice): pads above play again");
   chop(31, 2); work(20);
   CHECK(sliced(31, 2) && own(26) && own(27) && own(31) && vari_tab.e[24].pos == 0 && vari_tab.e[26].pos == 7 && table_same() && handles_ok(), "another source in the same bank (pad 8, 2 slices): pads 1..2 slices of it, pad 8 itself untouched");
   CHECK(opens[31] == 6 && mute_st.g[24] == 0 && pan_tab.v[24] == 0, "  (its file: own buffer + 2 slices; the slices have its speed / group / pan)");
+  CHECK(req(K_PANEL, 25) && !req(K_PANEL, 26) && !req(K_PANEL, 27) && !req(K_PANEL, 31), "  pads above the 2 slices are silent even with samples of their own, the source's pad too");
   chop_erase(31, orig_erase); CHECK(erased == -1, "  delete on that source: not passed on");
   prm[60] = 31; prm[61] = 50; CHECK(chop_xop(job_ok, 1) == 1, "  exchange with it: refused"); CHECK(chop_xop(job_ok, 0) == 0, "  copy of it: Roland's");
 
@@ -346,6 +362,7 @@ int main(void) {
   { int r = btn(BTN_CANCEL, 1); CHECK(!r && !mute_st.open && chop_st.go == 1 && !chop_st.r_mode, "  + CANCEL: chop mode off for that bank, the menu closes, Roland doesn't get CANCEL"); }
   mock_shift = 0; CHECK(!btn(BTN_MARK, 0) && btn(BTN_MARK, 1) && btn(BTN_MARK, 0), "  MARK's release is taken; the next MARK is Roland's");
   work(16); CHECK(!chop_st.ready && own(24) && own(29) && vari_tab.e[24].pos == -5 && pan_tab.v[29] == 33 && mute_st.g[27] == 9 && table_same() && handles_ok(), "  the bank is back, with its speed / group / pan");
+  CHECK(req(K_PANEL, 33) && req(K_PANEL, 35), "  and every pad of it plays again");
   open_menu(26); { int r = btn(BTN_CANCEL, 1); CHECK(r && !mute_st.open && !chop_st.go, "CANCEL alone in the menu: closes it, Roland's CANCEL"); }
   mock_cur = 2; mock_bank = 0; mock_shift = 1; btn(BTN_MARK, 1); btn(BTN_CANCEL, 1); mock_shift = 0; btn(BTN_MARK, 0);
   CHECK(!chop_st.go, "SHIFT + MARK + CANCEL on a bank that isn't chopped: nothing");
