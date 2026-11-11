@@ -36,7 +36,8 @@ Patches on top of stock 1.07 (addresses in the unpacked image, loaded at 0x0C080
     command handler literal 0x0C08F78C -> cmd_stub, the PAD_INFO save's bsr to its table check (0x0C089E1A) ->
     reval_stub (in the dead filename helper; pad_fp moved out of it); the copy / exchange stubs and the tick stub
     call chop_xop / chop_tick; its slots (up to 3 chopped banks) in 4 KB taken from the bottom of Roland's heap (the
-    heap's start word 0x0C138F50 raised from 0x0CE33C54 to 0x0CE34C54); two dead helpers of CPageTestDevice
+    heap's start word 0x0C138F50 raised from 0x0CE33C54 to 0x0CE34C54); the FAT open's open-file lookup literal
+    0x0C0D6D68 -> isopen_stub (a slice may open its source's file though it is open already); two dead helpers of CPageTestDevice
     (0x0C0C01CC..0x0C0C02A7, chopw). CHOP_STAGE=A builds test build A: the menu only, none of these hooks
 
 usage: python3 src/tools/build.py official/sp404sx_up.bin [-o out/sp404sx_up.bin]
@@ -221,6 +222,11 @@ REVAL_SITE, REVAL_OLD, REVAL_FN = 0x0C089E1A, bytes.fromhex('bf13 0009'), 0x0C08
 # Roland's heap is [end of .bss 0x0CE33C54, kernel pool 0x0CFA0000), its bounds in two words read only by the
 # allocator 0x0C0EFF70's first-call set-up (0x0C0EFF9E); it hands out blocks from the top down. Chop mode's slots take
 # CHOPRAM_LEN bytes from its bottom (link.ld region chopram) by raising the start word: build B only.
+# The FAT driver's open 0x0C0D6B74 asks its open-file table for the file (0x0C0DB59C) through its own literal, loaded
+# once (mov.l; ..; jsr @r3), and fails with -5 if it is found; the lookup's three other callers have their own
+# literals and are left alone. Build B: -> isopen_stub (chop mode's slices open the source's file once each).
+OPEN_PTR, OPEN_FN, OPEN_LOAD = 0x0C0D6D68, 0x0C0DB59C, 0x0C0D6CC4
+OPEN_FN_LITS = [0x0C0D64BC, 0x0C0D6D68, 0x0C0D9AB4, 0x0C0D9F08]
 HEAP_LO, HEAP_HI = 0x0C138F50, 0x0CFA0000
 HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, literal) of the start / limit word's address
 CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
@@ -543,7 +549,12 @@ def build(official):
     new[vtd - BASE:vtd - BASE + len(vtdata)] = vtdata
     chop_hooks = {}
     if CHOP_FULL:
+        assert u32(img, OPEN_PTR) == OPEN_FN and const_loads_into(img, OPEN_PTR, OPEN_PTR + 4, []) == [(OPEN_LOAD, OPEN_PTR)] \
+            and img[OPEN_LOAD - BASE + 6:OPEN_LOAD - BASE + 8] == bytes.fromhex('430b') and \
+            [BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == OPEN_FN] == OPEN_FN_LITS \
+            and not branches_into(img, OPEN_FN - 2, OPEN_FN + 2), "the FAT open's open-file lookup literal"
         chop_hooks = {RESET_PTR: (RESET_FN, syms['reset_stub']), CMD_PTR: (CMD_FN, syms['cmd_stub']),
+                      OPEN_PTR: (OPEN_FN, syms['isopen_stub']),
                       **{lit: (ERASE_FN, syms['erase_stub']) for lit in ERASE_LITS}}
         for lit, (old, stub) in chop_hooks.items(): put32(new, lit, old, stub)
         d = (syms['reval_stub'] - (REVAL_SITE + 4)) // 2

@@ -44,12 +44,9 @@
 #define R_LOADPAD  ((int  (*)(unsigned char *buf, int pad))0x0C08AAEC)  /* open the pad's file, fill the buffer   */
 #define R_FILLHEAD ((void (*)(unsigned char *buf))0x0C08A8CC)           /* fill it again from the pad's points    */
 #define R_POSTMARK ((void (*)(int unused, int arg))0x0C0960C4)          /* post the MARK command (arg: 1 / 0)     */
-#define R_DUP      ((int  (*)(int h))0x0C0D3028)                        /* another handle on an open file         */
-#define R_SETPAD   ((void (*)(unsigned char *buf, const char *path, int pad))0x0C08A85C)   /* buffer's pad, path */
 #endif
 #define HB_FILE  90152            /* head buffer: two file handles (< 0: nothing loaded) */
 #define HB_PAD   90168            /* head buffer: the pad whose PAD_INFO entry it is filled from */
-#define HB_PATH  90169            /* head buffer: its file's path */
 #define CHOP_MAGIC 0x43485031u    /* "CHP1" */
 #define CHOP_ARG   0x4348         /* our MARK command argument; Roland's are 1 (pressed) and 0 (released) */
 #define CHOP_MIN   2048           /* shortest slice, in 4-byte units (46 ms stereo, 93 ms mono) */
@@ -337,28 +334,32 @@ CHOP(apply) static void chop_apply(void) {
     chop_st.early = 1;
     chop_set(s, 1);
 }
-/* One pad's head buffer. A slice: the source's file in this buffer, then the buffer is given the slice's pad and
-   filled again, from the slice's points. Roland's FAT driver refuses to open a file that is open already (0x0C0D6B74
-   -> -5), so only a bank's first slice to load opens it, with Roland's load of the source pad (which also checks
-   it); the others take handles duplicated from a buffer that has it open (the source pad's, else a slice's), as
-   Roland's load makes a buffer's second handle (0x0C0D3028). So does the source pad's own buffer when it is above
-   the slices (after a re-slice to fewer). Any other pad: Roland's load, if the pad has a sample. While a slice or the
-   source loads, a failure must not make Roland reset a PAD_INFO entry (chop_reset). */
+/* Roland's FAT driver refuses to open a file that is open already: its open (0x0C0D6B74) looks the file up in its
+   open-file table (0x0C0DB59C: 0 = found, -1 = not) and fails with -5 unless it gets -1. That lookup is called
+   through the open's own literal (isopen_stub): while a slice or its source loads, the answer is "not open", so each
+   slice's buffer gets an open of its own on the source's file (its own table slot and cluster map; the name record
+   is counted). At any other time, and for every other caller of the lookup, Roland's answer stands. (The driver's
+   handle duplicate 0x0C0D3028 is no way round: only from a file's first handle, 8 per open.) */
+typedef int (*lkfn)(void *vol, u32 cl, void *out);
+CHOP(isopen) int chop_isopen(void *vol, u32 cl, void *out, lkfn orig) {
+    int r = orig(vol, cl, out);
+    return chop_st.guard ? -1 : r;
+}
+/* One pad's head buffer. A slice: Roland's load of the source pad opens the source's file in this buffer and
+   checks it; then the buffer is given the slice's pad and filled again, from the slice's points. The source pad's
+   own buffer, above the slices after a re-slice to fewer: the same (the slices have its file open). Any other pad:
+   Roland's load, if the pad has a sample. While a slice or the source loads (guard), the file may be open already
+   (chop_isopen) and a failure must not make Roland reset a PAD_INFO entry (chop_reset). */
 CHOP(load) static void chop_load_pad(int pad) {
-    unsigned char *buf = HEADBUF(pad), *k = 0, *b;
-    int s = chop_at(pad), *h = (int *)(buf + HB_FILE), i;
+    unsigned char *buf = HEADBUF(pad);
+    int s = chop_at(pad);
     if (s >= 0 && (chop_slot(pad) >= 0 || pad == chop_tab.s[s].src)) {
-        struct chop *t = &chop_tab.s[s];
-        b = HEADBUF(t->bank * 12);                  /* a loaded buffer of a slice or the source holds its file */
-        for (i = 0; i < 12; i++, b += 90684)
-            if (b != buf && (i < t->n || i == t->src - t->bank * 12) && *(int *)(b + HB_FILE) >= 0) k = b;
         chop_st.guard = 1;
-        if (k) {
-            if ((h[1] = R_DUP(((int *)(k + HB_FILE))[1])) >= 0 && (h[0] = R_DUP(h[1])) < 0) { R_CLOSE(h[1]); h[1] = -1; }
-            R_SETPAD(buf, (const char *)k + HB_PATH, pad);
-        } else R_LOADPAD(buf, t->src);              /* (open failed or header wrong: nothing loaded) */
+        if (R_LOADPAD(buf, chop_tab.s[s].src) && *(int *)(buf + HB_FILE) >= 0) {
+            buf[HB_PAD] = (unsigned char)pad;
+            R_FILLHEAD(buf);
+        }
         buf[HB_PAD] = (unsigned char)pad;
-        if (h[0] >= 0) R_FILLHEAD(buf);
         chop_st.guard = 0;
     } else {
         const unsigned char *e = PADPTR[pad];       /* Roland's own "has a sample" test (0x0C0903D4) */

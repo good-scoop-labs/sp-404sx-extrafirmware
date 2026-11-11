@@ -83,6 +83,10 @@ static void r_fillhead(unsigned char *buf) {             /* Roland's 0x0C08A8CC 
   held[b].file = h[0] - 1000; held[b].start = w[2]; held[b].end = w[3];
 }
 static int path_opens[120], refused;                     /* opens by path, and those the file system refused */
+/* the FAT driver's open (0x0C0D6B74) asks its open-file table for the file (0x0C0DB59C: 0 found, -1 not) through
+   its own literal -> isopen_stub -> chop_isopen; anything but -1 and the open fails with -5 */
+static int chop_isopen(void *vol, unsigned cl, void *out, int (*orig)(void *, unsigned, void *));
+static int mock_lookup(void *vol, unsigned cl, void *out) { return opens[cl] ? 0 : -1; }
 static int r_loadpad(unsigned char *buf, int pad) {      /* Roland's 0x0C08AAEC: the file named after `pad` */
   int *h = (int *)(buf + 90152), b = bufno(buf);
   load_calls++; loads[b]++;
@@ -90,25 +94,15 @@ static int r_loadpad(unsigned char *buf, int pad) {      /* Roland's 0x0C08AAEC:
   buf[90168] = (unsigned char)pad;
   if (!smp[pad]) { h[1] = -1; return 0; }
   path_opens[pad]++;
-  if (opens[pad]) { refused++; h[1] = -5; return 0; }   /* the FAT driver (0x0C0D6B74): that file is open already */
+  if (chop_isopen(0, (unsigned)pad, 0, mock_lookup) != -1) { refused++; h[1] = -5; return 0; }   /* open already */
   h[1] = H(pad); opens[pad]++;
   h[0] = H(pad); opens[pad]++;
   if (*(const unsigned *)(padptr[pad] + 4) != smp[pad] * 100000u) { r_close(buf); return 0; }   /* "header check" */
   r_fillhead(buf);
   return 1;
 }
-static int dups;
-static int r_dup(int f) {                                /* Roland's 0x0C0D3028: another handle on an open file */
-  if (f < 1000 || f >= 1120 || opens[f - 1000] <= 0) abort();
-  dups++; opens[f - 1000]++; return f;
-}
-static void r_setpad(unsigned char *buf, const char *path, int pad) {   /* Roland's 0x0C08A85C: pad, path */
-  buf[90168] = (unsigned char)pad; if (path) strcpy((char *)buf + 90169, path);
-}
 #define R_LOADPAD  r_loadpad
 #define R_FILLHEAD r_fillhead
-#define R_DUP      r_dup
-#define R_SETPAD   r_setpad
 static int posts, queued;                                /* the MARK command, posted with our argument */
 static void postmark(int unused, int arg) { posts++; if (arg == 0x4348) queued++; }
 #define R_POSTMARK postmark
@@ -265,7 +259,7 @@ int main(void) {
   /* ---- chopping: 20 * 100000-byte sample on pad 26 (bank C pad 3), region 4608 .. 1600512, into 8 */
   vari_tab.e[26].pos = 7; mute_st.g[26] = 3; pan_tab.v[26] = -20; vari_tab.e[24].pos = -5; mute_st.g[27] = 9; pan_tab.v[29] = 33;
   playing[24] = playing[26] = playing[33] = playing[50] = 1;
-  int po26 = path_opens[26], d0 = dups;
+  int po26 = path_opens[26];
   chop(26, 8);
   CHECK(chop_st.go == 1 && chop_st.r_src == 26 && chop_st.r_n == 8 && !chop_st.ready && own(24) && own(26), "REC with EqL / C 8: a request, nothing touched in the UI task");
   CHECK(req(K_PANEL, 33) && req(K_PANEL, 24), "  until the slices are in place, every pad of the bank still plays");
@@ -274,13 +268,14 @@ int main(void) {
     CHECK(chop_st.ready && cb(2) && padptr[24] == cb(2)->sh[0] && padptr[31] == cb(2)->sh[7] && padptr[32] == padinfo + 32 * 32 && load_calls == l0,
           "first command: the 8 slices' entries are in place, pads 9..12 keep theirs; no card access yet");
     CHECK(!playing[24] && !playing[26] && playing[33] && playing[50] && hf(24) < 0 && hf(31) < 0 && own(32), "  the slices' pads are stopped and unloaded; other pads play on"); }
-  { int ok = 1; for (int i = 0; i < 8; i++) { int l0 = load_calls + dups / 2; tick(); run_cmds(); if (load_calls + dups / 2 - l0 != 1 || hf(24 + i) != 26) ok = 0; if (i < 7 && hf(25 + i) >= 0) ok = 0; }
+  { int ok = 1; for (int i = 0; i < 8; i++) { int l0 = load_calls; tick(); run_cmds(); if (load_calls - l0 != 1 || hf(24 + i) != 26) ok = 0; if (i < 7 && hf(25 + i) >= 0) ok = 0; }
     CHECK(ok, "then one head buffer per tick, each from the source's file"); }
   { int p0 = posts; work(5); CHECK(posts == p0 && !todo_left(), "nothing more is posted when all are loaded"); }
   CHECK(sliced(26, 8), "pads 1..8: 8 equal slices of the region, in order, 4-byte steps, GATE on, LOOP off, the rest as the source's");
   CHECK(table_same() && no_resets(), "Roland's PAD_INFO table is untouched");
   CHECK(handles_ok() && opens[26] == 16 && !opens[24] && !opens[27], "file handles: the source's file 8 times, the hidden pads' files closed");
-  CHECK(!refused && path_opens[26] == po26 + 1 && dups == d0 + 14, "  the source's file opened by path once (the FAT driver refuses a file open already), the other 7 slices with duplicated handles");
+  CHECK(!refused && path_opens[26] == po26 + 8 && !chop_st.guard, "  each slice opened the source's file itself: the FAT driver's 'open already' check is answered 'no' while a slice loads");
+  CHECK(chop_isopen(0, 26, 0, mock_lookup) == 0 && chop_isopen(0, 119, 0, mock_lookup) == -1, "  at any other time the driver's own answer stands (an open file: found; another: not)");
   { int ok = 1; for (int i = 0; i < 8; i++) if (vari_tab.e[24 + i].pos != 7 || mute_st.g[24 + i] != 3 || pan_tab.v[24 + i] != -20) ok = 0;
     CHECK(ok && cb(2)->real[0][0] == -5 && cb(2)->real[1][3] == 9 && cb(2)->real[2][5] == 33 && cb(2)->real[0][2] == 7, "the slices have the source's speed, mute group and pan; the pads' own are kept aside"); }
   /* what can be triggered in the chopped bank (as in a chromatic bank): pads and MIDI play the slices only */
@@ -361,7 +356,7 @@ int main(void) {
   open_menu(24); knob(1, 0); confirm(); work(16);
   CHECK(!cb(2) && own(31) && req(K_PANEL, 33), "  off first (CTRL 2 OFF + REC on a slice): pads above play again");
   { int po31 = path_opens[31]; chop(31, 2); work(20);
-    CHECK(path_opens[31] == po31 && !refused, "a source above its slices: its own buffer has the file open, both slices duplicate its handles"); }
+    CHECK(path_opens[31] == po31 + 2 && !refused, "a source above its slices: its own buffer has the file open, both slices open it too"); }
   CHECK(sliced(31, 2) && own(26) && own(27) && own(31) && vari_tab.e[24].pos == 0 && vari_tab.e[26].pos == 7 && table_same() && handles_ok(), "another source in the same bank (pad 8, 2 slices): pads 1..2 slices of it, pad 8 itself untouched");
   CHECK(opens[31] == 6 && mute_st.g[24] == 0 && pan_tab.v[24] == 0, "  (its file: own buffer + 2 slices; the slices have its speed / group / pan)");
   CHECK(req(K_PANEL, 25) && !req(K_PANEL, 26) && !req(K_PANEL, 27) && !req(K_PANEL, 31), "  pads above the 2 slices are silent even with samples of their own, the source's pad too");

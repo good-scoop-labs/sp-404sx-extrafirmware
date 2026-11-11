@@ -810,8 +810,9 @@ Implementation (vari.c "chromatic mode"):
   file accepted, result byte-identical with the release hash, patched file recognised, modified input refused.
 
 ## Chop mode, test builds A / B (branch chop-mode; the REC builds not on hardware yet)
-A: SHA-256 f68c6203e125f734..., MD5 9477dbec...; B: SHA-256 c19ac7c05b178bb7..., MD5 8c78eb1c... (GCC 13.3.0 /
-binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). Superseded: the 3-bank files A 0f47f8af... / B 150dd2a1...
+A: SHA-256 f68c6203e125f734..., MD5 9477dbec...; B: SHA-256 0cf4fe2812641ae0..., MD5 52147531... (GCC 13.3.0 /
+binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). Superseded: B c19ac7c0... (duplicated handles; on
+hardware exactly as before: only the first slice played, below), the 3-bank files A 0f47f8af... / B 150dd2a1...
 (B on hardware: chopping pad 1 into 12 left only pad 1 playing its slice, below), the one-bank files with only the slices
 playing (A d8384c63..., B 990bdebd...), the first REC files (A d8333515...,
 B fd14cc88...: pads above the slices still played), the MARK-confirm files A 7a205b9e... /
@@ -851,11 +852,24 @@ power-on, below).
   0x0C0D2FB0 -> 0x0C0E47BC -> 0x0C0D6B74 looks the file's first cluster up in the open-file table (0x0C0DB59C) and
   returns -5 if found (also 0x0C0DBA24 + a mode test). Stock never opens a file twice: each pad has its own, and a
   buffer's second handle is a duplicate (0x0C0D3028 -> 0x0C0E481C -> 0x0C0D6DB0, a new table slot on the same file).
-  Now only a bank's first slice to load opens the file (load_pad of the source); every other slice, and the source
-  pad's own buffer when it is above the slices (a re-slice to fewer), takes two handles duplicated from a buffer that
-  has it open, then 0x0C08A85C(buf, that buffer's path +90169, pad) and fill_head. The host model's file system now
-  refuses a second open (and Roland's card load drops every handle first, as a remount does); it failed as the unit
-  did before the fix.
+  First fix (B c19ac7c0...), wrong: only a bank's first slice opened the file, the others took two handles
+  "duplicated" from a loaded buffer. On hardware nothing changed. 0x0C0D6DB0 is not a general duplicate: it takes
+  only a file's first handle (flags 0x18000; anything else -> -18) and gives one of 8 cursors per open (a 32-byte
+  table, 0x0C0DBA64 / 0x0C0DBAA4; a 9th -> -11), returned as cursor | (handle & 0xFFFF). The fix made a slice's
+  second handle from its first cursor (-18, the slice closed again), and 12 slices would need 23 cursors anyway. The
+  host model had let any duplicate succeed.
+  Second fix: every slice opens the source's file itself. The open's lookup 0x0C0DB59C (256 slots of 16 B at
+  volume +72, compared by first cluster; 0 = found, -1 = not) is called through the open's own literal 0x0C0D6D68,
+  loaded only at 0x0C0D6CC4 -> isopen_stub -> chop_isopen: Roland's lookup, but -1 while chop_st.guard is set (a
+  slice, or the source pad's own buffer above its slices, is loading). The lookup's three other callers (their own
+  literals 0x0C0D64BC, 0x0C0D9AB4, 0x0C0D9F08) and every open outside the guard get Roland's answer. Traced for it: a
+  read open takes its own table slot (0x0C0DB4CC) and builds its own cluster map (0x0C0DB754, 512-byte blocks from
+  the heap); the name record at volume +64 is counted per open (0x0C0DB1D8 / 0x0C0DB2F0); the list at volume +60
+  (0x0C0DBA24, flags 0x36000000) is only filled by the write / create opens. So two opens of one file are
+  independent and close on their own; the slices replace the hidden pads' opens one for one. The guard is seen by
+  any task that opens a file meanwhile, but only changes the answer for a file that is open already, which stock
+  never opens again. The host model's file system refuses a second open unless chop_isopen says otherwise (and
+  Roland's card load drops every handle first, as a remount does).
 - Space for that: two more dead helpers, 0x0C0C01CC..0x0C0C02A8 (`chopw`, 220 B), called only from CPageTestDevice
   methods 0..5 through literals 0x0C0CF614 / 0x0C0CF61C in method 5's head (its vtable slot already points at a
   `return 0`). build.py's helper-block check takes, as a 4th item, the only words that may point into a block, each
@@ -960,16 +974,16 @@ power-on, below).
   test page areas). pad_fp moved from the filename helper to vt (the helper holds reval_stub, in bsr range of the
   save). For REC: chop_pend in chopv, chop_live moved chopv -> chrd, chop_count pand -> led. For only the slices
   playing: chop_shut in led, chop_count led -> chrf, chop_sum led -> chrx. For several banks and the shared file: see above.
-  336 B left in B (vt 84, chopw 24, chopv 12, led 20, chrx 20, chrf 12, chrd 4, mutea 16, pand 8, helper 4, ...). build.py checks the block's ends, every pointer into it (stock and patched), each new
+  about 450 B left in B (vt 208, chopw 24, chopv 12, led 20, chrx 20, chrf 12, chrd 4, mutea 16, pand 8, helper 4, ...). build.py checks the block's ends, every pointer into it (stock and patched), each new
   literal's value and load sites, and that nothing lands on the bsr's delay slot.
 - Stages (CHOP_STAGE=A python3 src/tools/build.py ...; default B). A = the menu only: the vtable block in use (the
   play page's event hook and the menu's display run from it on every event), pan_fill's channel lookup through the
   pointer table, nothing else: no hook, no pad touched, nothing saved. B = everything above. Unpacked images: A
   differs from v2.20 only in vt, pand, chopv, led, chra, chrd, chrf, chrx, mutea and two literals (chri, chrw)
   (chrd, chrf, chrx and mutea since REC, from the link map); B also in chri (chr_request); B from A in those, the four
-  Roland literals, the bsr, the helper, the tick stub's literal, pad_fp's callers' literals and the heap's start
-  word 0x0C138F50.
-- Host test test_chop (143 checks) against a model of the Roland parts (table + pointers, head buffers with handles
+  Roland literals, the bsr, the helper, the tick stub's literal, pad_fp's callers' literals, the heap's start
+  word 0x0C138F50 and the FAT open's lookup literal 0x0C0D6D68.
+- Host test test_chop (144 checks) against a model of the Roland parts (table + pointers, head buffers with handles
   and the reset-on-close, MARK command, save, card): menu zones and texts; request / post / one step per tick;
   slices' entries, points (also 20000 random regions x 2..12), buffers and handles; Roland's table byte-identical
   throughout and never reset; speed / group / pan in and out; edits saved and reloaded; fewer slices; another
@@ -977,7 +991,8 @@ power-on, below).
   changed; PAD_INFO reloaded mid-way; a lost command; card write order; power-on with the UI not up and with
   PAD_INFO not loaded yet, the slots' RAM full of garbage; three banks at once, a fourth refused, Roland's save and a
   power cycle with three, one turned off, its slot reused, one bank's source changed while away; a file system that
-  refuses a second open (each source opened by path once, the rest duplicated; a source above its slices). It found two bugs (an argument evaluation order in the load path, a stale state between
+  refuses a second open (every slice opens its source through chop_isopen; outside a slice load the refusal
+  stands; a source above its slices). It found two bugs (an argument evaluation order in the load path, a stale state between
   Roland's reload and the next tick); the power-on fault above was found by reading the boot code, then added.
 - Known limits / to decide: the slices' speed / group / pan sit in VARISPD / MUTEGRP / PAN.BIN under the hidden pads'
   numbers while a bank is chopped (a card moved to v2.20 or stock shows them on those pads until it comes back);
