@@ -186,6 +186,14 @@ As in a chromatic bank, **only the slices play** from the pads and from MIDI on 
 pads above the last slice are silent, even those with a sample of their own, until chop mode is turned off.
 Pattern playback still plays every pad (patterns record pads, as with chromatic mode).
 
+The main screen shows `X.ON` when you come to it on a chopped bank and after each pad you press there (`C.ON` if the
+bank is also chromatic).
+
+**In the menu** (SHIFT + MARK on a pad of a chopped bank), the bank's pads play and the menu stays open, as the
+keys of a chromatic bank do in its menu. A slice you press becomes the pad the menu edits, so CTRL 1 sets that
+slice's mute group; a slice count you have dialled with CTRL 3 stays, and REC keeps blinking. Any other button, or a
+pad of a bank that isn't chopped, closes the menu.
+
 A slice's **start and end points and level** are edited with START/END/LEVEL and MARK exactly as on a normal pad.
 Edits stay until you chop again with a **different number** of slices: open the menu on one of the slices, turn
 CTRL 3, press REC.

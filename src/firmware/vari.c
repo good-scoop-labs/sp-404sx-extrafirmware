@@ -636,8 +636,10 @@ MUTE(close) static void mute_close(void) {
 }
 /* The menu's events (mute_page_event) and display (mute_show) are in chop.c, with chop mode's part of the menu. */
 /* Play page refresh hook (pref_stub): Roland's refresh and C.ON, then the menu over them while it's open. */
+static void chop_xon(void);                         /* chop.c: X.ON when the bank shown is chopped */
 MUTE(refresh) int mute_page_refresh(void *page, pgfn orig) {
-    int r = chr_page_refresh(page, orig);
+    int show = chr_st.show, r = chr_page_refresh(page, orig);
+    if (show) chop_xon();
     if (mute_st.open) mute_show();
     return r;
 }

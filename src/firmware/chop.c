@@ -83,6 +83,7 @@ struct chops chop_st SECT(".chopdata");
 #define TBIT(p) (1u << ((p) & 31))
 static const char chop_path[] SECT(".rodata.chop") = "/ROLAND/SP-404SX/SMPL/CHOP.BIN";
 static const char chop_eq_s[] SECT(".rodata.chop") = "EqL";
+static const char chop_on_s[] SECT(".rodata.chop") = "X.ON";
 
 /* ---- the menu (UI task) */
 /* Slices may be in place. Not once Roland has reloaded PAD_INFO (load_stub), which puts every pad back on its own
@@ -122,6 +123,12 @@ CHOP(mine) static int chop_find(int b) {
         for (s = 0; s < CHOP_SLOTS; s++)
             if (b < 0 ? !chop_tab.s[s].on : chop_tab.s[s].on && chop_tab.s[s].bank == b) return s;
     return -1;
+}
+/* Play page refresh (mute_page_refresh), when chromatic mode would draw its C.ON (the first refresh after the page
+   is entered or a pad of the bank is pressed): X.ON if the bank shown is chopped and not chromatic. */
+CHOP(xon) static void chop_xon(void) {
+    int b = R_GET(P_BANK, -1);
+    if ((unsigned)b < 10 && !chr_tab.b[b].src && chop_at(b * 12) >= 0) R_MSG(chop_on_s);
 }
 /* The menu opens: on a slice CTRL 2 / CTRL 3 start at EqL and the number of slices; on any other pad at OFF and
    where CTRL 3 is. */
@@ -178,8 +185,10 @@ CHOP(show) static void mute_show(void) {
    CTRL 2 / CTRL 3: chop mode); MARK closes it (the chop setting not confirmed); REC, while it blinks, confirms the
    chop setting and closes it, press and release taken (Roland would open the sampling page); CANCEL while SHIFT and
    MARK are still held from opening it turns chop mode off and closes it (as SHIFT + TIME/BPM + CANCEL does for
-   chromatic mode); the edited pad plays as usual; any other pad or button (REC too when it doesn't blink) closes it
-   first; releases and SHIFT: Roland's. mute_st.eat: the releases still owed to the menu (EAT_MARK, EAT_REC). */
+   chromatic mode); the edited pad plays as usual, and so do the other pads of its bank while it is chopped (as a
+   chromatic bank's keys in its menu): a slice pressed becomes the edited pad, with a slice count that was dialled kept
+   (else the menu starts over for it: EqL, its count; so does an OFF dialled or left from a pad above the slices); any other pad or button (REC
+   too when it doesn't blink) closes it first; releases and SHIFT: Roland's. mute_st.eat: the releases still owed to the menu (EAT_MARK, EAT_REC). */
 #define EAT_MARK 1
 #define EAT_REC  2
 CHOP(ev) int mute_page_event(void *page, struct event *e, evfn orig) {
@@ -209,7 +218,15 @@ CHOP(ev) int mute_page_event(void *page, struct event *e, evfn orig) {
                 mute_st.eat |= (unsigned char)bit;  /* off: MARK is still down, and its release is owed already */
                 return 0;
             }
-            if (!(id >= 1 && id <= 12 && R_GET(P_BANK, -1) * 12 + id - 1 == mute_st.pad)) mute_close();
+            pad = id >= 1 && id <= 12 ? R_GET(P_BANK, -1) * 12 + id - 1 : -1;
+            if (pad != mute_st.pad) {
+                int s = pad < 0 ? -1 : chop_at(pad);
+                if (s < 0 || s != chop_at(mute_st.pad)) mute_close();
+                else if (chop_slot(pad) >= 0) {
+                    mute_st.pad = (unsigned char)pad;
+                    if (!chop_st.turned || !chop_st.m_mode) chop_open();
+                }
+            }
         }
     } else if (e->type == 0 && e->id == BTN_MARK && e->val) {
         if (R_HELD(BTN_SHIFT) && (pad = cur_pad()) >= 0) {
@@ -231,6 +248,7 @@ CHOP(ev) int mute_page_event(void *page, struct event *e, evfn orig) {
 CHOP(shut) int chop_shut(int pad) {
     int s = chop_at(pad);
     if (s < 0) return 0;
+    chr_st.show = 1;                                /* a pad of a chopped bank: X.ON again (chop_xon) */
     pad -= chop_tab.s[s].bank * 12 + chop_tab.s[s].n;
     return (unsigned)pad < (unsigned)(12 - chop_tab.s[s].n);
 }

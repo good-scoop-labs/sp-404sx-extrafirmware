@@ -285,6 +285,17 @@ int main(void) {
   CHECK(!req(K_PANEL, 35) && !req(K_MIDI, 33), "  pad 12, and MIDI on the SP's own channel to a pad above the slices: the same");
   CHECK(req(2, 33), "  pattern playback still plays it (as in a chromatic bank: patterns use normal pads)");
   CHECK(req(K_PANEL, 36) && req(K_PANEL, 23) && req(K_MIDI, 2), "pads of other banks play as usual");
+  /* X.ON on the main screen, as C.ON for a chromatic bank: on entering the page and after a pad of the bank */
+  mock_bank = 2; chr_page_enter(0, pg_none); mock_msg = 0; refresh();
+  CHECK(mock_msg && !strcmp(mock_msg, "X.ON"), "main screen entered on the chopped bank: X.ON");
+  { int m0 = mock_msgs; refresh(); CHECK(mock_msgs == m0, "  once: later refreshes draw nothing"); }
+  mock_msg = 0; req(K_PANEL, 25); refresh(); CHECK(mock_msg && !strcmp(mock_msg, "X.ON"), "  again after a slice is played");
+  mock_msg = 0; req(K_PANEL, 33); refresh(); CHECK(mock_msg && !strcmp(mock_msg, "X.ON"), "  and after a (silent) pad above the slices");
+  mock_bank = 0; chr_page_enter(0, pg_none); mock_msg = 0; refresh(); req(K_PANEL, 2); refresh();
+  CHECK(!mock_msg, "a bank that isn't chopped: no X.ON");
+  mock_bank = 2; chr_tab.b[2].src = 28; chr_page_enter(0, pg_none); mock_msg = 0; refresh();
+  CHECK(mock_msg && !strcmp(mock_msg, "C.ON"), "a bank both chromatic and chopped: C.ON");
+  chr_tab.b[2].src = 0; chr_st.show = 0;
   CHECK(PAD_E(25)[22] == 2 && pad_fp(25) == 0 && pad_fp(26) == cb(2)->fp, "pan's channel lookup sees the slice; fingerprints see the pads' own samples");
   work(12); CHECK(file_of(CPATH) >= 0 && flen[file_of(CPATH)] == (int)sizeof chop_tab + 4 && sizeof chop_tab == 4 + CHOP_SLOTS * sizeof(struct chop), "CHOP.BIN is written about a second later (table + checksum)");
   { int w0 = fwrites; work(30); CHECK(fwrites == w0, "  once"); }
@@ -301,6 +312,19 @@ int main(void) {
   CHECK(chop_st.m_mode == 0 && chop_st.m_n == 7, "menu on a pad of the bank that isn't a slice (pad 10): OFF, slices where CTRL 3 is");
   knob(2, 0); confirm(); CHECK(!chop_st.go, "  CTRL 3 turned there, CTRL 2 not: REC does nothing of ours");
   open_menu(33); knob(1, 100); knob(1, 0); confirm(); CHECK(!chop_st.go, "  CTRL 2 to EqL and back to OFF there: REC does nothing of ours (the bank stays chopped)");
+  /* in the menu, the pads of the chopped bank play and keep it open (as a chromatic bank's keys in its menu); a
+     slice pressed becomes the pad the menu edits */
+  open_menu(28);
+  { int r = btn(1, 1); CHECK(r && mute_st.open && mute_st.pad == 24 && mock_led[LED_MARK] == 2, "menu on a slice, another slice pressed: it plays (Roland's), the menu stays open and edits that pad"); }
+  btn(1, 0); knob(0, 127); CHECK(mute_st.g[24] == 10 && mute_st.g[28] == 3, "  CTRL 1 now sets that slice's mute group");
+  mute_st.g[24] = 3;
+  { int r = btn(10, 1); CHECK(r && mute_st.open && mute_st.pad == 24, "  a pad above the slices: the menu stays open, still on the slice"); }
+  knob(2, 0); CHECK(mock_led[LED_REC] == 2, "  (C 2 dialled: REC blinks)");
+  btn(3, 1); CHECK(mute_st.open && mute_st.pad == 26 && mock_led[LED_REC] == 2 && chop_st.m_n == 2, "  another slice pressed meanwhile: what was dialled stays, REC still blinks");
+  btn(BTN_BPM, 1); CHECK(!mute_st.open && !chop_st.go, "  any other button closes it, nothing confirmed");
+  open_menu(33); knob(2, 0); btn(2, 1);
+  CHECK(mute_st.open && mute_st.pad == 25 && !mock_led[LED_REC] && chop_st.m_mode == 1 && chop_st.m_n == 8, "menu opened on a pad above the slices, a slice pressed: the menu is the slice's (EqL, 8), nothing to confirm");
+  btn(BTN_BPM, 1);
   open_menu(33); knob(1, 100); CHECK(!mock_led[LED_REC], "  CTRL 2 to EqL there: REC doesn't blink (one chopped sample per bank)");
   confirm(); CHECK(!chop_st.go && cb(2)->src == 26, "  and REC doesn't chop pad 10 in its place");
   knobs[2] = 127;
