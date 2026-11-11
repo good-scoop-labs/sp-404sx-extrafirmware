@@ -54,7 +54,7 @@ SECTIONS {
   .chra : { *(.text.panfill) *(.text.muterefresh) *(.text.chopcpath) . = ALIGN(4); } > chra
   .chrb : { *(.text.chrratio) . = ALIGN(4); } > chrb
   .chrd : { *(.text.chopknob) *(.text.chrkeyof) *(.text.chrstop) *(.text.chrsave) *(.text.mutedue) *(.text.chrknob) *(.text.chrholdclr) *(.text.chrmenuev) *(.text.chrgate) . = ALIGN(4); } > chrd
-  .chrf : { *(.text.chrpageevent) *(.text.chrtick) *(.text.panstubs) *(.text.chopcount) . = ALIGN(4); } > chrf
+  .chrf : { *(.text.chrpageevent) *(.text.chrtick) *(.text.panstubs) . = ALIGN(4); } > chrf
   .chri : { *(.text.chrrequest) *(.text.mutenum) *(.text.choperase) . = ALIGN(4); } > chri
   .chrl : { *(.text.chrkeydown) *(.text.chrpage) *(.text.panvch) . = ALIGN(4); } > chrl
   .chrm : { *(.text.vshow) *(.text.panled) . = ALIGN(4); } > chrm
@@ -68,7 +68,7 @@ SECTIONS {
   .chrw : { *(.text.chrxop) *(.text.chrxset) *(.text.chrshow) *(.text.chrstubs2) *(.text.chrpadkey) *(.text.chrplay) *(.text.chrbankof) . = ALIGN(4); } > chrw
   .chrg : { *(.rodata.chr) . = ALIGN(4); *(.mutedata) . = ALIGN(4); } > chrg
   .mutea : { *(.text.mutechoke) *(.text.muteclose) *(.text.mutefile) . = ALIGN(4); } > mutea
-  .muteb : { *(.pandata) *(.text.panopen) . = ALIGN(4); } > muteb
+  .muteb : { *(.pandata) *(.text.panopen) *(.text.chopcount) . = ALIGN(4); } > muteb
   .muted : { *(.text.muteload) *(.text.mutetick) . = ALIGN(4); } > muted
   .mutee : { *(.text.mutesave) *(.text.panev) *(.rodata.mute) . = ALIGN(4); } > mutee
   .pand : { *(.text.chopshow) *(.text.chopopen) *(.text.chopslot) . = ALIGN(4); } > pand

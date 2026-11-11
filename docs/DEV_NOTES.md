@@ -810,8 +810,9 @@ Implementation (vari.c "chromatic mode"):
   file accepted, result byte-identical with the release hash, patched file recognised, modified input refused.
 
 ## Chop mode, test builds A / B (branch chop-mode; the REC builds not on hardware yet)
-A: SHA-256 f004eb52ff2c7dce..., MD5 2dd99b7f...; B: SHA-256 bcc4b4132b12a4ce..., MD5 ceb1c45f... (GCC 13.3.0 /
-binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). Before them, never on hardware: A b22364fb... /
+A: SHA-256 54c1e76f5169dd46..., MD5 5a3c6043...; B: SHA-256 7d2d969c3e389b4a..., MD5 f0b057de... (GCC 13.3.0 /
+binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). Before them, never on hardware: A f004eb52... /
+B bcc4b413... (copy, without C.ON / X.ON on bank select); A b22364fb... /
 B 19d8b676... (X.ON and the menu, without copy). **B 0cf4fe28... (each slice opens the source's file
 itself) worked on hardware: a pad chopped into 12, every slice playing** (the first chop mode build to; A f68c6203...
 was its pair). Superseded: B c19ac7c0... (duplicated handles; on
@@ -837,6 +838,9 @@ power-on, below).
   count is kept (turned and m_mode), otherwise chop_open() starts the menu over for that slice, which also drops an
   OFF dialled, or left from a pad above the slices; a pad above the slices changes nothing. Unverified on hardware:
   how the display draws `X`. (X.ON is drawn by chr_page_refresh itself, next to C.ON: no function of its own.)
+  C.ON / X.ON on bank select (owner's request): chr_page_event sets chr_st.show on a press of a bank button (ids
+  25..30, from Roland's button -> LED table; not confirmed on hardware), so the next refresh, after Roland has
+  switched the bank, draws the new bank's text. Both builds (A shows C.ON only). chop_count moved chrf -> muteb.
 - Copy of a slice (owner's request). Roland's copy worker 0x0C087A64, traced: params 60 (source) / 61 (destination);
   both file names from the pad numbers with 0x0C0953FC(buf, pad), through its own literal 0x0C087D68 (loaded at
   0x0C087A92, 0x0C087A9C, 0x0C087BBA, all in the worker); both entries saved from the pointer table (scratch
@@ -1015,7 +1019,7 @@ power-on, below).
   (chrd, chrf, chrx and mutea since REC, from the link map); B also in chri (chr_request); B from A in those, the four
   Roland literals, the bsr, the helper, the tick stub's literal, pad_fp's callers' literals, the heap's start
   word 0x0C138F50 and the FAT open's lookup literal 0x0C0D6D68.
-- Host test test_chop (165 checks) against a model of the Roland parts (table + pointers, head buffers with handles
+- Host test test_chop (170 checks) against a model of the Roland parts (table + pointers, head buffers with handles
   and the reset-on-close, MARK command, save, card): menu zones and texts; request / post / one step per tick;
   slices' entries, points (also 20000 random regions x 2..12), buffers and handles; Roland's table byte-identical
   throughout and never reset; speed / group / pan in and out; edits saved and reloaded; fewer slices; another
@@ -1044,7 +1048,8 @@ power-on, below).
   sample into 2, 8, 12 with REC (MARK in the menu sets no point): every slice's pad plays (the unit's first try:
   only pad 1); a source on pad 8 into 2; 8 then 4 with the source on pad 6; pads above the slices silent from the pads and
   MIDI, patterns still play them; EqL on such a pad: REC doesn't blink; X.ON on the main screen (readable?), C.ON
-  if the bank is chromatic too; in the menu the bank's pads play and keep it open, CTRL 1 sets the pressed slice's
+  if the bank is chromatic too, also right after its bank button (C.ON for a chromatic bank in A and B too);
+  in the menu the bank's pads play and keep it open, CTRL 1 sets the pressed slice's
   group; COPY with a slice as the source to an empty pad of another bank: the new pad plays the slice, with its
   speed / group / pan, also after chop mode is turned off and after a power cycle; the chopped bank silent ~1 s then
   as before; the same from a bank whose hidden pad under that slice is empty, and one where it has a sample; COPY of

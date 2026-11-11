@@ -316,6 +316,15 @@ int main(void) {
   mock_bank = 2; chr_tab.b[2].src = 28; chr_page_enter(0, pg_none); mock_msg = 0; refresh();
   CHECK(mock_msg && !strcmp(mock_msg, "C.ON"), "a bank both chromatic and chopped: C.ON");
   chr_tab.b[2].src = 0; chr_st.show = 0;
+  /* a bank button on the main screen: the text of the bank now shown, without a pad being pressed */
+  mock_bank = 0; chr_page_enter(0, pg_none); refresh();
+  mock_bank = 2; mock_msg = 0; { int r = btn(27, 1); refresh(); CHECK(r && mock_msg && !strcmp(mock_msg, "X.ON"), "bank button to the chopped bank: Roland's, then X.ON at once"); }
+  btn(27, 0); mock_msg = 0; refresh(); CHECK(!mock_msg, "  (its release draws nothing more)");
+  mock_bank = 0; mock_msg = 0; btn(25, 1); refresh(); CHECK(!mock_msg, "bank button to a bank that isn't chopped or chromatic: nothing");
+  chr_tab.b[3].src = 40; mock_bank = 3; mock_msg = 0; btn(28, 1); refresh();
+  CHECK(mock_msg && !strcmp(mock_msg, "C.ON"), "bank button to a chromatic bank: C.ON at once");
+  chr_tab.b[3].src = 0; mock_bank = 2; mock_msg = 0; btn(BTN_BPM, 1); refresh(); CHECK(!mock_msg, "another button: no text of ours");
+  chr_st.show = 0; chr_st.want = 0;
   CHECK(PAD_E(25)[22] == 2 && pad_fp(25) == 0 && pad_fp(26) == cb(2)->fp, "pan's channel lookup sees the slice; fingerprints see the pads' own samples");
   work(12); CHECK(file_of(CPATH) >= 0 && flen[file_of(CPATH)] == (int)sizeof chop_tab + 4 && sizeof chop_tab == 4 + CHOP_SLOTS * sizeof(struct chop), "CHOP.BIN is written about a second later (table + checksum)");
   { int w0 = fwrites; work(30); CHECK(fwrites == w0, "  once"); }

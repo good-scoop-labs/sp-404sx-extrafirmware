@@ -452,11 +452,14 @@ CHR(padkey) int chr_holdget(int id, int pad, getfn orig) {
     return orig(id, pad);
 }
 /* Play page event hook (after the mute group menu's, mute_page_event): SHIFT + TIME/BPM / SHIFT + START/END/LEVEL ask
-   the TIME/BPM page that Roland is about to open for the chromatic (1) / pan (2) menu; any other press: neither. */
+   the TIME/BPM page that Roland is about to open for the chromatic (1) / pan (2) menu; any other press: neither. A
+   bank button (25..30, Roland's button -> LED table) asks for the new bank's C.ON / X.ON on the next refresh. */
 typedef int (*evfn)(void *page, struct event *e);
 CHR(pageevent) int chr_page_event(void *page, struct event *e, evfn orig) {
-    if (e->type == 0 && e->val)
+    if (e->type == 0 && e->val) {
         chr_st.want = !R_HELD(BTN_SHIFT) || FWDMODE ? 0 : e->id == BTN_BPM ? 1 : e->id == BTN_SEL ? 2 : 0;
+        if ((unsigned)(e->id - 25) < 6) chr_st.show = 1;
+    }
     return orig(page, e);
 }
 /* Play page enter and refresh hooks (UI task): C.ON when the bank shown is chromatic, drawn on the first refresh

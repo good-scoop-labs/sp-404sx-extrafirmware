@@ -85,7 +85,7 @@ SHIFT + TIME/BPM (or, with the menu still open at `OFF`, press SHIFT + TIME/BPM 
 ### Playing
 
 - **Pads:** the bank's 12 pads, as above, on the main screen, the TIME/BPM page and while resampling (`RDY` /
-  `REC`). The main screen shows `C.ON` while you're on a chromatic bank.
+  `REC`). The main screen shows `C.ON` when you select a chromatic bank and after each key you play.
 - **MIDI:** on the bank's channel, note 60 (middle C) plays the sample at its own pitch; every note up or down
   is a semitone. The highest note that can play is B6 (note 95, about 7.5× speed); notes above it are silent.
   Low notes go all the way down to note 0 (very slow and dark). The octave setting applies to the pads only.
@@ -186,8 +186,8 @@ As in a chromatic bank, **only the slices play** from the pads and from MIDI on 
 pads above the last slice are silent, even those with a sample of their own, until chop mode is turned off.
 Pattern playback still plays every pad (patterns record pads, as with chromatic mode).
 
-The main screen shows `X.ON` when you come to it on a chopped bank and after each pad you press there (`C.ON` if the
-bank is also chromatic).
+The main screen shows `X.ON` when you come to it on a chopped bank, when you select the bank with its bank button,
+and after each pad you press there (`C.ON` if the bank is also chromatic).
 
 **In the menu** (SHIFT + MARK on a pad of a chopped bank), the bank's pads play and the menu stays open, as the
 keys of a chromatic bank do in its menu. A slice you press becomes the pad the menu edits, so CTRL 1 sets that
