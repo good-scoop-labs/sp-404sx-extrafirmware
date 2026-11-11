@@ -82,20 +82,33 @@ static void r_fillhead(unsigned char *buf) {             /* Roland's 0x0C08A8CC 
   if (w[3] - w[2] < (e[22] == 2 ? 4096u : 2048u) || w[2] == w[3]) { r_close(buf); return; }
   held[b].file = h[0] - 1000; held[b].start = w[2]; held[b].end = w[3];
 }
+static int path_opens[120], refused;                     /* opens by path, and those the file system refused */
 static int r_loadpad(unsigned char *buf, int pad) {      /* Roland's 0x0C08AAEC: the file named after `pad` */
   int *h = (int *)(buf + 90152), b = bufno(buf);
   load_calls++; loads[b]++;
   if (h[0] >= 0) abort();                                /* Roland doesn't close what the buffer had open */
   buf[90168] = (unsigned char)pad;
   if (!smp[pad]) { h[1] = -1; return 0; }
+  path_opens[pad]++;
+  if (opens[pad]) { refused++; h[1] = -5; return 0; }   /* the FAT driver (0x0C0D6B74): that file is open already */
   h[1] = H(pad); opens[pad]++;
   h[0] = H(pad); opens[pad]++;
   if (*(const unsigned *)(padptr[pad] + 4) != smp[pad] * 100000u) { r_close(buf); return 0; }   /* "header check" */
   r_fillhead(buf);
   return 1;
 }
+static int dups;
+static int r_dup(int f) {                                /* Roland's 0x0C0D3028: another handle on an open file */
+  if (f < 1000 || f >= 1120 || opens[f - 1000] <= 0) abort();
+  dups++; opens[f - 1000]++; return f;
+}
+static void r_setpad(unsigned char *buf, const char *path, int pad) {   /* Roland's 0x0C08A85C: pad, path */
+  buf[90168] = (unsigned char)pad; if (path) strcpy((char *)buf + 90169, path);
+}
 #define R_LOADPAD  r_loadpad
 #define R_FILLHEAD r_fillhead
+#define R_DUP      r_dup
+#define R_SETPAD   r_setpad
 static int posts, queued;                                /* the MARK command, posted with our argument */
 static void postmark(int unused, int arg) { posts++; if (arg == 0x4348) queued++; }
 #define R_POSTMARK postmark
@@ -146,13 +159,13 @@ static void sample(int pad, int len, unsigned start, unsigned end, int ch) {
   ((unsigned *)e)[6] = 1200 + pad;
 }
 /* Roland's PAD_INFO load (command 18): every pointer back on the table, every buffer loaded from its own file */
-static void roland_load(void) {
+static void roland_load(void) {                         /* (the card (re)mounted: every handle is gone first) */
   for (int p = 0; p < 120; p++) {
     int *h = (int *)(heads[p] + 90152);
     padptr[p] = padinfo + p * 32;
     if (h[0] >= 0) { cl(h[0]); cl(h[1]); } h[0] = h[1] = -1; held[p].file = -1;
-    if (!r_loadpad(heads[p], p)) reset_entry(p);
   }
+  for (int p = 0; p < 120; p++) if (!r_loadpad(heads[p], p)) reset_entry(p);
   vari_need_load = 2;                                    /* load_stub */
 }
 static void new_card(void) {
@@ -252,6 +265,7 @@ int main(void) {
   /* ---- chopping: 20 * 100000-byte sample on pad 26 (bank C pad 3), region 4608 .. 1600512, into 8 */
   vari_tab.e[26].pos = 7; mute_st.g[26] = 3; pan_tab.v[26] = -20; vari_tab.e[24].pos = -5; mute_st.g[27] = 9; pan_tab.v[29] = 33;
   playing[24] = playing[26] = playing[33] = playing[50] = 1;
+  int po26 = path_opens[26], d0 = dups;
   chop(26, 8);
   CHECK(chop_st.go == 1 && chop_st.r_src == 26 && chop_st.r_n == 8 && !chop_st.ready && own(24) && own(26), "REC with EqL / C 8: a request, nothing touched in the UI task");
   CHECK(req(K_PANEL, 33) && req(K_PANEL, 24), "  until the slices are in place, every pad of the bank still plays");
@@ -260,12 +274,13 @@ int main(void) {
     CHECK(chop_st.ready && cb(2) && padptr[24] == cb(2)->sh[0] && padptr[31] == cb(2)->sh[7] && padptr[32] == padinfo + 32 * 32 && load_calls == l0,
           "first command: the 8 slices' entries are in place, pads 9..12 keep theirs; no card access yet");
     CHECK(!playing[24] && !playing[26] && playing[33] && playing[50] && hf(24) < 0 && hf(31) < 0 && own(32), "  the slices' pads are stopped and unloaded; other pads play on"); }
-  { int ok = 1; for (int i = 0; i < 8; i++) { int l0 = load_calls; tick(); run_cmds(); if (load_calls - l0 != 1 || hf(24 + i) != 26) ok = 0; if (i < 7 && hf(25 + i) >= 0) ok = 0; }
+  { int ok = 1; for (int i = 0; i < 8; i++) { int l0 = load_calls + dups / 2; tick(); run_cmds(); if (load_calls + dups / 2 - l0 != 1 || hf(24 + i) != 26) ok = 0; if (i < 7 && hf(25 + i) >= 0) ok = 0; }
     CHECK(ok, "then one head buffer per tick, each from the source's file"); }
   { int p0 = posts; work(5); CHECK(posts == p0 && !todo_left(), "nothing more is posted when all are loaded"); }
   CHECK(sliced(26, 8), "pads 1..8: 8 equal slices of the region, in order, 4-byte steps, GATE on, LOOP off, the rest as the source's");
   CHECK(table_same() && no_resets(), "Roland's PAD_INFO table is untouched");
   CHECK(handles_ok() && opens[26] == 16 && !opens[24] && !opens[27], "file handles: the source's file 8 times, the hidden pads' files closed");
+  CHECK(!refused && path_opens[26] == po26 + 1 && dups == d0 + 14, "  the source's file opened by path once (the FAT driver refuses a file open already), the other 7 slices with duplicated handles");
   { int ok = 1; for (int i = 0; i < 8; i++) if (vari_tab.e[24 + i].pos != 7 || mute_st.g[24 + i] != 3 || pan_tab.v[24 + i] != -20) ok = 0;
     CHECK(ok && cb(2)->real[0][0] == -5 && cb(2)->real[1][3] == 9 && cb(2)->real[2][5] == 33 && cb(2)->real[0][2] == 7, "the slices have the source's speed, mute group and pan; the pads' own are kept aside"); }
   /* what can be triggered in the chopped bank (as in a chromatic bank): pads and MIDI play the slices only */
@@ -345,7 +360,8 @@ int main(void) {
   chop(31, 2); CHECK(!chop_st.go, "another source in the chopped bank (pad 8): refused, the bank stays chopped");
   open_menu(24); knob(1, 0); confirm(); work(16);
   CHECK(!cb(2) && own(31) && req(K_PANEL, 33), "  off first (CTRL 2 OFF + REC on a slice): pads above play again");
-  chop(31, 2); work(20);
+  { int po31 = path_opens[31]; chop(31, 2); work(20);
+    CHECK(path_opens[31] == po31 && !refused, "a source above its slices: its own buffer has the file open, both slices duplicate its handles"); }
   CHECK(sliced(31, 2) && own(26) && own(27) && own(31) && vari_tab.e[24].pos == 0 && vari_tab.e[26].pos == 7 && table_same() && handles_ok(), "another source in the same bank (pad 8, 2 slices): pads 1..2 slices of it, pad 8 itself untouched");
   CHECK(opens[31] == 6 && mute_st.g[24] == 0 && pan_tab.v[24] == 0, "  (its file: own buffer + 2 slices; the slices have its speed / group / pan)");
   CHECK(req(K_PANEL, 25) && !req(K_PANEL, 26) && !req(K_PANEL, 27) && !req(K_PANEL, 31), "  pads above the 2 slices are silent even with samples of their own, the source's pad too");
@@ -374,6 +390,12 @@ int main(void) {
   open_menu(1); knob(1, 0); confirm(); work(10);
   open_menu(24); knob(1, 0); confirm(); work(16);
   CHECK(!nchopped() && !chop_st.ready && own(0) && own(2) && own(24) && own(31) && table_same() && handles_ok(), "(all off)");
+  /* a source among the slices that is above them after a re-slice: its own buffer can't open its file while the
+     slices have it open; it takes their handles too */
+  chop(29, 8); work(20); chop(24, 4); work(20);
+  CHECK(sliced(29, 4) && own(29) && !refused && no_resets() && table_same() && handles_ok(), "pad 6 chopped into 8, then 4: pad 6 is its own again, its file shared with the slices, its entry intact");
+  open_menu(24); knob(1, 0); confirm(); work(16);
+  CHECK(!cb(2) && own(24) && own(29) && !refused && table_same() && handles_ok(), "  (off)");
 
   /* ---- off: SHIFT + MARK + CANCEL (CTRL 2 to OFF + REC: above) */
   chop(26, 6); work(20); CHECK(sliced(26, 6), "(chopped again: bank C, 6)");
@@ -469,7 +491,7 @@ int main(void) {
   run_cmds(); tick();
   CHECK(chop_st.go != 1 && !todo_left() && own(24) && own(25) && own(26) && table_same() && no_resets() && handles_ok(), "  the command does nothing, the unfinished work is dropped, every pad its own");
   work(15); CHECK(!cb(2) || sliced(26, 3), "  then CHOP.BIN decides");
-  CHECK(table_same() && no_resets() && handles_ok(), "at the end: Roland's table untouched, no entry reset, no handle left open or closed twice");
+  CHECK(table_same() && no_resets() && handles_ok() && !refused, "at the end: Roland's table untouched, no entry reset, no handle left open or closed twice, no file open refused");
   printf("%d failures\n", fails);
   return fails != 0;
 }

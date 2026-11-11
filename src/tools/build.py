@@ -36,8 +36,8 @@ Patches on top of stock 1.07 (addresses in the unpacked image, loaded at 0x0C080
     command handler literal 0x0C08F78C -> cmd_stub, the PAD_INFO save's bsr to its table check (0x0C089E1A) ->
     reval_stub (in the dead filename helper; pad_fp moved out of it); the copy / exchange stubs and the tick stub
     call chop_xop / chop_tick; its slots (up to 3 chopped banks) in 4 KB taken from the bottom of Roland's heap (the
-    heap's start word 0x0C138F50 raised from 0x0CE33C54 to 0x0CE34C54). CHOP_STAGE=A builds test build A: the menu
-    only, none of these hooks
+    heap's start word 0x0C138F50 raised from 0x0CE33C54 to 0x0CE34C54); two dead helpers of CPageTestDevice
+    (0x0C0C01CC..0x0C0C02A7, chopw). CHOP_STAGE=A builds test build A: the menu only, none of these hooks
 
 usage: python3 src/tools/build.py official/sp404sx_up.bin [-o out/sp404sx_up.bin]
        CHOP_STAGE=A python3 src/tools/build.py ...   (chop mode test build A: its menu only)
@@ -135,7 +135,9 @@ EXTRA = (('midi', 0x0C0CDDDC, 0x0C0CDEBC, 0x0C12FD24, 0x0C0CE074),     # CPageTe
          # pan: two helper functions of CPageTestDevice method 5 (dev), up to chrm
          ('pand', 0x0C0CF34C, 0x0C0CF49C, None, None),
          # chop mode: CPageTestVer methods 2..3, between chrl and chra; their pool is used by methods 0..1 (chrl)
-         ('chopv', 0x0C0CECEC, 0x0C0CEE04, (0x0C130134, 0x0C13013C), 0x0C0CEF48))
+         ('chopv', 0x0C0CECEC, 0x0C0CEE04, (0x0C130134, 0x0C13013C), 0x0C0CEF48),
+         # chop mode: two helper functions called only by CPageTestDevice methods 0..5 (chrm, dev), through literals
+         ('chopw', 0x0C0C01CC, 0x0C0C02A8, None, None))
 # Helper blocks: (the only branches into the block, the span of test page methods they all come from (no constructor,
 # reached only through test vtables), the 4 bytes before the block or None for "after a pool word / rts / nop").
 # chrw: from CPageTestVer methods; 4 of them are inside chrl, which is replaced by our code. muted / mutee: from the
@@ -145,7 +147,11 @@ HELPER_BLOCKS = {'chrw': ((0x0C0CEC9E, 0x0C0CECA8, 0x0C0CECB4, 0x0C0CECB8, 0x0C0
                  'muted': ((0x0C0CF290, 0x0C0CF2A0, 0x0C0CF2CC), (0x0C0CF1BC, 0x0C0CF304), None),
                  'mutee': ((0x0C0CE75C, 0x0C0CE826), (0x0C0CE720, 0x0C0CE834), None),
                  'pand': ((0x0C0CF5C8, 0x0C0CF626, 0x0C0CF644, 0x0C0CF662, 0x0C0CF6AE, 0x0C0CF6D2, 0x0C0CF6F6, 0x0C0CF71A,
-                           0x0C0CF73E, 0x0C0CF762, 0x0C0CF786, 0x0C0CF7A6), (DEV_METHOD, DEV_END), None)}
+                           0x0C0CF73E, 0x0C0CF762, 0x0C0CF786, 0x0C0CF7A6), (DEV_METHOD, DEV_END), None),
+                 # chopw: no branch in; called through the literals 0x0C0CF614 (-> 0x0C0C0298, loaded at 0x0C0CF530 in
+                 # chrm and 0x0C0CF5B6) and 0x0C0CF61C (-> 0x0C0C01CC, loaded at 0x0C0CF584), both in method 5's head
+                 'chopw': ((), (0x0C0CF49C, DEV_END), None, (0x0C0CF614, 0x0C0CF61C))}
+# A 4th item: the only words that may point into the block, literals inside the callers' span loaded only from it.
 # For these, constant loads into the area are allowed only from inside the span of that page's earlier methods.
 # The build checks that each span is dead like the area itself: no branch into it from outside, no pointer into it
 # except from a test page vtable, and no load of a test page vtable in it (a constructor, which runs at boot).
@@ -398,7 +404,8 @@ def build(official):
     ctor_loads = [a for vt in TEST_VTABLES for a, _ in const_loads_into_value(img, vt)]
     for n, lo, hi, slot, ret0 in EXTRA:
         if slot is None:                                   # a helper block
-            srcs, (s0, s1), before = HELPER_BLOCKS[n]
+            srcs, (s0, s1), before, *lits = HELPER_BLOCKS[n]
+            lits = lits[0] if lits else ()
             br = branches_into(img, lo, hi)
             assert sorted(int(a, 16) for a, _ in br) == sorted(srcs), f'branches into {n}: {br}'
             assert all(s0 <= a < s1 for a in srcs) and not [a for a in ctor_loads if s0 <= a < s1], f'{n} callers'
@@ -406,7 +413,9 @@ def build(official):
             sp = [BASE + i for i in range(0, len(img) - 3, 4) if s0 <= struct.unpack('>I', img[i:i + 4])[0] < s1]
             assert all(TEST_VT_AREA[0] <= p < TEST_VT_AREA[1] for p in sp), f'pointers into the callers of {n}: {sp}'
             assert not const_loads_into(img, lo, hi, [(lo, hi)]), f'constant loads into {n}'
-            assert not [i for i in range(0, len(img) - 3, 4) if lo <= struct.unpack('>I', img[i:i + 4])[0] < hi], f'pointers into {n}'
+            assert [BASE + i for i in range(0, len(img) - 3, 4) if lo <= struct.unpack('>I', img[i:i + 4])[0] < hi] == \
+                sorted(lits) and all(s0 <= p < s1 for p in lits), f'pointers into {n}'
+            assert all(s0 <= a < s1 for p in lits for a, _ in const_loads_into(img, p, p + 4, [])), f'loads of pointers into {n}'
             if before is not None:
                 assert img[lo - BASE - 4:lo - BASE] == before and img[lo - BASE:lo - BASE + 2] == bytes.fromhex('2f96'), f'{n} start'
             else:

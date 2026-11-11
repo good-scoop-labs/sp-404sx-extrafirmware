@@ -34,6 +34,7 @@ MEMORY {
   mutee (rx) : ORIGIN = 0x0C0CE548, LENGTH = 0x1D8  /* helpers of the CPageTestSw methods */
   pand (rx)  : ORIGIN = 0x0C0CF34C, LENGTH = 0x150  /* helpers of CPageTestDevice method 5 (dev) */
   chopv (rx) : ORIGIN = 0x0C0CECEC, LENGTH = 0x118  /* CPageTestVer methods 2..3 */
+  chopw (rx) : ORIGIN = 0x0C0C01CC, LENGTH = 0xDC   /* helpers of CPageTestDevice methods 0..5 (chrm, dev) */
   /* chop mode: the vtables, type information and texts of the 14 factory test pages (see VT in src/tools/build.py) */
   vt (rwx)   : ORIGIN = 0x0C12F6B0, LENGTH = 0xD0C
   /* chop mode's slots: RAM taken from the bottom of Roland's heap (CHOPRAM in src/tools/build.py), not in the image */
@@ -71,6 +72,7 @@ SECTIONS {
   .mutee : { *(.text.mutesave) *(.text.panev) *(.rodata.mute) . = ALIGN(4); } > mutee
   .pand : { *(.text.chopshow) *(.text.chopopen) *(.text.chopslot) . = ALIGN(4); } > pand
   .chopv : { *(.text.chopconfirm) *(.text.choppend) . = ALIGN(4); } > chopv
+  .chopw : { *(.text.chopvalid) *(.text.chopliveA) . = ALIGN(4); } > chopw     /* B: chop_valid; A: chop_live */
   .vt : { *(.text.chop*) . = ALIGN(4); } > vt
   .vtdata : { vtdata_start = .; *(.rodata.chop) . = ALIGN(4); *(.chopdata) . = ALIGN(4); vtdata_end = .; } > vt
   .chrk : { *(.chrdata) . = ALIGN(4); } > chrk
