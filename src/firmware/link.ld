@@ -35,6 +35,7 @@ MEMORY {
   pand (rx)  : ORIGIN = 0x0C0CF34C, LENGTH = 0x150  /* helpers of CPageTestDevice method 5 (dev) */
   chopv (rx) : ORIGIN = 0x0C0CECEC, LENGTH = 0x118  /* CPageTestVer methods 2..3 */
   chopw (rx) : ORIGIN = 0x0C0C01CC, LENGTH = 0xDC   /* helpers of CPageTestDevice methods 0..5 (chrm, dev) */
+  chopm (rx) : ORIGIN = 0x0C0CDD88, LENGTH = 0x54   /* CPageTestMidi methods 0..1 */
   /* chop mode: the vtables, type information and texts of the 14 factory test pages (see VT in src/tools/build.py) */
   vt (rwx)   : ORIGIN = 0x0C12F6B0, LENGTH = 0xD0C
   /* chop mode's slots: RAM taken from the bottom of Roland's heap (CHOPRAM in src/tools/build.py), not in the image */
@@ -50,7 +51,7 @@ SECTIONS {
   .midi : { *(.text.midi) . = ALIGN(4); } > midi
   .led : { *(.text.chrpagerefres) *(.text.led) *(.text.chopreset) *(.text.chopisopen) . = ALIGN(4); } > led
   .dev : { *(.text.dev) . = ALIGN(4); } > dev
-  .chra : { *(.text.panfill) *(.text.muterefresh) . = ALIGN(4); } > chra
+  .chra : { *(.text.panfill) *(.text.muterefresh) *(.text.chopcpath) . = ALIGN(4); } > chra
   .chrb : { *(.text.chrratio) . = ALIGN(4); } > chrb
   .chrd : { *(.text.chopknob) *(.text.chrkeyof) *(.text.chrstop) *(.text.chrsave) *(.text.mutedue) *(.text.chrknob) *(.text.chrholdclr) *(.text.chrmenuev) *(.text.chrgate) . = ALIGN(4); } > chrd
   .chrf : { *(.text.chrpageevent) *(.text.chrtick) *(.text.panstubs) *(.text.chopcount) . = ALIGN(4); } > chrf
@@ -72,6 +73,7 @@ SECTIONS {
   .mutee : { *(.text.mutesave) *(.text.panev) *(.rodata.mute) . = ALIGN(4); } > mutee
   .pand : { *(.text.chopshow) *(.text.chopopen) *(.text.chopslot) . = ALIGN(4); } > pand
   .chopv : { *(.text.chopconfirm) *(.text.choppend) . = ALIGN(4); } > chopv
+  .chopm : { *(.text.chopat) . = ALIGN(4); } > chopm
   .chopw : { *(.text.chopvalid) *(.text.chopliveA) . = ALIGN(4); } > chopw     /* B: chop_valid; A: chop_live */
   .vt : { *(.text.chop*) . = ALIGN(4); } > vt
   .vtdata : { vtdata_start = .; *(.rodata.chop) . = ALIGN(4); *(.chopdata) . = ALIGN(4); vtdata_end = .; } > vt

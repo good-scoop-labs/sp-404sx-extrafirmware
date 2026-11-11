@@ -216,6 +216,26 @@ static void copy_roland_save(void) {                     /* Roland's PAD_INFO sa
   chop_repoint();                                              /* reval_stub */
 }
 static int job_calls; static int job_ok(void) { job_calls++; return 0; }
+/* Roland's copy worker (0x0C087A64), as traced: the pads from params 60 / 61; the file names from the pad numbers
+   (0x0C0953FC, through the worker's own literal -> path_stub -> chop_cpath); the source's entry read through the
+   pointer table; both head buffers closed (each close resets its pad's entry by number); both entries = the
+   source's; the source's file opened by name (refused while anything has it open), copied; PAD_INFO saved; both
+   pads loaded again. 0 = done. */
+static int mock_pathfn(char *buf, int pad) { *(int *)buf = pad; return 0; }
+static void roland_close(int pad) { if (hf(pad) >= 0 || ((int *)(heads[pad] + 90152))[0] >= 0) r_close(heads[pad]); else chop_reset(heads[pad][90168], orig_reset); }
+static int job_copy_roland(void) {
+  int a = prm[60], b = prm[61], fa; char pa[8]; unsigned char ea[32];
+  chop_cpath(pa, a, mock_pathfn); fa = *(int *)pa;
+  memcpy(ea, padptr[a], 32);
+  heads[a][90168] = (unsigned char)a; heads[b][90168] = (unsigned char)b;
+  roland_close(a); roland_close(b);
+  memcpy(padptr[a], ea, 32); memcpy(padptr[b], ea, 32);
+  if (!smp[fa] || opens[fa]) return 1;
+  smp[b] = smp[fa];
+  copy_roland_save();
+  r_loadpad(heads[a], a); r_loadpad(heads[b], b);
+  return 0;
+}
 static int erased = -1; static void orig_erase(int pad) { erased = pad; }
 
 int main(void) {
@@ -300,6 +320,23 @@ int main(void) {
   work(12); CHECK(file_of(CPATH) >= 0 && flen[file_of(CPATH)] == (int)sizeof chop_tab + 4 && sizeof chop_tab == 4 + CHOP_SLOTS * sizeof(struct chop), "CHOP.BIN is written about a second later (table + checksum)");
   { int w0 = fwrites; work(30); CHECK(fwrites == w0, "  once"); }
 
+  /* ---- copying a slice to another pad with Roland's COPY: a pad of its own, with the source's file and the slice */
+  { unsigned char e27[32]; char pa[8]; int r0 = refused; memcpy(e27, padptr[27], 32);
+    chop_cpath(pa, 27, mock_pathfn); CHECK(*(int *)pa == 27, "(outside a copy, the copy worker's file names are the pads' own)");
+    prm[60] = 27; prm[61] = 40;
+    CHECK(chop_xop(job_copy_roland, 0) == 0 && smp[40] == smp[26] && !memcmp(padinfo + 40 * 32, e27, 32),
+          "copy of a slice (pad 4) to an empty pad: Roland copies the source's file; the new pad has the slice's entry (points, GATE, LOOP)");
+    CHECK(own(40) && vari_tab.e[40].pos == 7 && mute_st.g[40] == 3 && pan_tab.v[40] == -20 && no_resets() && !chop_st.guard,
+          "  it is a pad of its own, loaded from its own file, with the slice's speed / group / pan; no entry reset");
+    CHECK(hf(24) < 0 && hf(27) < 0 && hf(31) < 0, "  the bank's slices were closed for it (Roland opens the source's file by name)");
+    work(12); memcpy(snap + 40 * 32, padinfo + 40 * 32, 32);
+    CHECK(sliced(26, 8) && table_same() && handles_ok() && refused == r0, "  and are loaded again afterwards; nothing else has changed");
+    prm[60] = 27; prm[61] = 41; smp[26] = 0;
+    CHECK(chop_xop(job_copy_roland, 0) != 0 && !chop_st.guard, "a copy that fails (Roland's error): passed on"); smp[26] = 20;
+    work(12); memcpy(padinfo + 41 * 32, snap + 41 * 32, 32);
+    CHECK(sliced(26, 8) && handles_ok(), "  the slices are loaded again all the same");
+    work(30); }
+
   /* ---- the menu on a chopped bank */
   open_menu(28);
   CHECK(chop_st.m_mode == 1 && chop_st.m_n == 8 && !mock_led[LED_REC], "menu on a slice: chop mode shows EqL and 8, REC doesn't blink");
@@ -348,8 +385,8 @@ int main(void) {
   chop_erase(33, orig_erase); CHECK(erased == 33, "delete on another pad: Roland's"); erased = -1;
   chop_erase(2, orig_erase); CHECK(erased == 2, "  in another bank: Roland's"); erased = -1;
   prm[60] = 50; prm[61] = 28; CHECK(chop_xop(job_ok, 0) == 1 && !job_calls, "copy onto a slice's pad: refused");
-  prm[60] = 28; prm[61] = 60; CHECK(chop_xop(job_ok, 0) == 1 && !job_calls, "copy of a slice's pad: refused");
-  prm[60] = 26; prm[61] = 60; CHECK(chop_xop(job_ok, 0) == 1 && !job_calls, "  (the source's pad holds slice 3)");
+  prm[60] = 28; prm[61] = 60; CHECK(chop_xop(job_ok, 1) == 1 && !job_calls, "exchange with a slice's pad: refused");
+  prm[60] = 60; prm[61] = 26; CHECK(chop_xop(job_ok, 1) == 1 && !job_calls, "  (either way round)");
   prm[60] = 50; prm[61] = 34; CHECK(chop_xop(job_ok, 1) == 0 && job_calls == 1, "exchange between pads that aren't slices: Roland's");
   prm[60] = 50; prm[61] = 60; CHECK(chop_xop(job_ok, 0) == 0 && job_calls == 2, "copy elsewhere: Roland's");
   { unsigned char e[16] = { 0xA4, 6, 0, 13, 0, 0, 0, 1 }; CHECK(chop_cmd(e, orig_mark) == 7 && marks == 1, "Roland's own MARK command (pressed): to Roland");
@@ -385,7 +422,12 @@ int main(void) {
   CHECK(opens[31] == 6 && mute_st.g[24] == 0 && pan_tab.v[24] == 0, "  (its file: own buffer + 2 slices; the slices have its speed / group / pan)");
   CHECK(req(K_PANEL, 25) && !req(K_PANEL, 26) && !req(K_PANEL, 27) && !req(K_PANEL, 31), "  pads above the 2 slices are silent even with samples of their own, the source's pad too");
   chop_erase(31, orig_erase); CHECK(erased == -1, "  delete on that source: not passed on");
-  prm[60] = 31; prm[61] = 50; CHECK(chop_xop(job_ok, 1) == 1, "  exchange with it: refused"); CHECK(chop_xop(job_ok, 0) == 0, "  copy of it: Roland's");
+  prm[60] = 31; prm[61] = 50; CHECK(chop_xop(job_ok, 1) == 1, "  exchange with it: refused");
+  prm[60] = 31; prm[61] = 42;
+  CHECK(chop_xop(job_copy_roland, 0) == 0 && smp[42] == smp[31] && !memcmp(padinfo + 42 * 32, padinfo + 31 * 32, 32) && own(42) && no_resets(),
+        "  copy of it: Roland's copy, with the slices closed meanwhile; the new pad is the whole sample");
+  work(8); memcpy(snap + 42 * 32, padinfo + 42 * 32, 32);
+  CHECK(sliced(31, 2) && own(31) && table_same() && handles_ok(), "  the slices and the source's own pad are loaded again");
 
   /* ---- several banks at once (CHOP_SLOTS = 3), each with its own slices; the others untouched */
   chop(50, 12); work(30);

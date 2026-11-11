@@ -37,7 +37,8 @@ Patches on top of stock 1.07 (addresses in the unpacked image, loaded at 0x0C080
     reval_stub (in the dead filename helper; pad_fp moved out of it); the copy / exchange stubs and the tick stub
     call chop_xop / chop_tick; its slots (up to 3 chopped banks) in 4 KB taken from the bottom of Roland's heap (the
     heap's start word 0x0C138F50 raised from 0x0CE33C54 to 0x0CE34C54); the FAT open's open-file lookup literal
-    0x0C0D6D68 -> isopen_stub (a slice may open its source's file though it is open already); two dead helpers of CPageTestDevice
+    0x0C0D6D68 -> isopen_stub (a slice may open its source's file though it is open already); the copy worker's
+    file name literal 0x0C087D68 -> path_stub (a slice is copied from its source's file); two dead helpers of CPageTestDevice
     (0x0C0C01CC..0x0C0C02A7, chopw). CHOP_STAGE=A builds test build A: the menu only, none of these hooks
 
 usage: python3 src/tools/build.py official/sp404sx_up.bin [-o out/sp404sx_up.bin]
@@ -138,7 +139,8 @@ EXTRA = (('midi', 0x0C0CDDDC, 0x0C0CDEBC, 0x0C12FD24, 0x0C0CE074),     # CPageTe
          # chop mode: CPageTestVer methods 2..3, between chrl and chra; their pool is used by methods 0..1 (chrl)
          ('chopv', 0x0C0CECEC, 0x0C0CEE04, (0x0C130134, 0x0C13013C), 0x0C0CEF48),
          # chop mode: two helper functions called only by CPageTestDevice methods 0..5 (chrm, dev), through literals
-         ('chopw', 0x0C0C01CC, 0x0C0C02A8, None, None))
+         ('chopw', 0x0C0C01CC, 0x0C0C02A8, None, None),
+         ('chopm', 0x0C0CDD88, 0x0C0CDDDC, (0x0C12FD14, 0x0C12FD1C), 0x0C0CE074))    # CPageTestMidi methods 0..1
 # Helper blocks: (the only branches into the block, the span of test page methods they all come from (no constructor,
 # reached only through test vtables), the 4 bytes before the block or None for "after a pool word / rts / nop").
 # chrw: from CPageTestVer methods; 4 of them are inside chrl, which is replaced by our code. muted / mutee: from the
@@ -227,6 +229,10 @@ REVAL_SITE, REVAL_OLD, REVAL_FN = 0x0C089E1A, bytes.fromhex('bf13 0009'), 0x0C08
 # literals and are left alone. Build B: -> isopen_stub (chop mode's slices open the source's file once each).
 OPEN_PTR, OPEN_FN, OPEN_LOAD = 0x0C0D6D68, 0x0C0DB59C, 0x0C0D6CC4
 OPEN_FN_LITS = [0x0C0D64BC, 0x0C0D6D68, 0x0C0D9AB4, 0x0C0D9F08]
+# The copy worker 0x0C087A64..0x0C087DEB names its files after the pads with 0x0C0953FC(buf, pad), through its own
+# literal (three loads, all in the worker; the function's other literals belong to other code and are left alone).
+# Build B: -> path_stub (a slice's pad names its source's file while it is copied).
+PATH_PTR, PATH_FN, PATH_LOADS = 0x0C087D68, 0x0C0953FC, [0x0C087A92, 0x0C087A9C, 0x0C087BBA]
 HEAP_LO, HEAP_HI = 0x0C138F50, 0x0CFA0000
 HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, literal) of the start / limit word's address
 CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
@@ -553,8 +559,10 @@ def build(official):
             and img[OPEN_LOAD - BASE + 6:OPEN_LOAD - BASE + 8] == bytes.fromhex('430b') and \
             [BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == OPEN_FN] == OPEN_FN_LITS \
             and not branches_into(img, OPEN_FN - 2, OPEN_FN + 2), "the FAT open's open-file lookup literal"
+        assert u32(img, PATH_PTR) == PATH_FN and [a for a, _ in const_loads_into(img, PATH_PTR, PATH_PTR + 4, [])] == PATH_LOADS \
+            and all(XCOPY_FN <= a < XEXCH_FN and img[a - BASE:a - BASE + 1] == b'\xd3' for a in PATH_LOADS), "the copy worker's file name literal"
         chop_hooks = {RESET_PTR: (RESET_FN, syms['reset_stub']), CMD_PTR: (CMD_FN, syms['cmd_stub']),
-                      OPEN_PTR: (OPEN_FN, syms['isopen_stub']),
+                      OPEN_PTR: (OPEN_FN, syms['isopen_stub']), PATH_PTR: (PATH_FN, syms['path_stub']),
                       **{lit: (ERASE_FN, syms['erase_stub']) for lit in ERASE_LITS}}
         for lit, (old, stub) in chop_hooks.items(): put32(new, lit, old, stub)
         d = (syms['reval_stub'] - (REVAL_SITE + 4)) // 2

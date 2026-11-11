@@ -74,7 +74,8 @@ struct chopf chop_tab SECT(".chopram");
    early: a bank was just chopped (CHOP.BIN goes to the card before the other files). */
 struct chops {
     unsigned char mk, m_mode, m_n, go, r_mode, r_n, r_src, ready, posted, guard, init, turned;
-    unsigned char need, early, pad[2];  /* need: Roland (re)loaded PAD_INFO, CHOP.BIN is to be read */
+    unsigned char need, early;          /* need: Roland (re)loaded PAD_INFO, CHOP.BIN is to be read */
+    unsigned char cfrom, cto;           /* a slice being copied: its pad + 1 (0: none), its source's pad */
     u32 todo[4], sum;
     volatile int dirty;
 };
@@ -83,7 +84,6 @@ struct chops chop_st SECT(".chopdata");
 #define TBIT(p) (1u << ((p) & 31))
 static const char chop_path[] SECT(".rodata.chop") = "/ROLAND/SP-404SX/SMPL/CHOP.BIN";
 static const char chop_eq_s[] SECT(".rodata.chop") = "EqL";
-static const char chop_on_s[] SECT(".rodata.chop") = "X.ON";
 
 /* ---- the menu (UI task) */
 /* Slices may be in place. Not once Roland has reloaded PAD_INFO (load_stub), which puts every pad back on its own
@@ -98,7 +98,7 @@ static int chop_live(void) {
 }
 static int chop_find(int b);
 /* The slot of the pad's bank if its slices are in place, else -1. */
-CHOP(at) static int chop_at(int pad) {
+CHOP(at) int chop_at(int pad) {
     int s = chop_find(chr_bankof(pad));
     return s >= 0 && (chop_st.ready >> s & 1) && chop_live() ? s : -1;
 }
@@ -123,12 +123,6 @@ CHOP(mine) static int chop_find(int b) {
         for (s = 0; s < CHOP_SLOTS; s++)
             if (b < 0 ? !chop_tab.s[s].on : chop_tab.s[s].on && chop_tab.s[s].bank == b) return s;
     return -1;
-}
-/* Play page refresh (mute_page_refresh), when chromatic mode would draw its C.ON (the first refresh after the page
-   is entered or a pad of the bank is pressed): X.ON if the bank shown is chopped and not chromatic. */
-CHOP(xon) static void chop_xon(void) {
-    int b = R_GET(P_BANK, -1);
-    if ((unsigned)b < 10 && !chr_tab.b[b].src && chop_at(b * 12) >= 0) R_MSG(chop_on_s);
 }
 /* The menu opens: on a slice CTRL 2 / CTRL 3 start at EqL and the number of slices; on any other pad at OFF and
    where CTRL 3 is. */
@@ -248,7 +242,7 @@ CHOP(ev) int mute_page_event(void *page, struct event *e, evfn orig) {
 CHOP(shut) int chop_shut(int pad) {
     int s = chop_at(pad);
     if (s < 0) return 0;
-    chr_st.show = 1;                                /* a pad of a chopped bank: X.ON again (chop_xon) */
+    chr_st.show = 1;                                /* a pad of a chopped bank: X.ON again (chr_page_refresh) */
     pad -= chop_tab.s[s].bank * 12 + chop_tab.s[s].n;
     return (unsigned)pad < (unsigned)(12 - chop_tab.s[s].n);
 }
@@ -421,13 +415,39 @@ CHOP(erase) void chop_erase(int pad, padfn orig) {
     if (chop_kept(pad, 1)) return;
     orig(pad);
 }
+/* Roland's copy worker names its files after the pads (0x0C0953FC, called through the worker's own literal:
+   path_stub). While a slice is copied (chop_xop: cfrom, cto), the slice's pad names its source's file. */
+typedef int (*pathfn)(char *buf, int pad);
+CHOP(cpath) int chop_cpath(char *buf, int pad, pathfn orig) {
+    if (pad + 1 == chop_st.cfrom) pad = chop_st.cto;
+    return orig(buf, pad);
+}
 /* Roland's copy and exchange workers (xcopy_stub / xexch_stub, pads in params 60 / 61) move the files named after
-   the pads: refused (1 = failed) with a slice's pad, and exchange with the source's. */
+   the pads. Refused (1 = failed): exchange with a slice's pad or the source's, copy onto a slice's pad.
+   Copy of a slice: Roland's copy with the slice's pad naming the source's file (chop_cpath); it reads the entry to
+   copy through the pointer table, so the new pad gets the source's whole file and the slice's entry (points, level,
+   GATE, LOOP), and vari_xop gives it the slice's speed / group / pan: a pad of its own. Roland opens the source's
+   file by name, which the driver refuses while anything has it open, so the bank's slices and the source's own
+   buffer are closed first (as Roland closes the source pad's) and loaded again in the next steps (chop_set places
+   the slices anew: the same pointers and values); again afterwards, as Roland has then loaded the slice's pad from
+   the file of its own name. Copy of the source's own pad: the same. guard: no entry is reset by number meanwhile
+   (Roland's closes), so the tick never sees the source's entry empty. */
 CHOP(xop) int chop_xop(int (*fn)(void), int exch) {
-    int i;
-    for (i = 0; i < 2; i++)
-        if (chop_kept(R_GET(60 + i, -1), exch)) return 1;
-    return vari_xop(fn, exch);
+    int a = R_GET(60, -1), b = R_GET(61, -1), s, k, r = 1;
+    if (chop_kept(b, exch) || (exch && chop_kept(a, 1))) return 1;
+    if (!chop_kept(a, 1)) return vari_xop(fn, exch);
+    s = chop_at(a);
+    chop_st.cto = chop_tab.s[s].src;
+    for (k = 0; k < 2; k++) {
+        chop_set(s, 1);
+        chop_unload(chop_st.cto);
+        if (!k) {
+            chop_st.cfrom = (unsigned char)(a + 1); chop_st.guard = 1;
+            r = vari_xop(fn, 0);
+            chop_st.guard = 0; chop_st.cfrom = 0;
+        }
+    }
+    return r;
 }
 
 /* ---- saving (100 ms tick) */

@@ -87,6 +87,8 @@ struct chr chr_st SECT(".chrdata");
 /* 2^(k/12) - 1 in Q16 for k = 0..11 */
 static const u16 chr_semi[12] SECT(".rodata.chr") = { 0, 3897, 8026, 12400, 17034, 21944, 27146, 32657, 38496, 44682, 51236, 58179 };
 static const char chr_on_s[] SECT(".rodata.chr") = "C.ON";
+static const char chop_on_s[] SECT(".rodata.chop") = "X.ON";     /* chop mode's (chop.c), shown the same way */
+static int chop_at(int pad);
 static const char chr_mon_s[] SECT(".rodata.chr") = "MON";
 static int chr_menu(struct page *p);
 static int chr_padkey(struct event *e);
@@ -458,7 +460,8 @@ CHR(pageevent) int chr_page_event(void *page, struct event *e, evfn orig) {
     return orig(page, e);
 }
 /* Play page enter and refresh hooks (UI task): C.ON when the bank shown is chromatic, drawn on the first refresh
-   after entering the page and after each chromatic note; Roland's own texts still appear in between. */
+   after entering the page and after each chromatic note; Roland's own texts still appear in between. X.ON the same
+   way when the bank is chopped and not chromatic (chop.c; chop_shut asks for it after each pad of the bank). */
 typedef int (*pgfn)(void *page);
 CHR(pageenter) int chr_page_enter(void *page, pgfn orig) {
     int r = orig(page);
@@ -472,7 +475,10 @@ CHR(pagerefres) int chr_page_refresh(void *page, pgfn orig) {
     int r = orig(page), b;
     if (chr_st.show) {
         b = R_GET(P_BANK, -1);
-        if (b >= 0 && b < 10 && chr_tab.b[b].src) R_MSG(chr_on_s);
+        if (b >= 0 && b < 10) {
+            const char *m = chr_tab.b[b].src ? chr_on_s : chop_at(b * 12) >= 0 ? chop_on_s : 0;
+            if (m) R_MSG(m);
+        }
     }
     chr_st.show = 0;
     return r;
@@ -636,10 +642,8 @@ MUTE(close) static void mute_close(void) {
 }
 /* The menu's events (mute_page_event) and display (mute_show) are in chop.c, with chop mode's part of the menu. */
 /* Play page refresh hook (pref_stub): Roland's refresh and C.ON, then the menu over them while it's open. */
-static void chop_xon(void);                         /* chop.c: X.ON when the bank shown is chopped */
 MUTE(refresh) int mute_page_refresh(void *page, pgfn orig) {
-    int show = chr_st.show, r = chr_page_refresh(page, orig);
-    if (show) chop_xon();
+    int r = chr_page_refresh(page, orig);
     if (mute_st.open) mute_show();
     return r;
 }

@@ -325,12 +325,17 @@ pan_lits_end:
 #if CHOP_FULL
 /* ---- chop mode (placed in the factory test pages' vtable area). Roland's original function is passed as the next
    argument: PAD_INFO entry reset from the head buffer's close (pad, reset), delete's erase (pad, erase), the MARK
-   command's handler (event, handler), the FAT open's open-file lookup (vol, cluster, out, lookup). */
+   command's handler (event, handler), the FAT open's open-file lookup (vol, cluster, out, lookup), the copy worker's file name (buf, pad, name). */
         .section .text.chopstubs,"ax"
         .balign 2
 isopen_stub:                            /* the FAT open's "open already?" lookup (vol, cluster, out), orig in r7 */
         mov.l   .Lisopen_orig,r7
         mov.l   .Lc_isopen,r0
+        bra     8f
+        nop
+path_stub:                              /* the copy worker's file name (buf, pad), orig in r6 */
+        mov.l   .Lpath_orig,r6
+        mov.l   .Lc_cpath,r0
         bra     8f
         nop
 reset_stub:
@@ -365,7 +370,9 @@ cmd_stub:
 .Lcmd_orig:     .long 0x0C088D78
 .Lc_isopen:     .long chop_isopen
 .Lisopen_orig:  .long 0x0C0DB59C
-        .global reset_stub, erase_stub, cmd_stub, isopen_stub
+.Lc_cpath:      .long chop_cpath
+.Lpath_orig:    .long 0x0C0953FC
+        .global reset_stub, erase_stub, cmd_stub, isopen_stub, path_stub
 
 /* ---- chop mode: Roland's PAD_INFO save (0x0C089DE4) first runs its table check 0x0C089C44 (no arguments), which
    points every pad back at its own entry; its bsr at 0x0C089E1A comes here instead (the dead filename helper, in

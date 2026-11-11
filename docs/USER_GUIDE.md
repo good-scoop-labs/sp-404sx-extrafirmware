@@ -209,10 +209,20 @@ One sample can be chopped per bank: to chop another sample of a chopped bank, tu
 three banks can be chopped at once, each with its own slices; with three chopped, REC doesn't blink for a fourth
 until one of them is turned off. Turning one bank off leaves the others chopped.
 
+### Copying a slice to another pad
+
+Use COPY as usual with a slice as the pad to copy from and an empty pad to copy to. The new pad is an ordinary
+sample that plays the slice: it holds a copy of the whole sample with the slice's start and end points, level,
+GATE and LOOP, and the slice's speed, mute group and pan. It stays when chop mode is turned off, and its points
+can be moved with START/END like any pad's. Each copy takes as much room on the card as the whole sample.
+
+The chopped bank is silent for about a second after the copy, while its slices are loaded again. Copying the
+chopped sample's own pad works the same way and gives a copy of the whole sample.
+
 ### What you can't do with slices
 
-- **Delete**, **copy** and **exchange** do nothing on a slice's pad, and delete and exchange do nothing on the
-  pad of the sample that is chopped. Turn chop mode off first.
+- **Delete** and **exchange** do nothing on a slice's pad or on the pad of the sample that is chopped, and you
+  can't **copy onto** a slice's pad. Turn chop mode off first.
 - You can't sample or resample onto a slice's pad (like any pad that isn't empty). Free pads above the last slice
   can be sampled into as usual (they play once chop mode is off).
 
