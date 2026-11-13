@@ -142,7 +142,9 @@ EXTRA = (('midi', 0x0C0CDDDC, 0x0C0CDEBC, 0x0C12FD24, 0x0C0CE074),     # CPageTe
          ('chopw', 0x0C0C01CC, 0x0C0C02A8, None, None),
          ('chopm', 0x0C0CDD88, 0x0C0CDDDC, (0x0C12FD14, 0x0C12FD1C), 0x0C0CE074),    # CPageTestMidi methods 0..1
          # chromatic menu: three helpers called only from chrx / chry / midi code (through literals); see HELPER_BLOCKS
-         ('chopy', 0x0C0BDAA8, 0x0C0BDAF8, None, None))
+         ('chopy', 0x0C0BDAA8, 0x0C0BDAF8, None, None),
+         # pan's glide: two more helpers called only from chrx / chry code (through literals); see HELPER_BLOCKS
+         ('chopz', 0x0C0BDC4C, 0x0C0BDCA0, None, None))
 # Helper blocks: (the only branches into the block, the span of test page methods they all come from (no constructor,
 # reached only through test vtables), the 4 bytes before the block or None for "after a pool word / rts / nop").
 # chrw: from CPageTestVer methods; 4 of them are inside chrl, which is replaced by our code. muted / mutee: from the
@@ -158,7 +160,10 @@ HELPER_BLOCKS = {'chrw': ((0x0C0CEC9E, 0x0C0CECA8, 0x0C0CECB4, 0x0C0CECB8, 0x0C0
                  'chopw': ((), (0x0C0CF49C, DEV_END), None, (0x0C0CF614, 0x0C0CF61C)),
                  # chopy: three helpers called only through literals in chrx (0x0C0CD6E0, loaded at 0x0C0CD626) and
                  # chry (0x0C0CDFF4 / 0x0C0CDFF8 / 0x0C0CE044, loaded at 0x0C0CDF64 / 0x0C0CDF38 and 0x0C0CDE40 in midi)
-                 'chopy': ((), None, None, (0x0C0CD6E0, 0x0C0CDFF4, 0x0C0CDFF8, 0x0C0CE044))}
+                 'chopy': ((), None, None, (0x0C0CD6E0, 0x0C0CDFF4, 0x0C0CDFF8, 0x0C0CE044)),
+                 # chopz: literals in chrx (0x0C0CD6D8, loaded at 0x0C0CD672) and chry (0x0C0CDFE8 / 0x0C0CDFEC, loaded
+                 # at 0x0C0CDF96 / 0x0C0CDF72)
+                 'chopz': ((), None, None, (0x0C0CD6D8, 0x0C0CDFE8, 0x0C0CDFEC))}
 # A 4th item: the only words that may point into the block, literals inside the callers' span loaded only from it.
 # Span None: the callers are in areas reclaimed already; each such word, and every load of it, lies inside one.
 # For these, constant loads into the area are allowed only from inside the span of that page's earlier methods.
@@ -228,8 +233,9 @@ CMD_PTR, CMD_FN, CMD_LOAD = 0x0C08F78C, 0x0C088D78, 0x0C08F6DA
 # PAD_INFO load (0x0C08A4E0), which is left alone
 REVAL_SITE, REVAL_OLD, REVAL_FN = 0x0C089E1A, bytes.fromhex('bf13 0009'), 0x0C089C44
 # Roland's heap is [end of .bss 0x0CE33C54, kernel pool 0x0CFA0000), its bounds in two words read only by the
-# allocator 0x0C0EFF70's first-call set-up (0x0C0EFF9E); it hands out blocks from the top down. Chop mode's slots take
-# CHOPRAM_LEN bytes from its bottom (link.ld region chopram) by raising the start word: build B only.
+# allocator 0x0C0EFF70's first-call set-up (0x0C0EFF9E); it hands out blocks from the top down. Chop mode's slots and
+# pan's glide state take CHOPRAM_LEN bytes from its bottom (link.ld region chopram) by raising the start word: both
+# builds (build A has the pan glide too).
 # The FAT driver's open 0x0C0D6B74 asks its open-file table for the file (0x0C0DB59C) through its own literal, loaded
 # once (mov.l; ..; jsr @r3), and fails with -5 if it is found; the lookup's three other callers have their own
 # literals and are left alone. Build B: -> isopen_stub (chop mode's slices open the source's file once each).
@@ -583,12 +589,14 @@ def build(official):
         d = (syms['reval_stub'] - (REVAL_SITE + 4)) // 2
         assert syms['reval_stub'] % 2 == 0 and 0 <= d < 0x800
         new[REVAL_SITE - BASE:REVAL_SITE - BASE + 2] = struct.pack('>H', 0xB000 | d)   # bsr reval_stub
-        assert u32(img, HEAP_LO + 4) == HEAP_HI and not const_loads_into(img, HEAP_LO, HEAP_LO + 8, []) and \
-            sorted(const_loads_into_value(img, HEAP_LO) + const_loads_into_value(img, HEAP_LO + 4)) == HEAP_LOADS and \
-            [BASE + i for i in range(0, len(img) - 3, 2) if struct.unpack('>I', img[i:i + 4])[0] in (HEAP_LO, HEAP_LO + 4)] == \
-            [t for _, t in HEAP_LOADS], 'heap bounds'
-        assert syms['chop_tab'] == CHOPRAM and syms['chop_st'] < CHOPRAM, 'chop slots'
-        put32(new, HEAP_LO, CHOPRAM, CHOPRAM + CHOPRAM_LEN)       # Roland's heap starts above the slots
+    # Roland's heap starts CHOPRAM_LEN higher: chop mode's slots and pan's glide state below it (both builds)
+    assert u32(img, HEAP_LO + 4) == HEAP_HI and not const_loads_into(img, HEAP_LO, HEAP_LO + 8, []) and \
+        sorted(const_loads_into_value(img, HEAP_LO) + const_loads_into_value(img, HEAP_LO + 4)) == HEAP_LOADS and \
+        [BASE + i for i in range(0, len(img) - 3, 2) if struct.unpack('>I', img[i:i + 4])[0] in (HEAP_LO, HEAP_LO + 4)] == \
+        [t for _, t in HEAP_LOADS], 'heap bounds'
+    assert syms['chop_tab'] == CHOPRAM and syms['chop_st'] < CHOPRAM and CHOPRAM < syms['pan_gl'] and \
+        syms['pan_gl'] + 12 * 12 <= CHOPRAM + CHOPRAM_LEN, 'chop slots, pan glide state (12 voices x 3 words)'
+    put32(new, HEAP_LO, CHOPRAM, CHOPRAM + CHOPRAM_LEN)
     new[TEST_GATE - BASE:TEST_GATE - BASE + 2] = struct.pack('>H', TEST_GATE_NEW)
     assert img[LED_RANGE - BASE:LED_RANGE - BASE + 6] == LED_RANGE_OLD, 'TIME/BPM LED range check not found'
     new[LED_RANGE - BASE:LED_RANGE - BASE + 2] = struct.pack('>H', LED_RANGE_NEW)
@@ -685,7 +693,8 @@ def build(official):
                {a - BASE + 1 for a, _, _ in VERSION_TEXT} |
                set(range(VT - BASE, VT - BASE + len(vt))) | set(range(vtd - BASE, vtd - BASE + len(vtdata))) |
                {a - BASE + k for a in chop_hooks for k in range(4)} |
-               ({REVAL_SITE - BASE, REVAL_SITE - BASE + 1, *range(HEAP_LO - BASE, HEAP_LO - BASE + 4)} if CHOP_FULL else set()))
+               set(range(HEAP_LO - BASE, HEAP_LO - BASE + 4)) |
+               ({REVAL_SITE - BASE, REVAL_SITE - BASE + 1} if CHOP_FULL else set()))
     assert set(diff) <= allowed, [hex(BASE + d) for d in diff if d not in allowed]
     info = dict(extra={n: len(b) for n, b in extra.items()}, dev=len(dev), cave=len(cave), dump=len(dump), diff=len(diff), rewritten=rewritten, seen=sorted(seen),
                 stubs=dict(disp=disp_stub, ev=ev_stub, fill_fwd=fill_fwd, fill_rev=fill_rev, dump_ok=dump_ok),

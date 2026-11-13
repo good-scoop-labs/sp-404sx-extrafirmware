@@ -258,6 +258,8 @@ How it sounds:
 - **Balance:** panned left, the right side goes down (silent at `L50`) and the left side stays as it is; panned right,
   the mirror. Nothing gets louder, so panning never clips.
 - **`C` is untouched:** a pad at `C` plays bit-for-bit as on the stock SP-404SX/A.
+- **Turning CTRL 3 while a pad plays:** the pan glides to the new position over about a tenth of a second, so it moves
+  smoothly with no clicks. A new note starts straight at its pad's pan.
 - **Stereo and mono pads:** a mono pad that is panned when it starts plays as a two-channel voice. If you change a
   mono pad's pan while it plays, the change applies from its next start.
 - **Everywhere the pad plays:** pads, MIDI, pattern playback and resampling (the recording is panned), together with

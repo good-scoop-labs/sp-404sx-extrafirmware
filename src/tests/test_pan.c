@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 static int prm[64], patt=1200; static char shbuf[8]; static int shows;
 static int mock_cur=26, mock_bank=2;
 static int g(int id,int pad){ if(id==52) return mock_cur; if(id==53) return mock_bank; return prm[id]; }
@@ -214,7 +215,7 @@ int main(){
       memset(&o0,0,sizeof o0); memset(&o1,0,sizeof o1); o0.pad=o1.pad=(pad_); o0.voice=o1.voice=2; src_len=(len_); \
       vari_tab.e[(pad_)].pos=(s8)(speed_); memset(vari_vs,0,sizeof vari_vs); pan_tab.v[(pad_)]=0; \
       fr0=F; vari_fill(&o0,L0,R0,&flag,&fr0,sfill); \
-      memset(vari_vs,0,sizeof vari_vs); pan_tab.v[(pad_)]=(s8)(pan_); \
+      memset(vari_vs,0,sizeof vari_vs); pan_tab.v[(pad_)]=(s8)(pan_); pan_channels(PAD_E(pad_)[22],(pad_)); \
       fr1=F; pan_fill(&o1,L1,R1,&flag,&fr1,sfill); } while (0)
     padinfo[44*32+22]=2; padinfo[45*32+22]=1;                       /* pad 44 stereo, pad 45 mono */
     RUN(44, 0, 0, 100000);
@@ -280,6 +281,68 @@ int main(){
       pan_fill(&o,L1,R1,&flag,&fr,sfill);
       CHECK(fr==F && !memcmp(L0,L1,sizeof L0) && !memcmp(R0,R1,sizeof R0), "a pad number out of range: Roland's fill as is, no pan"); }
     vari_tab.e[44].pos=0; pan_tab.v[44]=0;
+
+    /* ---- moving the pan while a voice plays: each block (Roland's: 4096 frames) glides both levels, frame by frame,
+       from where they were to where the pan is now, so a block boundary has no step (it clicked); a new note (its
+       feeder's cursor not where the voice's last block ended) starts on its pad's pan */
+    {
+      enum { G = PAN_GLIDE };
+      static s16 gL0[G], gR0[G], gL1[G], gR1[G];
+      struct sobj g0, g1; int k, ok3, f0, f1;
+      #define START(pad_, pan_) do { memset(&g0,0,sizeof g0); memset(&g1,0,sizeof g1); g0.pad=g1.pad=(pad_); g0.voice=g1.voice=2; \
+        g0.cursor=g1.cursor=1000; src_len=1000000; pan_tab.v[(pad_)]=(s8)(pan_); pan_channels(PAD_E(pad_)[22],(pad_)); } while (0)
+      #define BLK() do { f0=G; vari_fill(&g0,gL0,gR0,&flag,&f0,sfill); f1=G; pan_fill(&g1,gL1,gR1,&flag,&f1,sfill); } while (0)
+      #define LVL(x1, x0, i) ((double)(x1)[i] / (double)(x0)[i])
+      #define BIG(x0, i) ((x0)[i] > 3000 || (x0)[i] < -3000)
+      CHECK(PAN_GLIDE == 4096, "(a glide spans one of Roland's 4096-frame blocks)");
+      mock_players[2][1]=2;
+      START(44, 0); BLK(); BLK();
+      CHECK(!memcmp(gL0,gL1,sizeof gL0) && !memcmp(gR0,gR1,sizeof gR0), "stereo at C: bit for bit as before");
+      pan_tab.v[44]=-50; BLK();
+      ok3=1; for(int i=0;i<G;i++) if(gL1[i]!=gL0[i] || (BIG(gR0,i) && fabs(LVL(gR1,gR0,i) - (1.0 - (i+1)/4096.0)) > 0.002)) ok3=0;
+      CHECK(ok3, "pan moved to L50 mid-note: over the next block the right channel glides down, frame by frame, from where it was; left untouched");
+      BLK(); ok3=1; for(int i=0;i<G;i++) if(gR1[i] || gL1[i]!=gL0[i]) ok3=0;
+      CHECK(ok3, "  then exactly L50: right silent, left untouched");
+      pan_tab.v[44]=-25; BLK();
+      ok3=1; for(int i=0;i<G;i++) if(BIG(gR0,i) && fabs(LVL(gR1,gR0,i) - (25*655/32768.0)*(i+1)/4096.0) > 0.002) ok3=0;
+      CHECK(ok3, "  L50 -> L25: glides up from silence, no jump at the boundary");
+      pan_tab.v[44]=0; BLK();
+      { double s = 25*655/32768.0; ok3=1;
+        for(int i=0;i<G;i++) if(BIG(gR0,i) && fabs(LVL(gR1,gR0,i) - (s + (1.0 - s)*(i+1)/4096.0)) > 0.002) ok3=0;
+        CHECK(ok3, "  L25 -> C: glides on up from where the last block ended"); }
+      BLK(); CHECK(!memcmp(gL0,gL1,sizeof gL0) && !memcmp(gR0,gR1,sizeof gR0), "  at C again, settled: bit for bit as before");
+      /* a fast sweep: the pan moved before every block, both ways across C; no frame-to-frame step in either level */
+      START(44, 0); BLK();
+      { int steps_ok=1, t=0, tL=-1, tR=-1; double lastL=1.0, lastR=1.0;  /* a step: more than a glide's frames since */
+        for(k=0;k<16;k++){ pan_tab.v[44]=(s8)(k%2 ? 40-k*5 : k*5-40); BLK();
+          for(int i=0;i<G;i++, t++){
+            if(BIG(gL0,i)){ double l=LVL(gL1,gL0,i); if(tL>=0 && fabs(l-lastL) > (t-tL)*1.05/4096.0 + 0.0015) steps_ok=0; lastL=l; tL=t; }
+            if(BIG(gR0,i)){ double r=LVL(gR1,gR0,i); if(tR>=0 && fabs(r-lastR) > (t-tR)*1.05/4096.0 + 0.0015) steps_ok=0; lastR=r; tR=t; } } }
+        CHECK(steps_ok, "a fast sweep, back and forth across C, a new pan every block: neither level ever steps"); }
+      /* mono started panned (two channels): both channels glide, across C too */
+      START(45, -10); BLK();
+      ok3=1; for(int i=0;i<G;i++) if(gL1[i]!=NEAR(gL0[i]) || gR1[i]!=FAR(gL0[i],10)) ok3=0;
+      CHECK(ok3, "mono L10: a new note starts on its pan (no glide in)");
+      pan_tab.v[45]=10; BLK();
+      { double s = 40*655/32768.0; int ok4=1;
+        for(int i=0;i<G;i++) if(BIG(gL0,i) && (fabs(LVL(gL1,gL0,i) - (1.0 + (s - 1.0)*(i+1)/4096.0)) > 0.002 ||
+                                              fabs(LVL(gR1,gL0,i) - (s + (1.0 - s)*(i+1)/4096.0)) > 0.002)) ok4=0;
+        CHECK(ok4, "mono L10 -> R10 mid-note: both sides glide across C, no jump at the block boundary"); }
+      BLK(); ok3=1; for(int i=0;i<G;i++) if(gR1[i]!=NEAR(gL0[i]) || gL1[i]!=FAR(gL0[i],10)) ok3=0;
+      CHECK(ok3, "  next block: exactly R10");
+      /* a new note on the same voice starts on its own pad's pan, whatever the voice was at */
+      START(44, -50); BLK();
+      ok3=1; for(int i=0;i<G;i++) if(gL1[i]!=gL0[i] || gR1[i]) ok3=0;
+      CHECK(ok3, "a new note on that voice (another pad, L50): exactly L50 from its first frame");
+      START(44, 0); BLK(); g0.cursor=g1.cursor=5000; pan_tab.v[44]=-50; BLK();
+      ok3=1; for(int i=0;i<G;i++) if(gL1[i]!=gL0[i] || gR1[i]) ok3=0;
+      CHECK(ok3, "a loop restarting (the cursor jumps): on its pan at once, as a new note");
+      /* a block cut short by the sample's end: the glide stops part way; the next note starts on its own pan anyway */
+      START(44, 0); BLK(); src_len = g1.cursor + 1000; pan_tab.v[44]=-50; BLK();
+      ok3 = f1==1000; for(int i=0;i<f1;i++) if(BIG(gR0,i) && fabs(LVL(gR1,gR0,i) - (1.0 - (i+1)/4096.0)) > 0.002) ok3=0;
+      CHECK(ok3, "a short last block: the frames made glide as in a whole block");
+      mock_players[2][1]=1; pan_tab.v[44]=0; pan_tab.v[45]=0;
+    }
   }
 
   printf("%d failures\n", fails);

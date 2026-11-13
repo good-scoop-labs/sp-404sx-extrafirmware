@@ -83,7 +83,7 @@ struct chops chop_st SECT(".chopdata");
 #define TODO(p) chop_st.todo[(p) >> 5]
 #define TBIT(p) (1u << ((p) & 31))
 static const char chop_path[] SECT(".rodata.chop") = "/ROLAND/SP-404SX/SMPL/CHOP.BIN";
-static const char chop_eq_s[] SECT(".rodata.chop") = "EqL";
+static const char chop_eq_s[] SECT(".rodata.chr") = "EqL";      /* (with chromatic mode's texts: chrg) */
 
 /* ---- the menu (UI task) */
 /* Slices may be in place. Not once Roland has reloaded PAD_INFO (load_stub), which puts every pad back on its own

@@ -87,7 +87,7 @@ struct chr chr_st SECT(".chrdata");
 /* 2^(k/12) - 1 in Q16 for k = 0..11 */
 static const u16 chr_semi[12] SECT(".rodata.chr") = { 0, 3897, 8026, 12400, 17034, 21944, 27146, 32657, 38496, 44682, 51236, 58179 };
 static const char chr_on_s[] SECT(".rodata.chr") = "C.ON";
-static const char chop_on_s[] SECT(".rodata.chop") = "X.ON";     /* chop mode's (chop.c), shown the same way */
+static const char chop_on_s[] SECT(".rodata.chr") = "X.ON";      /* chop mode's, shown the same way */
 static int chop_at(int pad);
 static const char chr_mon_s[] SECT(".rodata.chr") = "MON";
 static int chr_menu(struct page *p);
@@ -876,7 +876,12 @@ int vari_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn orig) {
    A mono pad plays one channel; one panned when it starts is started as two (pan_channels, vstart_stub) and its right
    channel is made here from the left one (Roland's mono copy fills only L): the near side at MONO_TRIM, the far side
    at MONO_TRIM x the gain. A voice keeps its channel count while it plays (a pad panned from C while it plays is panned
-   from its next start). */
+   from its next start).
+   The pan is read once per fill, Roland's 4096-frame block: applied as it was, a pan moved while a voice plays stepped
+   at every block boundary, ~10 times a second, and each step clicked. Now each voice's two levels glide, frame by
+   frame across the block, from where they were to where the pad's pan is now (pan_gl, a step of 1/PAN_GLIDE of the
+   way per frame: the whole way over a whole block; a block cut short by the sample's end stops part way); a new note
+   starts on its pad's pan. */
 /* A pad's PAD_INFO entry as Roland reaches it, through its pointer table: the pad's own entry in the table, or a
    slice's while its bank is chopped (chop.c). Host tests without a pointer table: the table's entry. */
 #ifndef PAD_E
@@ -895,31 +900,44 @@ int vari_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn orig) {
 #ifndef MONO_TRIM
 #define MONO_TRIM 32768           /* a panned mono pad's near side, Q15: 32768 = unity, 23170 = -3 dB */
 #endif
+#define PAN_GLIDE 4096            /* Roland's block: a glide's frames (a power of 2: the step is a shift by 12) */
+/* A voice's two levels (left, right) as Q15 << 12 (32768 << 12: as made), and its feeder's cursor after its last fill
+   + 1 (as vari_fill's nxt: 0 never matches; a fill that doesn't start there is a new note, or a loop's restart: on its
+   pan at once). In the RAM taken from Roland's heap, after chop mode's slots (link.ld: .panram): not cleared at
+   power-on, and needn't be (a garbage cursor only makes the first fill start on its pan). */
+int pan_gl[MAXV][3] SECT(".panram");
 /* Voice start (vstart_stub, Roland's 0x0C0963AC with r5 = the pad's channels): the channels to start it with. */
 PAN(vch) int pan_channels(int ch, int pad) {
     return ch == 1 && (unsigned)pad < 120 && pan_tab.v[pad] ? 2 : ch;
 }
 PAN(fill) int pan_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn orig) {
-    int r = vari_fill(obj, L, R, flag, frames, orig), pad = OBJ_I(obj, O_PAD), vi = OBJ_I(obj, O_VOICE), v, n, g;
+    int c = OBJ_I(obj, O_CURSOR), r = vari_fill(obj, L, R, flag, frames, orig), pad = OBJ_I(obj, O_PAD),
+        vi = OBJ_I(obj, O_VOICE), v, n, t0, t1, a0, a1, d0, d1, *a;
     s16 *x;
-    if ((unsigned)pad >= 120) return r;
-    v = pan_tab.v[pad];
-    n = *frames;
-    g = (50 - (v < 0 ? -v : v)) * 655;
+    if ((unsigned)pad >= 120 || (unsigned)vi >= MAXV) return r;
+    x = R;                                                   /* where the right channel is made from */
     if (PAD_E(pad)[22] != 2) {                               /* mono: only a voice started as two channels */
-        if ((unsigned)vi >= MAXV || *(const int *)(*(const char *const *)(VOICES + 24 * vi + 8) + 4) != 2) return r;
-        if (MONO_TRIM < 32768) g = (g * MONO_TRIM) >> 15;
-        for (; n > 0; n--, L++, R++) {
-            int a = *L, b = (a * (short)g) >> 15;
-            if (MONO_TRIM < 32768) a = (a * (short)(MONO_TRIM & 0x7FFF)) >> 15;
-            if (!v) b = a;
-            *L = (s16)(v > 0 ? b : a);
-            *R = (s16)(v > 0 ? a : b);
-        }
-        return r;
+        if (*(const int *)(*(const char *const *)(VOICES + 24 * vi + 8) + 4) != 2) return r;
+        x = L;
     }
-    if (!v) return r;                                        /* stereo at centre: untouched */
-    for (x = v < 0 ? R : L; n > 0; n--, x++) *x = (s16)((*x * (short)g) >> 15);
+    a = pan_gl[vi];
+    v = pan_tab.v[pad];
+    t0 = t1 = 32768 << 12;                                   /* the levels this pan asks for */
+    if (v > 0) t0 = (50 - v) * (655 << 12);
+    if (v < 0) t1 = (50 + v) * (655 << 12);
+    if (x == L && MONO_TRIM < 32768) { t0 = ((t0 >> 12) * MONO_TRIM) >> 3; t1 = ((t1 >> 12) * MONO_TRIM) >> 3; }
+    if (c + 1 != a[2]) { a[0] = t0; a[1] = t1; }            /* a new note (or a loop's restart): on its pan */
+    a[2] = OBJ_I(obj, O_CURSOR) + 1;
+    a0 = a[0]; a1 = a[1];
+    d0 = (t0 - a0) >> 12; d1 = (t1 - a1) >> 12;              /* from where the levels are, over the block */
+    a[0] = t0; a[1] = t1;                                    /* there (to within a step after a whole block) */
+    if (x == R && t0 == t1 && !(d0 | d1)) return r;          /* stereo at centre, settled: untouched */
+    for (n = 0; n < *frames; n++) {
+        int l = L[n], m = x[n];                              /* (mono: x is L, read before it is written) */
+        a0 += d0; a1 += d1;
+        L[n] = (s16)((l * (a0 >> 12)) >> 15);
+        R[n] = (s16)((m * (a1 >> 12)) >> 15);
+    }
     return r;
 }
 

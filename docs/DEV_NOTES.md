@@ -810,8 +810,10 @@ Implementation (vari.c "chromatic mode"):
   file accepted, result byte-identical with the release hash, patched file recognised, modified input refused.
 
 ## Chop mode, test builds A / B (branch chop-mode; the REC builds not on hardware yet)
-A: SHA-256 836de5398a419787..., MD5 7e91a7f5...; B: SHA-256 f4742fdea5e636db..., MD5 c886210d... (GCC 13.3.0 /
-binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). Before them, never on hardware: A 54c1e76f... /
+A: SHA-256 3ff4401d57ec75cb..., MD5 22ccabd6...; B: SHA-256 e8072b0948ef7547..., MD5 fb60f4b9... (GCC 13.3.0 /
+binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). **B f4742fde... worked on hardware** (owner: X.ON,
+the chop menu, slice copy, bank-select text and the chromatic CTRL 2 OFF all fine; popping when turning pan while a
+mono pad plays, fixed below). Before them, never on hardware: A 54c1e76f... /
 B 7d2d969c... (chromatic OFF still on CTRL 1); A f004eb52... /
 B bcc4b413... (copy, without C.ON / X.ON on bank select); A b22364fb... /
 B 19d8b676... (X.ON and the menu, without copy). **B 0cf4fe28... (each slice opens the source's file
@@ -853,6 +855,21 @@ power-on, below).
   0x0C0CDF64 / 0x0C0CDF38 / 0x0C0CDE40 in midi). build.py's helper-block check takes span None for such a block:
   the callers' literals, and every load of them, must lie inside other reclaimed areas. mute_due -> chopy,
   chr_bankof chrw -> chrx.
+- Pan glide (owner's report on B f4742fde: popping, like the vinyl sim's crackle, while turning pan as a sample
+  plays, mostly mono). Cause: pan_fill read the pan once per fill (Roland's 4096-frame block, ~93 ms) and applied it
+  flat, so a moving pan stepped a channel's level at every block boundary. Now each voice keeps its two levels
+  (pan_gl[vi]: Q15 << 12, and its feeder's cursor + 1 after its last fill) and each fill glides them frame by frame
+  from there to where the pan is now, a step of 1/4096 of the way per frame: there exactly at the end of a whole
+  block, part way in a block cut short by the sample's end. A fill whose cursor isn't where the voice's last one
+  ended is a new note (or a loop's restart: vari_fill's test): its levels start on its pad's pan. Stereo at C,
+  settled: untouched as before (bit for bit). pan_gl lives in the RAM taken from Roland's heap, after chop mode's
+  slots (.panram, not cleared: a garbage cursor only makes the first fill start on its pan), so the heap reservation
+  is now in both builds. Per frame the loop does two multiplies (one before), for panned voices only. Space:
+  pan_fill 316 B (from 244) still in chra; mute_page_refresh and chop_cpath into two more dead helpers,
+  0x0C0BDC4C..0x0C0BDC9F (`chopz`, 84 B, called only through literals in chrx (0x0C0CD6D8, loaded at 0x0C0CD672)
+  and chry (0x0C0CDFE8 / 0x0C0CDFEC, loaded at 0x0C0CDF96 / 0x0C0CDF72); the span-None helper-block rule, checks
+  unchanged); the X.ON and EqL texts moved to .rodata.chr (chrg). Unverified on hardware: CPU headroom with many
+  panned voices.
 - Copy of a slice (owner's request). Roland's copy worker 0x0C087A64, traced: params 60 (source) / 61 (destination);
   both file names from the pad numbers with 0x0C0953FC(buf, pad), through its own literal 0x0C087D68 (loaded at
   0x0C087A92, 0x0C087A9C, 0x0C087BBA, all in the worker); both entries saved from the pointer table (scratch
@@ -1062,7 +1079,8 @@ power-on, below).
   MIDI, patterns still play them; EqL on such a pad: REC doesn't blink; X.ON on the main screen (readable?), C.ON
   if the bank is chromatic too, also right after its bank button (C.ON for a chromatic bank in A and B too);
   chromatic menu (A and B): CTRL 1 only the channel (never OFF), CTRL 2 OFF / MON at once, MON on again on CTRL 1's
-  channel, SHIFT + TIME/BPM + CANCEL still off;
+  channel, SHIFT + TIME/BPM + CANCEL still off; pan turned quickly while a mono and a stereo pad play: no popping;
+  a busy pattern with many panned pads: no dropouts;
   in the menu the bank's pads play and keep it open, CTRL 1 sets the pressed slice's
   group; COPY with a slice as the source to an empty pad of another bank: the new pad plays the slice, with its
   speed / group / pan, also after chop mode is turned off and after a power cycle; the chopped bank silent ~1 s then
