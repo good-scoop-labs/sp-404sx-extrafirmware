@@ -810,8 +810,9 @@ Implementation (vari.c "chromatic mode"):
   file accepted, result byte-identical with the release hash, patched file recognised, modified input refused.
 
 ## Chop mode, test builds A / B (branch chop-mode; the REC builds not on hardware yet)
-A: SHA-256 54c1e76f5169dd46..., MD5 5a3c6043...; B: SHA-256 7d2d969c3e389b4a..., MD5 f0b057de... (GCC 13.3.0 /
-binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). Before them, never on hardware: A f004eb52... /
+A: SHA-256 836de5398a419787..., MD5 7e91a7f5...; B: SHA-256 f4742fdea5e636db..., MD5 c886210d... (GCC 13.3.0 /
+binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). Before them, never on hardware: A 54c1e76f... /
+B 7d2d969c... (chromatic OFF still on CTRL 1); A f004eb52... /
 B bcc4b413... (copy, without C.ON / X.ON on bank select); A b22364fb... /
 B 19d8b676... (X.ON and the menu, without copy). **B 0cf4fe28... (each slice opens the source's file
 itself) worked on hardware: a pad chopped into 12, every slice playing** (the first chop mode build to; A f68c6203...
@@ -841,6 +842,17 @@ power-on, below).
   C.ON / X.ON on bank select (owner's request): chr_page_event sets chr_st.show on a press of a bank button (ids
   25..30, from Roland's button -> LED table; not confirmed on hardware), so the next refresh, after Roland has
   switched the bank, draws the new bank's text. Both builds (A shows C.ON only). chop_count moved chrf -> muteb.
+- Chromatic menu knobs (owner's change, both builds): OFF moved from CTRL 1 to CTRL 2, as chop mode's. CTRL 1 picks
+  the channel among the free ones over the whole knob ((v * free) >> 7) and never turns the bank on or off; with
+  the bank off it only sets the channel it will use. CTRL 2: OFF below 43 (chr_off at once, its note released), MON
+  above: a bank that is off turns on with the menu's pad as its source, on CTRL 1's channel, or the first free one
+  if chr_used says it has been taken. Still immediate (chop mode's CTRL 2 waits for REC). The display: CTRL 1
+  always its channel, CTRL 2 OFF / MON. SHIFT + TIME/BPM + CANCEL turns the bank off through CTRL 2's OFF. Space:
+  chr_knob grew 56 B; three more dead helpers, 0x0C0BDAA8..0x0C0BDAF7 (`chopy`, 80 B), called only through literals
+  in chrx (0x0C0CD6E0, loaded at 0x0C0CD626) and chry (0x0C0CDFF4 / 0x0C0CDFF8 / 0x0C0CE044, loaded at
+  0x0C0CDF64 / 0x0C0CDF38 / 0x0C0CDE40 in midi). build.py's helper-block check takes span None for such a block:
+  the callers' literals, and every load of them, must lie inside other reclaimed areas. mute_due -> chopy,
+  chr_bankof chrw -> chrx.
 - Copy of a slice (owner's request). Roland's copy worker 0x0C087A64, traced: params 60 (source) / 61 (destination);
   both file names from the pad numbers with 0x0C0953FC(buf, pad), through its own literal 0x0C087D68 (loaded at
   0x0C087A92, 0x0C087A9C, 0x0C087BBA, all in the worker); both entries saved from the pointer table (scratch
@@ -1049,6 +1061,8 @@ power-on, below).
   only pad 1); a source on pad 8 into 2; 8 then 4 with the source on pad 6; pads above the slices silent from the pads and
   MIDI, patterns still play them; EqL on such a pad: REC doesn't blink; X.ON on the main screen (readable?), C.ON
   if the bank is chromatic too, also right after its bank button (C.ON for a chromatic bank in A and B too);
+  chromatic menu (A and B): CTRL 1 only the channel (never OFF), CTRL 2 OFF / MON at once, MON on again on CTRL 1's
+  channel, SHIFT + TIME/BPM + CANCEL still off;
   in the menu the bank's pads play and keep it open, CTRL 1 sets the pressed slice's
   group; COPY with a slice as the source to an empty pad of another bank: the new pad plays the slice, with its
   speed / group / pan, also after chop mode is turned off and after a power cycle; the chopped bank silent ~1 s then

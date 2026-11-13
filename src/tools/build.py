@@ -140,7 +140,9 @@ EXTRA = (('midi', 0x0C0CDDDC, 0x0C0CDEBC, 0x0C12FD24, 0x0C0CE074),     # CPageTe
          ('chopv', 0x0C0CECEC, 0x0C0CEE04, (0x0C130134, 0x0C13013C), 0x0C0CEF48),
          # chop mode: two helper functions called only by CPageTestDevice methods 0..5 (chrm, dev), through literals
          ('chopw', 0x0C0C01CC, 0x0C0C02A8, None, None),
-         ('chopm', 0x0C0CDD88, 0x0C0CDDDC, (0x0C12FD14, 0x0C12FD1C), 0x0C0CE074))    # CPageTestMidi methods 0..1
+         ('chopm', 0x0C0CDD88, 0x0C0CDDDC, (0x0C12FD14, 0x0C12FD1C), 0x0C0CE074),    # CPageTestMidi methods 0..1
+         # chromatic menu: three helpers called only from chrx / chry / midi code (through literals); see HELPER_BLOCKS
+         ('chopy', 0x0C0BDAA8, 0x0C0BDAF8, None, None))
 # Helper blocks: (the only branches into the block, the span of test page methods they all come from (no constructor,
 # reached only through test vtables), the 4 bytes before the block or None for "after a pool word / rts / nop").
 # chrw: from CPageTestVer methods; 4 of them are inside chrl, which is replaced by our code. muted / mutee: from the
@@ -153,8 +155,12 @@ HELPER_BLOCKS = {'chrw': ((0x0C0CEC9E, 0x0C0CECA8, 0x0C0CECB4, 0x0C0CECB8, 0x0C0
                            0x0C0CF73E, 0x0C0CF762, 0x0C0CF786, 0x0C0CF7A6), (DEV_METHOD, DEV_END), None),
                  # chopw: no branch in; called through the literals 0x0C0CF614 (-> 0x0C0C0298, loaded at 0x0C0CF530 in
                  # chrm and 0x0C0CF5B6) and 0x0C0CF61C (-> 0x0C0C01CC, loaded at 0x0C0CF584), both in method 5's head
-                 'chopw': ((), (0x0C0CF49C, DEV_END), None, (0x0C0CF614, 0x0C0CF61C))}
+                 'chopw': ((), (0x0C0CF49C, DEV_END), None, (0x0C0CF614, 0x0C0CF61C)),
+                 # chopy: three helpers called only through literals in chrx (0x0C0CD6E0, loaded at 0x0C0CD626) and
+                 # chry (0x0C0CDFF4 / 0x0C0CDFF8 / 0x0C0CE044, loaded at 0x0C0CDF64 / 0x0C0CDF38 and 0x0C0CDE40 in midi)
+                 'chopy': ((), None, None, (0x0C0CD6E0, 0x0C0CDFF4, 0x0C0CDFF8, 0x0C0CE044))}
 # A 4th item: the only words that may point into the block, literals inside the callers' span loaded only from it.
+# Span None: the callers are in areas reclaimed already; each such word, and every load of it, lies inside one.
 # For these, constant loads into the area are allowed only from inside the span of that page's earlier methods.
 # The build checks that each span is dead like the area itself: no branch into it from outside, no pointer into it
 # except from a test page vtable, and no load of a test page vtable in it (a constructor, which runs at boot).
@@ -416,18 +422,27 @@ def build(official):
     ctor_loads = [a for vt in TEST_VTABLES for a, _ in const_loads_into_value(img, vt)]
     for n, lo, hi, slot, ret0 in EXTRA:
         if slot is None:                                   # a helper block
-            srcs, (s0, s1), before, *lits = HELPER_BLOCKS[n]
+            srcs, span, before, *lits = HELPER_BLOCKS[n]
             lits = lits[0] if lits else ()
             br = branches_into(img, lo, hi)
             assert sorted(int(a, 16) for a, _ in br) == sorted(srcs), f'branches into {n}: {br}'
-            assert all(s0 <= a < s1 for a in srcs) and not [a for a in ctor_loads if s0 <= a < s1], f'{n} callers'
-            assert not branches_into(img, s0, s1), f'something branches into the callers of {n}'
-            sp = [BASE + i for i in range(0, len(img) - 3, 4) if s0 <= struct.unpack('>I', img[i:i + 4])[0] < s1]
-            assert all(TEST_VT_AREA[0] <= p < TEST_VT_AREA[1] for p in sp), f'pointers into the callers of {n}: {sp}'
+            if span is None:                               # callers only in areas reclaimed already (other EXTRA items)
+                inr = lambda a: any(l0 <= a < h0 for m, l0, h0, _, _ in EXTRA if m != n)
+                assert not srcs and lits and all(inr(p) for p in lits), f'{n} callers'
+                s0, s1 = lo, lo                            # (no span of its own)
+                okload = inr
+            else:
+                s0, s1 = span
+                assert all(s0 <= a < s1 for a in srcs) and not [a for a in ctor_loads if s0 <= a < s1], f'{n} callers'
+                assert not branches_into(img, s0, s1), f'something branches into the callers of {n}'
+                sp = [BASE + i for i in range(0, len(img) - 3, 4) if s0 <= struct.unpack('>I', img[i:i + 4])[0] < s1]
+                assert all(TEST_VT_AREA[0] <= p < TEST_VT_AREA[1] for p in sp), f'pointers into the callers of {n}: {sp}'
+                assert all(s0 <= p < s1 for p in lits), f'pointers into {n}'
+                okload = lambda a, s0=s0, s1=s1: s0 <= a < s1
             assert not const_loads_into(img, lo, hi, [(lo, hi)]), f'constant loads into {n}'
             assert [BASE + i for i in range(0, len(img) - 3, 4) if lo <= struct.unpack('>I', img[i:i + 4])[0] < hi] == \
-                sorted(lits) and all(s0 <= p < s1 for p in lits), f'pointers into {n}'
-            assert all(s0 <= a < s1 for p in lits for a, _ in const_loads_into(img, p, p + 4, [])), f'loads of pointers into {n}'
+                sorted(lits), f'pointers into {n}'
+            assert all(okload(a) for p in lits for a, _ in const_loads_into(img, p, p + 4, [])), f'loads of pointers into {n}'
             if before is not None:
                 assert img[lo - BASE - 4:lo - BASE] == before and img[lo - BASE:lo - BASE + 2] == bytes.fromhex('2f96'), f'{n} start'
             else:

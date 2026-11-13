@@ -87,27 +87,31 @@ int main(){
   CHECK(!strcmp(shbuf,"C 3"), "display: C 3");
   { mock_shift=1; mock_held=0; struct page q={0,7,0,0}; struct event e={0,40,1}; mock_cur=26; mock_page[0]=VT_EDIT;
     CHECK(vari_ev(&q,&e)==1 && q.mode==MODE_CHR, "SHIFT + TIME/BPM while already on the TIME/BPM page: menu"); mock_shift=0; }
-  /* knobs */
-  edit_ev(1,1,127); CHECK(!(chr_tab.b[2].mode&8) && !strcmp(shbuf,"MON"), "CTRL 2 right: still MON (poly not offered yet)");
-  edit_ev(1,1,10); CHECK(!(chr_tab.b[2].mode&8) && !strcmp(shbuf,"MON"), "CTRL 2 left: MON");
-  { int bad=0; for(int v=0;v<128;v++){ edit_ev(1,1,v); if((chr_tab.b[2].mode&8) || strcmp(shbuf,"MON")) bad=1; }
-    CHECK(!bad && (chr_tab.b[2].mode&7)==2, "CTRL 2 sweep: always MON, octave untouched"); }
+  /* knobs: CTRL 1 the MIDI channel (never on / off), CTRL 2 OFF in its left third / MON, CTRL 3 the octave; at once */
+  edit_ev(1,1,127); CHECK(chr_tab.b[2].src==27 && !(chr_tab.b[2].mode&8) && !strcmp(shbuf,"MON"), "CTRL 2 right: MON, the bank on (poly not offered yet)");
+  { int bad=0; for(int v=43;v<128;v++){ edit_ev(1,1,v); if((chr_tab.b[2].mode&8) || strcmp(shbuf,"MON") || chr_tab.b[2].src!=27) bad=1; }
+    CHECK(!bad && (chr_tab.b[2].mode&7)==2 && chr_tab.b[2].ch==2, "CTRL 2 above its left third: always MON, the bank on, channel and octave untouched"); }
   edit_ev(1,2,0); CHECK((chr_tab.b[2].mode&7)==0 && !strcmp(shbuf,"o-2"), "CTRL 3 left: o-2");
   edit_ev(1,2,127); CHECK((chr_tab.b[2].mode&7)==4 && !strcmp(shbuf,"o 2"), "CTRL 3 right: o 2");
   edit_ev(1,2,64); CHECK((chr_tab.b[2].mode&7)==2 && !strcmp(shbuf,"o 0"), "CTRL 3 centre: o 0");
-  mock_relpad=-2; edit_ev(1,0,0); CHECK(!chr_tab.b[2].src && shs==STR_OFF && mock_relpad==26, "CTRL 1 fully left: OFF, the note sounding is released (a HOLD latch on a key would keep it)");
-  mock_relpad=-2; edit_ev(1,0,3); CHECK(!chr_tab.b[2].src && mock_relpad==-2, "CTRL 1 moved within OFF: nothing more released");
+  mock_relpad=-2; edit_ev(1,1,0); CHECK(!chr_tab.b[2].src && shs==STR_OFF && mock_relpad==26, "CTRL 2 fully left: OFF at once, the note sounding is released (a HOLD latch on a key would keep it)");
+  mock_relpad=-2; edit_ev(1,1,42); CHECK(!chr_tab.b[2].src && shs==STR_OFF && mock_relpad==-2, "CTRL 2 anywhere in its left third: OFF, nothing more released");
   CHECK(edit_ev(0,5,1)==0 && tp.mode==MODE_CHR, "menu with the bank OFF: a pad press goes to Roland (which leaves the page for another pad)");
   CHECK(edit_ev(0,5,0)==0, "and its release too");
   mock_page[0]=VT_PLAY; note(6,25); CHECK(mock_play_pad==-2, "OFF: bank C pads are plain pads again");
-  edit_ev(1,0,127); CHECK(chr_tab.b[2].src==27 && chr_tab.b[2].ch==15 && !strcmp(shbuf,"C16"), "CTRL 1 fully right: last free channel, C16");
-  edit_ev(1,0,10); CHECK(chr_tab.b[2].ch==2 && !strcmp(shbuf,"C 3"), "CTRL 1 just right of OFF: first free channel");
-  { int seen=0, bad=0, last=-2; for(int v=0;v<128;v++){ edit_ev(1,0,v); int c=chr_tab.b[2].src?chr_tab.b[2].ch:-1;
-      if(c==0||c==1) bad=1; if(c!=last){ seen++; last=c; } }
-    CHECK(!bad && seen==15, "CTRL 1 sweep: OFF + the 14 free channels, never the SP's own"); }
-  edit_ev(1,0,10);
+  edit_ev(1,0,127); CHECK(!chr_tab.b[2].src && chr_tab.b[2].ch==15 && !strcmp(shbuf,"C16"), "bank OFF, CTRL 1 fully right: C16 picked, the bank stays off");
+  mock_page[0]=VT_PLAY; note(6,25); CHECK(mock_play_pad==-2, "  (bank C pads still plain pads)");
+  edit_ev(1,1,100); CHECK(chr_tab.b[2].src==27 && chr_tab.b[2].ch==15 && !strcmp(shbuf,"MON") && chr_st.dirty, "CTRL 2 to MON: the bank on again, on CTRL 1's channel");
+  edit_ev(1,0,0); CHECK(chr_tab.b[2].src==27 && chr_tab.b[2].ch==2 && !strcmp(shbuf,"C 3"), "CTRL 1 fully left: the first free channel (no OFF there any more), the bank stays on");
+  { int seen=0, bad=0, last=-2; for(int v=0;v<128;v++){ edit_ev(1,0,v); int c=chr_tab.b[2].ch;
+      if(!chr_tab.b[2].src || c==0||c==1) bad=1; if(c!=last){ seen++; last=c; } }
+    CHECK(!bad && seen==14, "CTRL 1 sweep: the 14 free channels, never the SP's own, never OFF"); }
+  edit_ev(1,0,0);
   mock_midich=-1; { int ok=0; for(int v=0;v<128;v++){ edit_ev(1,0,v); if(chr_tab.b[2].src && chr_tab.b[2].ch==0) ok=1; }
-    CHECK(ok, "SP's MIDI off: channel 1 is free too"); } mock_midich=0; edit_ev(1,0,10);
+    CHECK(ok, "SP's MIDI off: channel 1 is free too"); } mock_midich=0; edit_ev(1,0,0);
+  edit_ev(1,1,0); mock_midich=2; edit_ev(1,1,100);
+  CHECK(chr_tab.b[2].src==27 && chr_tab.b[2].ch==0 && !strcmp(shbuf,"MON"), "CTRL 2 to MON when the channel picked has been taken meanwhile: the first free one");
+  mock_midich=0; edit_ev(1,0,0); CHECK(chr_tab.b[2].ch==2, "(back on C 3)");
   CHECK(edit_ev(0,5,1)==1, "menu with the bank chromatic: a pad press doesn't leave the page (the key plays)");
   mock_setpage_slot=-1; CHECK(edit_ev(0,40,1)==1 && !chr_st.menu && mock_setpage_slot==1, "menu: TIME/BPM leaves for the main screen");
   open_menu(26); mock_setpage_slot=-1; mock_shift=1;
@@ -121,7 +125,7 @@ int main(){
   CHECK(edit_ev(0,34,1)==0 && chr_tab.b[2].src==27, "menu: CANCEL alone goes to Roland, bank stays");
   mock_shift=1; CHECK(edit_ev(0,34,1)==0 && chr_tab.b[2].src==27, "menu: SHIFT + CANCEL without TIME/BPM held goes to Roland");
   mock_held=1; CHECK(edit_ev(0,34,0)==0 && chr_tab.b[2].src==27, "CANCEL release: nothing");
-  mock_held=0; edit_ev(1,0,0); CHECK(!chr_tab.b[2].src && chr_st.menu, "(CTRL 1 fully left: OFF, menu open)");
+  mock_held=0; edit_ev(1,1,0); CHECK(!chr_tab.b[2].src && chr_st.menu, "(CTRL 2 fully left: OFF, menu open)");
   mock_setpage_slot=-1; chr_st.dirty=0;
   CHECK(edit_ev(0,40,1)==1 && chr_tab.b[2].src==27 && chr_st.dirty && chr_st.menu && mock_setpage_slot==-1,
         "menu, bank OFF: SHIFT + TIME/BPM turns it on again and stays in the menu");
@@ -241,7 +245,7 @@ int main(){
   CHECK(near(chr_ratio(13,UNITY),5) && near(chr_ratio(26,UNITY),3), "each source keeps its own pitch");
   midi(3,67,100); CHECK(mock_play_pad==13 && near(mock_attack,7), "MIDI ch 4 plays bank B");
   open_menu(13); { int bad=0; for(int v=0;v<128;v++){ edit_ev(1,0,v); if(chr_tab.b[1].src && chr_tab.b[1].ch==2) bad=1; }
-    CHECK(!bad, "bank B's CTRL 1 never offers bank C's channel"); edit_ev(1,0,10); edit_ev(0,40,1); }
+    CHECK(!bad, "bank B's CTRL 1 never offers bank C's channel"); edit_ev(1,0,0); CHECK(chr_tab.b[1].ch==3, "  (fully left: its first free one)"); edit_ev(0,40,1); }
   open_menu(26); CHECK(chr_tab.b[2].src==27 && chr_tab.b[2].ch==2, "reopening bank C's menu keeps its settings"); edit_ev(0,40,1);
   open_menu(30); CHECK(chr_tab.b[2].src==31, "menu opened on C7: C7 is bank C's new source"); edit_ev(0,40,1);
   open_menu(26); edit_ev(0,40,1);

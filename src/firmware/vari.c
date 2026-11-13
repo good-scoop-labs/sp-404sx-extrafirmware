@@ -374,16 +374,18 @@ CHR(knob) static void chr_knob(int id, int v) {
     struct cbank *c = &chr_tab.b[chr_st.mb];
     u32 old = *(u32 *)c;
     if (v < 0) v = 0;
-    if (id == 0) {                                  /* OFF fully left, then the free channels */
-        int i = (v * (chr_free(chr_st.mb, -1) + 1)) >> 7;
-        if (!i) chr_off(c);
-        else {
-            c->ch = (unsigned char)chr_free(chr_st.mb, i - 1);
+    int n, b = chr_st.mb;
+    if (id == 0) {                                  /* the bank's channel, among the free ones; on / off stays */
+        if ((n = chr_free(b, -1)) != 0) c->ch = (unsigned char)chr_free(b, (v * n) >> 7);
+    } else if (id == 1) {                           /* OFF in the left third (as chop mode's CTRL 2), then MON */
+        c->mode &= 7;                               /* mono only for now (poly: later); bit 3 stays clear */
+        if (v < 43) chr_off(c);
+        else if (!c->src && (n = chr_used(c->ch, b) ? chr_free(b, 0) : c->ch) >= 0) {
+            c->ch = (unsigned char)n;               /* on again: CTRL 1's channel, or the first free one if taken */
             c->src = (unsigned char)(chr_st.mpad + 1);
             c->fp = pad_fp(chr_st.mpad);
         }
-    } else if (id == 1) c->mode &= 7;                 /* mono only for now (poly: later); bit 3 stays clear */
-    else c->mode = (unsigned char)((c->mode & 8) | ((v * 5) >> 7));                   /* 5 zones: -2..+2 */
+    } else c->mode = (unsigned char)((c->mode & 8) | ((v * 5) >> 7));                   /* 5 zones: -2..+2 */
     chr_st.mk = (unsigned char)id;
     if (*(u32 *)c != old) chr_st.dirty = 1;
 }
@@ -393,13 +395,12 @@ CHR(show) static void chr_show(void) {
     const char *s;
     char *t;
     int n;
-    if (chr_st.mk == 1) s = chr_mon_s;
+    if (chr_st.mk == 1) s = c->src ? chr_mon_s : STR_OFF;
     else if (chr_st.mk == 2) {                      /* o-2 .. o 2 */
         n = (c->mode & 7) - 2;
         s = t = show_num('o', n < 0 ? -n : n);
         if (n < 0) t[1] = '-';
-    } else if (!c->src) s = STR_OFF;
-    else s = show_num('C', c->ch + 1);              /* C 1 .. C16 */
+    } else s = show_num('C', c->ch + 1);            /* C 1 .. C16, on or off */
     R_SHOWS(s, 1);
 }
 /* Display hook of the TIME/BPM page: open the menu if SHIFT + TIME/BPM asked for it, then draw it. A mode 9 left
@@ -420,7 +421,7 @@ CHR(menu) static int chr_menu(struct page *p) {
    menu closes for the main screen, as TIME/BPM does (issue #2). Any other CANCEL goes to Roland. */
 CHR(cancel) static int chr_cancel(struct event *e) {
     if (!e->val || !R_HELD(BTN_SHIFT) || !R_HELD(BTN_BPM)) return 0;
-    chr_knob(0, 0);
+    chr_knob(1, 0);                                 /* CTRL 2 fully left: OFF */
     chr_st.menu = 0;
     R_SETPAGE(0, 1);
     return 1;

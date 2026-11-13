@@ -36,6 +36,7 @@ MEMORY {
   chopv (rx) : ORIGIN = 0x0C0CECEC, LENGTH = 0x118  /* CPageTestVer methods 2..3 */
   chopw (rx) : ORIGIN = 0x0C0C01CC, LENGTH = 0xDC   /* helpers of CPageTestDevice methods 0..5 (chrm, dev) */
   chopm (rx) : ORIGIN = 0x0C0CDD88, LENGTH = 0x54   /* CPageTestMidi methods 0..1 */
+  chopy (rx) : ORIGIN = 0x0C0BDAA8, LENGTH = 0x50   /* helpers called only from chrx / chry / midi code */
   /* chop mode: the vtables, type information and texts of the 14 factory test pages (see VT in src/tools/build.py) */
   vt (rwx)   : ORIGIN = 0x0C12F6B0, LENGTH = 0xD0C
   /* chop mode's slots: RAM taken from the bottom of Roland's heap (CHOPRAM in src/tools/build.py), not in the image */
@@ -53,7 +54,7 @@ SECTIONS {
   .dev : { *(.text.dev) . = ALIGN(4); } > dev
   .chra : { *(.text.panfill) *(.text.muterefresh) *(.text.chopcpath) . = ALIGN(4); } > chra
   .chrb : { *(.text.chrratio) . = ALIGN(4); } > chrb
-  .chrd : { *(.text.chopknob) *(.text.chrkeyof) *(.text.chrstop) *(.text.chrsave) *(.text.mutedue) *(.text.chrknob) *(.text.chrholdclr) *(.text.chrmenuev) *(.text.chrgate) . = ALIGN(4); } > chrd
+  .chrd : { *(.text.chopknob) *(.text.chrkeyof) *(.text.chrstop) *(.text.chrsave) *(.text.chrknob) *(.text.chrholdclr) *(.text.chrmenuev) *(.text.chrgate) . = ALIGN(4); } > chrd
   .chrf : { *(.text.chrpageevent) *(.text.chrtick) *(.text.panstubs) . = ALIGN(4); } > chrf
   .chri : { *(.text.chrrequest) *(.text.mutenum) *(.text.choperase) . = ALIGN(4); } > chri
   .chrl : { *(.text.chrkeydown) *(.text.chrpage) *(.text.panvch) . = ALIGN(4); } > chrl
@@ -63,9 +64,9 @@ SECTIONS {
   .chrs : { *(.text.chrrelease) . = ALIGN(4); } > chrs
   .chru : { *(.text.chrfree) *(.text.chrstubs) *(.text.chrplaymask) *(.text.panshow) . = ALIGN(4); } > chru
   .chrv : { *(.text.chrpageenter) *(.text.chrused) *(.text.chrmenu) . = ALIGN(4); } > chrv
-  .chrx : { *(.text.chropen) *(.text.chrload) *(.text.chrcancel) *(.text.chroff) *(.text.chopsum) . = ALIGN(4); } > chrx
+  .chrx : { *(.text.chropen) *(.text.chrload) *(.text.chrcancel) *(.text.chroff) *(.text.chopsum) *(.text.chrbankof) . = ALIGN(4); } > chrx
   .chry : { *(.text.chrnote) *(.text.chrcheck) . = ALIGN(4); } > chry
-  .chrw : { *(.text.chrxop) *(.text.chrxset) *(.text.chrshow) *(.text.chrstubs2) *(.text.chrpadkey) *(.text.chrplay) *(.text.chrbankof) . = ALIGN(4); } > chrw
+  .chrw : { *(.text.chrxop) *(.text.chrxset) *(.text.chrshow) *(.text.chrstubs2) *(.text.chrpadkey) *(.text.chrplay) . = ALIGN(4); } > chrw
   .chrg : { *(.rodata.chr) . = ALIGN(4); *(.mutedata) . = ALIGN(4); } > chrg
   .mutea : { *(.text.mutechoke) *(.text.muteclose) *(.text.mutefile) . = ALIGN(4); } > mutea
   .muteb : { *(.pandata) *(.text.panopen) *(.text.chopcount) . = ALIGN(4); } > muteb
@@ -74,6 +75,7 @@ SECTIONS {
   .pand : { *(.text.chopshow) *(.text.chopopen) *(.text.chopslot) . = ALIGN(4); } > pand
   .chopv : { *(.text.chopconfirm) *(.text.choppend) . = ALIGN(4); } > chopv
   .chopm : { *(.text.chopat) . = ALIGN(4); } > chopm
+  .chopy : { *(.text.mutedue) . = ALIGN(4); } > chopy
   .chopw : { *(.text.chopvalid) *(.text.chopliveA) . = ALIGN(4); } > chopw     /* B: chop_valid; A: chop_live */
   .vt : { *(.text.chop*) . = ALIGN(4); } > vt
   .vtdata : { vtdata_start = .; *(.rodata.chop) . = ALIGN(4); *(.chopdata) . = ALIGN(4); vtdata_end = .; } > vt

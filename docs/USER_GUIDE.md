@@ -66,19 +66,19 @@ semitone higher, up to pad 12 (+11). Empty pads in the bank play too.
 
 | Control | Display | Sets |
 |---|---|---|
-| CTRL 1 | `OFF`, `C 1` … `C16` | MIDI channel for this bank. Only channels that are free are offered (not the SP-404SX/A's own two MIDI channels: its channel for banks A–E and the next one for banks F–J; not another chromatic bank's). Fully left = `OFF`: the bank goes back to normal pads. |
-| CTRL 2 | `MON` | Mono playback (poly will be added later) |
+| CTRL 1 | `C 1` … `C16` | MIDI channel for this bank. Only channels that are free are offered (not the SP-404SX/A's own two MIDI channels: its channel for banks A–E and the next one for banks F–J; not another chromatic bank's). Picking a channel never turns the bank on or off. |
+| CTRL 2 | `OFF`, `MON` | Fully left (the left third) = `OFF`: the bank goes back to normal pads at once. `MON` = on, mono playback (poly will be added later); turning it back to `MON` uses CTRL 1's channel, or the first free one if another bank has taken it meanwhile. |
 | CTRL 3 | `o-2` … `o 2` | Octave of the 12 pads: two octaves down to two octaves up |
 
 Press **TIME/BPM** to leave the menu (SHIFT + TIME/BPM in the menu keeps it open and turns the bank back on if it
-is `OFF`). With CTRL 1 at `OFF`, pressing another pad also leaves
+is `OFF`). With CTRL 2 at `OFF`, pressing another pad also leaves
 it, as on the TIME/BPM page; while the bank is chromatic, pads in the menu just play. To change the settings later, play a pad of that bank and press
 SHIFT + TIME/BPM again; opening the menu on a different pad of the bank makes that pad the source.
 
 ### Turning it off
 
 Hold **SHIFT + TIME/BPM** (the menu opens) and, while still holding both, press **CANCEL**. The bank goes back to
-normal pads and you're back on the main screen. You can also turn CTRL 1 fully left in the menu (`OFF`) and then
+normal pads and you're back on the main screen. You can also turn CTRL 2 fully left in the menu (`OFF`) and then
 press TIME/BPM to leave. The setting is saved. To turn it on again, play one of the bank's pads and press
 SHIFT + TIME/BPM (or, with the menu still open at `OFF`, press SHIFT + TIME/BPM there).
 
