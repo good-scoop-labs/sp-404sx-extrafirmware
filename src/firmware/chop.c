@@ -135,20 +135,26 @@ CHOP(open) static void chop_open(void) {
 }
 /* CTRL 2: OFF in the left third, then equal slices (the right third is kept for a later mode). CTRL 3: slices. */
 CHOP(knob) static void chop_knob(int id, int v) {
+    chop_st.turned |= (unsigned char)id;            /* bit 0: CTRL 2 turned, bit 1: CTRL 3 */
     if (id == 1) chop_st.m_mode = v >= 43;
     else chop_st.m_n = (unsigned char)chop_count(v);
-    chop_st.turned = 1;
 }
 /* There is something for REC to confirm (REC blinks): CTRL 2 or CTRL 3 was turned in the menu, and what they show
-   would change something. On a slice: OFF turns the bank's chop mode off, another number of slices chops its source
-   again (the same number: nothing, so slices that were edited stay). On a pad of a bank that isn't chopped: EqL
-   chops that pad, if a slot is free; on a chopped bank's other pads nothing (one chopped sample per bank: off
-   first). OFF on a pad that isn't a slice does nothing. */
-CHOP(pend) static int chop_pend(void) {
+   would change something. On a slice: OFF turns the bank's chop mode off; once CTRL 3 has been touched, EqL chops
+   its source again into the number shown, the same number too (every slice anew: a way back from edited slices);
+   CTRL 2 alone, back on EqL at the same number: nothing. On a pad of a bank that isn't chopped: EqL chops that pad,
+   if a slot is free; on a chopped bank's other pads nothing (one chopped sample per bank: off first). OFF on a pad
+   that isn't a slice does nothing. */
+#if CHOP_FULL
+CHOP(pend)                                          /* chopv, after chop_confirm (link.ld) */
+#else
+CHOP(pendA)                                         /* build A: 8 B bigger, to vt */
+#endif
+static int chop_pend(void) {
     int s = chop_find(chr_bankof(mute_st.pad)), sl = chop_slot(mute_st.pad) >= 0;
     if (!chop_st.turned) return 0;
     if (!chop_st.m_mode) return sl;
-    if (sl) return chop_tab.s[s].n != chop_st.m_n;
+    if (sl) return (chop_st.turned & 2) || chop_tab.s[s].n != chop_st.m_n;
     return s < 0 && chop_find(-1) >= 0;
 }
 /* REC confirms what chop_pend found. off: SHIFT + MARK + CANCEL, on any pad of a chopped bank: its chop mode off.

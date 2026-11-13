@@ -195,8 +195,10 @@ slice's mute group; a slice count you have dialled with CTRL 3 stays, and REC ke
 pad of a bank that isn't chopped, closes the menu.
 
 A slice's **start and end points and level** are edited with START/END/LEVEL and MARK exactly as on a normal pad.
-Edits stay until you chop again with a **different number** of slices: open the menu on one of the slices, turn
-CTRL 3, press REC.
+Edits stay until you chop again: open the menu on one of the slices, turn CTRL 3 (REC blinks) and press REC. This
+works with the same number of slices too: touch CTRL 3, leave it on the number shown, and press REC to put every slice
+back to an even split (points, level, GATE, LOOP, speed, mute group and pan all as freshly chopped). If you only turn
+CTRL 2 away and back, REC doesn't blink; MARK closes the menu without changing anything.
 
 ### Turning it off
 

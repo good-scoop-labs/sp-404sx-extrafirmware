@@ -350,9 +350,12 @@ int main(void) {
   open_menu(28);
   CHECK(chop_st.m_mode == 1 && chop_st.m_n == 8 && !mock_led[LED_REC], "menu on a slice: chop mode shows EqL and 8, REC doesn't blink");
   knob(2, 0); CHECK(mock_led[LED_REC] == 2, "  another count: REC blinks");
-  knob(2, 127 * 6 / 10); CHECK(!mock_led[LED_REC], "  back on 8: REC stops blinking");
+  knob(2, 127 * 6 / 10); CHECK(mock_led[LED_REC] == 2, "  back on 8: REC still blinks (CTRL 3 touched: a re-chop at the same count)");
   knob(1, 0); CHECK(mock_led[LED_REC] == 2, "  CTRL 2 to OFF: REC blinks (it would turn chop mode off)");
-  knob(1, 100); CHECK(!mock_led[LED_REC], "  back to EqL / 8: nothing to confirm");
+  knob(1, 100); CHECK(mock_led[LED_REC] == 2, "  back to EqL / 8: REC blinks (CTRL 3 was touched)");
+  btn(BTN_MARK, 1); btn(BTN_MARK, 0); CHECK(!mute_st.open && !chop_st.go, "  MARK: closes, nothing confirmed");
+  open_menu(28); knob(1, 0); knob(1, 100);
+  CHECK(!mock_led[LED_REC], "only CTRL 2 turned (OFF and back to EqL), CTRL 3 not touched: nothing to confirm");
   confirm(); CHECK(!chop_st.go, "  REC without a change: the slices stay as they are");
   knobs[2] = 60; open_menu(33);
   CHECK(chop_st.m_mode == 0 && chop_st.m_n == 7, "menu on a pad of the bank that isn't a slice (pad 10): OFF, slices where CTRL 3 is");
@@ -376,8 +379,8 @@ int main(void) {
   knobs[2] = 127;
   /* a slice edited with Roland's tools (through its pointer), its speed changed */
   ((unsigned *)padptr[25])[2] += 4000; padptr[25][16] = 50; r_fillhead(heads[25]); vari_tab.e[25].pos = -9;
-  open_menu(25); knob(2, 127 * 6 / 10); CHECK(chop_st.m_n == 8, "  CTRL 3 back on 8"); confirm();
-  CHECK(!chop_st.go, "  same count confirmed again: edited slices stay");
+  open_menu(25); knob(2, 127 * 6 / 10); CHECK(chop_st.m_n == 8 && mock_led[LED_REC] == 2, "  CTRL 3 touched on the slice, back on 8: REC blinks");
+  btn(BTN_MARK, 1); btn(BTN_MARK, 0); CHECK(!chop_st.go, "  MARK instead: the edited slices stay");
   work(15);
   { struct chop *f = slot_in(card_chop(), 2);
     CHECK(f && ((unsigned *)f->sh[1])[2] == ((unsigned *)cb(2)->sh[1])[2] && f->sh[1][16] == 50 && f->cur[0][1] == -9 && f->real[0][1] == 0 && table_same(), "the edit and the slice's speed are saved in CHOP.BIN, not in PAD_INFO"); }
@@ -413,6 +416,18 @@ int main(void) {
   CHECK(hf(25) == 26 && held[25].start == ((unsigned *)padptr[25])[2] && hf(30) < 0 && hf(31) == 26 && table_same() && no_resets() && handles_ok(), "  buffers from the source's file; the too-short slice stays silent");
   CHECK(vari_tab.e[25].pos == -9 && vari_tab.e[24].pos == 7 && mute_st.g[27] == 3 && pan_tab.v[29] == -20, "  the slices' speed / group / pan are back");
   { int f = file_of(CPATH), w0 = fw[f]; work(30); CHECK(fw[f] == w0, "  CHOP.BIN isn't written after loading"); }
+
+  /* ---- re-chop at the same count: CTRL 3 touched (back on the same count), REC: every slice as chopped anew */
+  { unsigned a25 = ((unsigned *)padptr[25])[2];
+    open_menu(25); knob(2, 0); knob(2, 127 * 6 / 10);
+    CHECK(chop_st.m_n == 8 && mock_led[LED_REC] == 2, "re-chop at the same count: CTRL 3 turned and back on C 8, REC blinks");
+    confirm(); CHECK(chop_st.go == 1 && chop_st.r_mode && chop_st.r_src == 26 && chop_st.r_n == 8, "  REC: a request to chop the source into 8 again");
+    work(14);
+    CHECK(sliced(26, 8) && ((unsigned *)padptr[25])[2] != a25 && padptr[25][16] == padinfo[26 * 32 + 16] && hf(30) == 26,
+          "  every slice back to the even split, the source's level, GATE on / LOOP off (the edited slice too, and the one cut too short plays again)");
+    CHECK(vari_tab.e[25].pos == 7 && vari_tab.e[24].pos == 7 && mute_st.g[27] == 3 && pan_tab.v[29] == -20 && cb(2)->real[0][0] == -5,
+          "  the slices' speed / group / pan the source's again; the pads' own still kept aside");
+    CHECK(table_same() && no_resets() && handles_ok() && nchopped() == 1, "  Roland's table untouched, nothing else changed"); }
 
   /* ---- fewer slices: confirmed with REC, edits go, pads 5..8 are their own again */
   playing[25] = 1;

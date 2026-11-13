@@ -810,10 +810,11 @@ Implementation (vari.c "chromatic mode"):
   file accepted, result byte-identical with the release hash, patched file recognised, modified input refused.
 
 ## Chop mode, test builds A / B (branch chop-mode; the REC builds not on hardware yet)
-A: SHA-256 3ff4401d57ec75cb..., MD5 22ccabd6...; B: SHA-256 e8072b0948ef7547..., MD5 fb60f4b9... (GCC 13.3.0 /
-binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). **B f4742fde... worked on hardware** (owner: X.ON,
-the chop menu, slice copy, bank-select text and the chromatic CTRL 2 OFF all fine; popping when turning pan while a
-mono pad plays, fixed below). Before them, never on hardware: A 54c1e76f... /
+A: SHA-256 569f9a0c5e380d43..., MD5 3adef341...; B: SHA-256 7b062c54deb7faaf..., MD5 8cb96902... (GCC 13.3.0 /
+binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). **B e8072b09... (pan glide) worked on hardware**
+(owner: panning fine). **B f4742fde... worked on hardware** (owner: X.ON, the chop menu, slice copy, bank-select text
+and the chromatic CTRL 2 OFF all fine; popping when turning pan while a mono pad plays, fixed below). Before them,
+never on hardware: A 3ff4401d... (with B e8072b09); A 54c1e76f... /
 B 7d2d969c... (chromatic OFF still on CTRL 1); A f004eb52... /
 B bcc4b413... (copy, without C.ON / X.ON on bank select); A b22364fb... /
 B 19d8b676... (X.ON and the menu, without copy). **B 0cf4fe28... (each slice opens the source's file
@@ -870,6 +871,11 @@ power-on, below).
   and chry (0x0C0CDFE8 / 0x0C0CDFEC, loaded at 0x0C0CDF96 / 0x0C0CDF72); the span-None helper-block rule, checks
   unchanged); the X.ON and EqL texts moved to .rodata.chr (chrg). Unverified on hardware: CPU headroom with many
   panned voices.
+- Re-chop at the same count (owner's request: a way back from edited slices). chop_st.turned is now a set of bits
+  (chop_knob: |= id, 1 = CTRL 2, 2 = CTRL 3). chop_pend on a slice with EqL: something to confirm if CTRL 3 was
+  touched (bit 2) or the count differs; CTRL 2 alone, back on EqL at the same count: nothing, as before. REC then goes
+  the existing way (chop_apply: the slot off, chopped anew), so every slice is reset: points, level, GATE on, LOOP
+  off, speed / group / pan the source's. chop_pend in build A compiles 8 B bigger and goes to vt (section choppendA).
 - Copy of a slice (owner's request). Roland's copy worker 0x0C087A64, traced: params 60 (source) / 61 (destination);
   both file names from the pad numbers with 0x0C0953FC(buf, pad), through its own literal 0x0C087D68 (loaded at
   0x0C087A92, 0x0C087A9C, 0x0C087BBA, all in the worker); both entries saved from the pointer table (scratch
@@ -1048,7 +1054,7 @@ power-on, below).
   (chrd, chrf, chrx and mutea since REC, from the link map); B also in chri (chr_request); B from A in those, the four
   Roland literals, the bsr, the helper, the tick stub's literal, pad_fp's callers' literals, the heap's start
   word 0x0C138F50 and the FAT open's lookup literal 0x0C0D6D68.
-- Host test test_chop (170 checks) against a model of the Roland parts (table + pointers, head buffers with handles
+- Host test test_chop (177 checks) against a model of the Roland parts (table + pointers, head buffers with handles
   and the reset-on-close, MARK command, save, card): menu zones and texts; request / post / one step per tick;
   slices' entries, points (also 20000 random regions x 2..12), buffers and handles; Roland's table byte-identical
   throughout and never reset; speed / group / pan in and out; edits saved and reloaded; fewer slices; another
