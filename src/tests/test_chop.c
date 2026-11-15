@@ -83,6 +83,7 @@ static void r_fillhead(unsigned char *buf) {             /* Roland's 0x0C08A8CC 
   held[b].file = h[0] - 1000; held[b].start = w[2]; held[b].end = w[3];
 }
 static int path_opens[120], refused;                     /* opens by path, and those the file system refused */
+static unsigned dend[120];                               /* a pad file's exact data end (0: smp x 100000) */
 /* the FAT driver's open (0x0C0D6B74) asks its open-file table for the file (0x0C0DB59C: 0 found, -1 not) through
    its own literal -> isopen_stub -> chop_isopen; anything but -1 and the open fails with -5 */
 static int chop_isopen(void *vol, unsigned cl, void *out, int (*orig)(void *, unsigned, void *));
@@ -97,7 +98,7 @@ static int r_loadpad(unsigned char *buf, int pad) {      /* Roland's 0x0C08AAEC:
   if (chop_isopen(0, (unsigned)pad, 0, mock_lookup) != -1) { refused++; h[1] = -5; return 0; }   /* open already */
   h[1] = H(pad); opens[pad]++;
   h[0] = H(pad); opens[pad]++;
-  if (*(const unsigned *)(padptr[pad] + 4) != smp[pad] * 100000u) { r_close(buf); return 0; }   /* "header check" */
+  if (*(const unsigned *)(padptr[pad] + 4) != (dend[pad] ? dend[pad] : smp[pad] * 100000u)) { r_close(buf); return 0; }   /* "header check" */
   r_fillhead(buf);
   return 1;
 }
@@ -223,6 +224,9 @@ static int job_calls; static int job_ok(void) { job_calls++; return 0; }
    pads loaded again. 0 = done. */
 static int mock_pathfn(char *buf, int pad) { *(int *)buf = pad; return 0; }
 static void roland_close(int pad) { if (hf(pad) >= 0 || ((int *)(heads[pad] + 90152))[0] >= 0) r_close(heads[pad]); else chop_reset(heads[pad][90168], orig_reset); }
+static int job_copy_roland(void);
+static int probe_pad = -1, probe_seen = 7;                /* the driver's answer for a file open already, mid-copy */
+static int job_probe(void) { probe_seen = chop_isopen(0, (unsigned)probe_pad, 0, mock_lookup); return job_copy_roland(); }
 static int job_copy_roland(void) {
   int a = prm[60], b = prm[61], fa; char pa[8]; unsigned char ea[32];
   chop_cpath(pa, a, mock_pathfn); fa = *(int *)pa;
@@ -346,6 +350,15 @@ int main(void) {
     CHECK(chop_xop(job_copy_roland, 0) != 0 && !chop_st.guard, "a copy that fails (Roland's error): passed on"); smp[26] = 20;
     work(12); memcpy(padinfo + 41 * 32, snap + 41 * 32, 32);
     CHECK(sliced(26, 8) && handles_ok(), "  the slices are loaded again all the same");
+    /* during a copy, a file that is open stays "open" for the FAT driver (only a slice's load is let through) */
+    prm[60] = 27; prm[61] = 43; probe_pad = 2;
+    CHECK(chop_xop(job_probe, 0) == 0 && probe_seen == 0, "during a slice's copy, a file open already is still found open (the driver's refusal stands)");
+    work(12); memcpy(snap + 43 * 32, padinfo + 43 * 32, 32);
+    /* a slice's speed changed just before a copy (no tick in between) stays */
+    vari_tab.e[27].pos = 12; prm[60] = 27; prm[61] = 44;
+    CHECK(chop_xop(job_copy_roland, 0) == 0 && vari_tab.e[27].pos == 12 && vari_tab.e[44].pos == 12,
+          "a slice's speed changed just before a copy: it stays, and the new pad gets it");
+    work(12); memcpy(snap + 44 * 32, padinfo + 44 * 32, 32); vari_tab.e[27].pos = 7;
     work(30); }
 
   /* ---- the menu on a chopped bank */
@@ -454,6 +467,10 @@ int main(void) {
         "  copy of it: Roland's copy, with the slices closed meanwhile; the new pad is the whole sample");
   work(8); memcpy(snap + 42 * 32, padinfo + 42 * 32, 32);
   CHECK(sliced(31, 2) && own(31) && table_same() && handles_ok(), "  the slices and the source's own pad are loaded again");
+  { int s31 = smp[31], j0 = job_calls;
+    prm[60] = 50; prm[61] = 31; CHECK(chop_xop(job_ok, 0) == 1 && job_calls == j0, "copy onto the source's pad (above its slices): refused (it would overwrite the file the slices play)");
+    prm[60] = 24; prm[61] = 31; CHECK(chop_xop(job_copy_roland, 0) == 1 && smp[31] == s31 && table_same() && sliced(31, 2) && own(31),
+          "  a slice copied onto it: refused too; the source's file, entry and slices untouched"); }
 
   /* ---- several banks at once (CHOP_SLOTS = 3), each with its own slices; the others untouched */
   chop(50, 12); work(30);
@@ -571,7 +588,20 @@ int main(void) {
     flen[f] = 0; roland_load(); work(15);
     CHECK(!nchopped() && own(24) && !chop_st.go, "no CHOP.BIN: not chopped");
     memcpy(fdata[f], keep, kl); flen[f] = kl; roland_load(); work(15);
-    CHECK(sliced(26, 8) && table_same() && no_resets() && handles_ok(), "the good file again: chopped"); }
+    CHECK(sliced(26, 8) && table_same() && no_resets() && handles_ok(), "the good file again: chopped");
+    /* the source replaced while away by a shorter sample whose 1-byte fingerprint happens to be the same */
+    { unsigned *w = (unsigned *)(padinfo + 26 * 32), fp0 = pad_fp(26), v;
+      for (v = 1600000; v > 600000; v -= 4) { w[1] = v; if (pad_fp(26) == fp0) break; }
+      CHECK(v > 600000 && v < 1600512, "(a shorter data end with the same fingerprint)");
+      w[2] = 512; w[3] = v; dend[26] = v; memcpy(snap, padinfo, sizeof snap);
+      memcpy(fdata[f], keep, kl); flen[f] = kl; vari_tab.e[24].pos = 0; roland_load(); work(15);
+      CHECK(!cb(2) && !chop_st.ready && own(24) && own(26) && table_same() && no_resets() && handles_ok(),
+            "  same fingerprint, but the slices would end past the new sample's data: not chopped");
+      CHECK(vari_tab.e[24].pos == -5 && !slot_in(card_chop(), 2), "  the pads' own values put back, CHOP.BIN written off");
+      dend[26] = 0; }
+    sample(26, 20, 4096 + 512, 1600512, 2); memcpy(snap, padinfo, sizeof snap);
+    memcpy(fdata[f], keep, kl); flen[f] = kl; roland_load(); work(15);
+    CHECK(sliced(26, 8) && table_same() && handles_ok(), "  (the first sample and the good file back: chopped)"); }
   /* ---- power-on order. The tick task runs before Roland has loaded PAD_INFO (the start-up load of the other
      tables, against an empty table), and before the UI is up (the card updater runs first) */
   work(15);

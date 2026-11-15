@@ -884,11 +884,14 @@ int vari_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn orig) {
    starts on its pad's pan. */
 /* A pad's PAD_INFO entry as Roland reaches it, through its pointer table: the pad's own entry in the table, or a
    slice's while its bank is chopped (chop.c). Host tests without a pointer table: the table's entry. */
+#ifndef PADPTR
+#define PADPTR     ((unsigned char **)0x0C17B14C)       /* Roland: pad -> its PAD_INFO entry (chop.c uses it too) */
+#endif
 #ifndef PAD_E
 #ifdef PADINFO
 #define PAD_E(pad) (PADINFO + (pad) * 32)
 #else
-#define PAD_E(pad) (*(const unsigned char *const *)(0x0C17B14C + (pad) * 4))
+#define PAD_E(pad) ((const unsigned char *)PADPTR[pad])
 #endif
 #endif
 #ifndef PADINFO

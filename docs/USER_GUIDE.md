@@ -227,7 +227,8 @@ chopped sample's own pad works the same way and gives a copy of the whole sample
 ### What you can't do with slices
 
 - **Delete** and **exchange** do nothing on a slice's pad or on the pad of the sample that is chopped, and you
-  can't **copy onto** a slice's pad. Turn chop mode off first.
+  can't **copy onto** either of them (copying onto the chopped sample's pad would overwrite what the slices play).
+  Turn chop mode off first.
 - You can't sample or resample onto a slice's pad (like any pad that isn't empty). Free pads above the last slice
   can be sampled into as usual (they play once chop mode is off).
 

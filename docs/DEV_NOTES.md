@@ -810,8 +810,10 @@ Implementation (vari.c "chromatic mode"):
   file accepted, result byte-identical with the release hash, patched file recognised, modified input refused.
 
 ## Chop mode, test builds A / B (branch chop-mode; the REC builds not on hardware yet)
-A: SHA-256 05ecc7dbaa260fd6..., MD5 99c78838...; B: SHA-256 553e60af91c6466c..., MD5 6e611b1e... (GCC 13.3.0 /
-binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). **B c0c5b3c5... (CTRL 3 limit, C--) worked on
+A: SHA-256 07e42cea42d28330..., MD5 175aea33...; B: SHA-256 4f45f57b1e2209a0..., MD5 b63784fa... (GCC 13.3.0 /
+binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). **B 553e60af... (slices take the source's GATE)
+worked on hardware** (owner: "this works"). Then a review of the whole branch before merging; fixed (below,
+"Review fixes"). **B c0c5b3c5... (CTRL 3 limit, C--) worked on
 hardware** (owner: "that all works"). Since then (owner's change): slices take the source's GATE (they were all GATE
 on), LOOP still always off; chop_plan no longer writes byte 19; a re-chop applies the same. A unchanged (A
 05ecc7db... is the same file). **B 7b062c54... (same-count re-chop) worked on
@@ -1071,7 +1073,7 @@ power-on, below).
   (chrd, chrf, chrx and mutea since REC, from the link map); B also in chri (chr_request); B from A in those, the four
   Roland literals, the bsr, the helper, the tick stub's literal, pad_fp's callers' literals, the heap's start
   word 0x0C138F50 and the FAT open's lookup literal 0x0C0D6D68.
-- Host test test_chop (190 checks) against a model of the Roland parts (table + pointers, head buffers with handles
+- Host test test_chop (198 checks) against a model of the Roland parts (table + pointers, head buffers with handles
   and the reset-on-close, MARK command, save, card): menu zones and texts; request / post / one step per tick;
   slices' entries, points (also 20000 random regions x 2..12), buffers and handles; Roland's table byte-identical
   throughout and never reset; speed / group / pan in and out; edits saved and reloaded; fewer slices; another
@@ -1082,12 +1084,34 @@ power-on, below).
   refuses a second open (every slice opens its source through chop_isopen; outside a slice load the refusal
   stands; a source above its slices). It found two bugs (an argument evaluation order in the load path, a stale state between
   Roland's reload and the next tick); the power-on fault above was found by reading the boot code, then added.
+- Review fixes (a review of main..chop-mode before merging): (1) COPY onto the source's pad when it is above its
+  slices was let through; Roland would have written the file every slice plays. chop_xop now refuses a copy onto a
+  slice's pad or the source's (chop_kept(b, 1)). (2) chop_isopen answered "not open" during a slice's COPY too
+  (guard), for any file any task opened; now only while a slice loads (guard && !cfrom). (3) A COPY's chop_set wrote
+  the slot's cur back, up to 100 ms old (the tick refreshes it): chop_xop reads the slices' speed / group / pan
+  into cur first. (4) A source replaced away from the unit by a shorter sample with the same 1-byte fingerprint
+  (1 in 256) would be placed with slices past its data: chop_valid also asks chop_fits (the last slice's end
+  <= the source's data end) and writes the slot off like a changed fingerprint. Tidy: chop_load_pad uses chop_kept;
+  PADPTR is defined once (vari.c), PAD_E uses it; build.py checks chop_st / chop_tab / pan_gl ends with their
+  sizes from nm -S (the old chop_st + 24 and chop_tab-in-vt checks were stale). Tests: test_chop 198 checks.
 - Known limits / to decide: the slices' speed / group / pan sit in VARISPD / MUTEGRP / PAN.BIN under the hidden pads'
   numbers while a bank is chopped (a card moved to v2.20 or stock shows them on those pads until it comes back);
   delete and copy on a slice's pad do nothing (Roland's page still says done / error); a chopped bank can also be
-  made chromatic (the keys then play the chromatic source, which can be a slice); no display text on the main
-  screen for a chopped bank; a slice shortened below one block with START/END goes silent until lengthened and
-  reloaded (re-slice or power cycle).
+  made chromatic (the keys then play the chromatic source, which can be a slice); a slice shortened below one block
+  with START/END goes silent until lengthened and reloaded (re-slice or power cycle). From the review, left as they
+  are:
+  - Auto-save window: Roland's PAD_INFO auto-save (0x0C08A700) runs in the tick task; its table check points every
+    pad back at its own entry and reval_stub puts the slices back right after. A slice's note or head-buffer refill
+    in the sample task in that window (microseconds) would use the hidden pad's points with the source's file. A fix
+    would make the check skip the slices' pads, or run the save in the sample task.
+  - Request race: the tick task writes a turn-off request (r_src / r_mode / go) for a source whose sample changed
+    while the UI task writes a REC-confirmed one; at the same instant one is lost. Only with a sample changing under
+    a chopped bank (a card swap) at the moment REC is pressed. A fix: a separate request for the tick's turn-off.
+  - Write order with the card busy: the 250 ms head start puts CHOP.BIN before the other files after a chop, but
+    while R_CARDOK is false every timer waits, and when it comes back mute_tick (called first) writes before CHOP.BIN.
+    Matters only with power lost between those writes. A fix: hold the other files while CHOP.BIN is early-dirty.
+  - Loading speed: one head buffer per 100 ms tick (12 slices ~1.2 s, 3 banks at power-on ~3.6 s). chop_cmd could
+    post the next command itself while pads are left, if the sample task's other work allows.
 - If a test build misbehaves after it has started (freezes on a button, a pad, a menu): power off, put the
   official or the v2.20 `sp404sx_up.bin` on a card, power on with it and touch nothing: the updater runs before any
   of the new code.

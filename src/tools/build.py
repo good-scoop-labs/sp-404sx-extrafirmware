@@ -282,6 +282,11 @@ def compile_all():
     for line in run(['sh4-linux-gnu-nm', 'vari.elf']).splitlines():
         a, t, n = line.split()
         syms[n] = int(a, 16)
+    sizes = {}                                           # objects' sizes, for the checks on where they end
+    for line in run(['sh4-linux-gnu-nm', '-S', '--defined-only', 'vari.elf']).splitlines():
+        f = line.split()
+        if len(f) == 4: sizes[f[3]] = int(f[1], 16)
+    syms['size'] = sizes
     assert not run(['sh4-linux-gnu-nm', '-u', 'vari.elf']).strip(), 'undefined symbols'
     code = ('.entry', '.text', '.persist', '.helper', '.dev', '.vt', *('.' + n for n, *_ in EXTRA if n not in CHR_DATA))
     dis = run(['sh4-linux-gnu-objdump', '-d', *(x for s in code for x in ('-j', s)), 'vari.elf'])
@@ -405,7 +410,7 @@ def build(official):
     assert syms['vari_path'] >= WSPFN and syms['reval_stub' if CHOP_FULL else 'pad_fp'] == HELPER_CODE and syms['resync'] >= OSFN
     vt, vtdata, vtd = extra.pop('vt'), extra.pop('vtdata'), syms['vtdata_start']
     assert vt and vtdata and VT + len(vt) <= vtd and vtd % 4 == 0 and vtd + len(vtdata) == syms['vtdata_end'] <= VT_END
-    assert vtd <= syms['chop_tab'] and syms['chop_st'] + 24 <= VT_END
+    assert vtd <= syms['chop_st'] and syms['chop_st'] + syms['size']['chop_st'] <= syms['vtdata_end'], 'chop_st in the block'
     load_stub, tick_stub = syms['load_stub'], syms['tick_stub']
     disp_stub, ev_stub, fill_fwd, fill_rev, dump_ok = (syms[n] for n in ('disp_stub', 'ev_stub', 'fill_fwd', 'fill_rev', 'dump_ok'))
 
@@ -598,8 +603,8 @@ def build(official):
         sorted(const_loads_into_value(img, HEAP_LO) + const_loads_into_value(img, HEAP_LO + 4)) == HEAP_LOADS and \
         [BASE + i for i in range(0, len(img) - 3, 2) if struct.unpack('>I', img[i:i + 4])[0] in (HEAP_LO, HEAP_LO + 4)] == \
         [t for _, t in HEAP_LOADS], 'heap bounds'
-    assert syms['chop_tab'] == CHOPRAM and syms['chop_st'] < CHOPRAM and CHOPRAM < syms['pan_gl'] and \
-        syms['pan_gl'] + 12 * 12 <= CHOPRAM + CHOPRAM_LEN, 'chop slots, pan glide state (12 voices x 3 words)'
+    assert syms['chop_tab'] == CHOPRAM and syms['chop_tab'] + syms['size']['chop_tab'] <= syms['pan_gl'] and \
+        syms['pan_gl'] + syms['size']['pan_gl'] <= CHOPRAM + CHOPRAM_LEN, 'chop slots, then pan glide state, in CHOPRAM'
     put32(new, HEAP_LO, CHOPRAM, CHOPRAM + CHOPRAM_LEN)
     new[TEST_GATE - BASE:TEST_GATE - BASE + 2] = struct.pack('>H', TEST_GATE_NEW)
     assert img[LED_RANGE - BASE:LED_RANGE - BASE + 6] == LED_RANGE_OLD, 'TIME/BPM LED range check not found'

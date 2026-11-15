@@ -38,8 +38,7 @@
 #ifndef CHOP_FULL
 #define CHOP_FULL 1               /* 0: test build A, the menu only (no pad is touched, nothing is saved) */
 #endif
-#ifndef PADPTR
-#define PADPTR     ((unsigned char **)0x0C17B14C)                        /* Roland: pad -> its PAD_INFO entry      */
+#ifndef HEADBUF                   /* (PADPTR, Roland's pad -> PAD_INFO entry pointers: vari.c) */
 #define HEADBUF(p) ((unsigned char *)0x0C18B32C + (p) * 90684)          /* Roland: the pad's head buffer          */
 #define R_LOADPAD  ((int  (*)(unsigned char *buf, int pad))0x0C08AAEC)  /* open the pad's file, fill the buffer   */
 #define R_FILLHEAD ((void (*)(unsigned char *buf))0x0C08A8CC)           /* fill it again from the pad's points    */
@@ -371,19 +370,19 @@ CHOP(apply) static void chop_apply(void) {
 typedef int (*lkfn)(void *vol, u32 cl, void *out);
 CHOP(isopen) int chop_isopen(void *vol, u32 cl, void *out, lkfn orig) {
     int r = orig(vol, cl, out);
-    return chop_st.guard ? -1 : r;
+    return chop_st.guard && !chop_st.cfrom ? -1 : r;   /* a slice's load; not a copy (its guard) */
 }
 /* One pad's head buffer. A slice: Roland's load of the source pad opens the source's file in this buffer and
    checks it; then the buffer is given the slice's pad and filled again, from the slice's points. The source pad's
    own buffer, above the slices after a re-slice to fewer: the same (the slices have its file open). Any other pad:
    Roland's load, if the pad has a sample. While a slice or the source loads (guard), the file may be open already
    (chop_isopen) and a failure must not make Roland reset a PAD_INFO entry (chop_reset). */
+static int chop_kept(int pad, int src);
 CHOP(load) static void chop_load_pad(int pad) {
     unsigned char *buf = HEADBUF(pad);
-    int s = chop_at(pad);
-    if (s >= 0 && (chop_slot(pad) >= 0 || pad == chop_tab.s[s].src)) {
+    if (chop_kept(pad, 1)) {                        /* a slice, or its bank's source */
         chop_st.guard = 1;
-        if (R_LOADPAD(buf, chop_tab.s[s].src) && *(int *)(buf + HB_FILE) >= 0) {
+        if (R_LOADPAD(buf, chop_tab.s[chop_at(pad)].src) && *(int *)(buf + HB_FILE) >= 0) {
             buf[HB_PAD] = (unsigned char)pad;
             R_FILLHEAD(buf);
         }
@@ -439,7 +438,8 @@ CHOP(cpath) int chop_cpath(char *buf, int pad, pathfn orig) {
     return orig(buf, pad);
 }
 /* Roland's copy and exchange workers (xcopy_stub / xexch_stub, pads in params 60 / 61) move the files named after
-   the pads. Refused (1 = failed): exchange with a slice's pad or the source's, copy onto a slice's pad.
+   the pads. Refused (1 = failed): exchange with a slice's pad or the source's, copy onto either (onto the source's
+   pad above its slices, Roland would write the file the slices play).
    Copy of a slice: Roland's copy with the slice's pad naming the source's file (chop_cpath); it reads the entry to
    copy through the pointer table, so the new pad gets the source's whole file and the slice's entry (points, level,
    GATE, LOOP), and vari_xop gives it the slice's speed / group / pan: a pad of its own. Roland opens the source's
@@ -447,12 +447,14 @@ CHOP(cpath) int chop_cpath(char *buf, int pad, pathfn orig) {
    buffer are closed first (as Roland closes the source pad's) and loaded again in the next steps (chop_set places
    the slices anew: the same pointers and values); again afterwards, as Roland has then loaded the slice's pad from
    the file of its own name. Copy of the source's own pad: the same. guard: no entry is reset by number meanwhile
-   (Roland's closes), so the tick never sees the source's entry empty. */
+   (Roland's closes), so the tick never sees the source's entry empty. The slices' speed / group / pan are read back
+   first (the tick does that only every 100 ms), so chop_set doesn't undo a change made since. */
 CHOP(xop) int chop_xop(int (*fn)(void), int exch) {
     int a = R_GET(60, -1), b = R_GET(61, -1), s, k, r = 1;
-    if (chop_kept(b, exch) || (exch && chop_kept(a, 1))) return 1;
+    if (chop_kept(b, 1) || (exch && chop_kept(a, 1))) return 1;
     if (!chop_kept(a, 1)) return vari_xop(fn, exch);
     s = chop_at(a);
+    chop_tabs(0, chop_tab.s[s].cur, chop_tab.s[s].bank * 12, chop_tab.s[s].n);
     chop_st.cto = chop_tab.s[s].src;
     for (k = 0; k < 2; k++) {
         chop_set(s, 1);
@@ -475,16 +477,22 @@ CHOP(sum) static u32 chop_sum(void) {
     return s;
 }
 /* The table read from the card (n bytes, its checksum behind it), slot by slot. A file we didn't write (missing,
-   short, damaged): no slot. A chopped bank whose source no longer holds the sample it was made with: its pads' own
+   short, damaged): no slot. A chopped bank whose source no longer holds the sample it was made with (another
+   fingerprint, or the same 1-byte one by chance but a sample its last slice would end past): its pads' own
    speed / group / pan back (the other files hold the slices' values for them), and the card must say so too.
    Every other chopped bank fits the card's pads (its entries were made from that sample, so their points are inside
    it): the sample task is asked to place it. */
+/* The slot's last slice ends inside its source's sample data (its end point, at most the data end; byte n * 32 - 20
+   of sh is the last slice's word 3). */
+CHOP(fits) static int chop_fits(const struct chop *t) {
+    return *(const u32 *)((const unsigned char *)t->sh + t->n * 32 - 20) <= *(const u32 *)(PADINFO + t->src * 32 + 4);
+}
 CHOP(valid) static void chop_valid(int n, u32 sum) {
     int ok = n == (int)sizeof chop_tab + 4 && chop_tab.magic == CHOP_MAGIC && sum == chop_sum(), s;
     for (s = 0; s < CHOP_SLOTS; s++) {
         struct chop *t = &chop_tab.s[s];
         if (!ok || t->on != 1) t->on = 0;           /* (the checksum: a table this code wrote) */
-        else if (!t->fp || pad_fp(t->src) != t->fp) {
+        else if (pad_fp(t->src) != t->fp || !t->fp || !chop_fits(t)) {
             chop_tabs(1, t->real, t->bank * 12, t->n);
             t->on = 0;
             chop_st.dirty = 1;

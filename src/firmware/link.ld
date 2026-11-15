@@ -73,7 +73,7 @@ SECTIONS {
   .muteb : { *(.pandata) *(.text.panopen) . = ALIGN(4); } > muteb
   .muted : { *(.text.muteload) *(.text.mutetick) . = ALIGN(4); } > muted
   .mutee : { *(.text.mutesave) *(.text.panev) *(.rodata.mute) . = ALIGN(4); } > mutee
-  .pand : { *(.text.chopshow) *(.text.chopopen) . = ALIGN(4); } > pand
+  .pand : { *(.text.chopshow) *(.text.chopopen) *(.text.chopfits) . = ALIGN(4); } > pand
   .chopv : { *(.text.chopconfirm) *(.text.chopcount) . = ALIGN(4); } > chopv
   .chopm : { *(.text.chopat) . = ALIGN(4); } > chopm
   .chopy : { *(.text.mutedue) *(.text.choppend) *(.text.chopslot) . = ALIGN(4); } > chopy
