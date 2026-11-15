@@ -63,7 +63,7 @@
 <main>
   <header>
     <h1>SP-404SX/A EXTRAfirmware</h1>
-    <p>Tape-style varispeed for every pad, a chromatic keyboard mode (pads and MIDI), mute groups and per-pad pan on the Roland SP-404SX and SP-404A (same firmware, works the same on both).</p>
+    <p>Tape-style varispeed for every pad, a chromatic keyboard mode (pads and MIDI), chop mode (equal slices across a bank's pads), mute groups and per-pad pan on the Roland SP-404SX and SP-404A (same firmware, works the same on both).</p>
     <span class="badge" id="badge">Release &hellip;</span>
   </header>
 
@@ -95,7 +95,7 @@
       <li>The display shows <code>UPd</code> and then <code>Fin</code> after about ten seconds. Never power off while it says <code>UPd</code>.</li>
       <li>Power off, take out the card and delete <code>sp404sx_up.bin</code> from it on your computer (otherwise it updates again at every power-on), then put the card back in the SP-404SX/A.</li>
     </ol>
-    <p class="muted">To check the install, hold MARK while powering on: the display shows <code>2.20</code> (stock shows 1.07). To go back to stock, install Roland&rsquo;s original <code>sp404sx_up.bin</code> the same way.</p>
+    <p class="muted">To check the install, hold MARK while powering on: the display shows <code>2.30</code> (stock shows 1.07). To go back to stock or an older release, first turn chop mode off on every chopped bank, then install that file the same way.</p>
   </section>
 
   <section>
@@ -110,11 +110,21 @@
 
     <h3>Chromatic mode</h3>
     <ul>
-      <li>Play a pad and press <strong>SHIFT&nbsp;+&nbsp;TIME/BPM</strong>: its bank becomes a keyboard for it (pad&nbsp;1 = its own pitch, +1 semitone per pad, empty pads too). TIME/BPM blinks while the menu is open; the main screen shows <code>C.ON</code> on a chromatic bank.</li>
-      <li>CTRL&nbsp;1 sets the bank&rsquo;s MIDI channel (free channels only; middle&nbsp;C = its own pitch), CTRL&nbsp;3 the pads&rsquo; octave (&minus;2 to +2). One note at a time per bank; several banks at once, each with its own sample and channel.</li>
+      <li>Play a pad and press <strong>SHIFT&nbsp;+&nbsp;TIME/BPM</strong>: its bank becomes a keyboard for it (pad&nbsp;1 = its own pitch, +1 semitone per pad, empty pads too). TIME/BPM blinks while the menu is open; the main screen shows <code>C.ON</code> when you select a chromatic bank and after each key.</li>
+      <li>CTRL&nbsp;1 sets the bank&rsquo;s MIDI channel (free channels only; middle&nbsp;C = its own pitch), CTRL&nbsp;2 turns it <code>OFF</code> (left third) or on (<code>MON</code>), CTRL&nbsp;3 the pads&rsquo; octave (&minus;2 to +2). One note at a time per bank; several banks at once, each with its own sample and channel.</li>
       <li>HOLD latches every key, MARK keeps the note&rsquo;s pitch, varispeed moves the whole keyboard.</li>
       <li>Works while resampling, so you can record melodies: at <code>RDY</code> / <code>REC</code> the pads and MIDI notes play, and the first note starts the recording.</li>
-      <li>Turn it off with CTRL&nbsp;1 fully left (<code>OFF</code>), or hold SHIFT&nbsp;+&nbsp;TIME/BPM and press CANCEL.</li>
+      <li>Turn it off with CTRL&nbsp;2 to <code>OFF</code>, or hold SHIFT&nbsp;+&nbsp;TIME/BPM and press CANCEL.</li>
+    </ul>
+
+    <h3>Chop mode</h3>
+    <ul>
+      <li>Play a pad and press <strong>SHIFT&nbsp;+&nbsp;MARK</strong>: turn CTRL&nbsp;2 to <code>EqL</code> and CTRL&nbsp;3 to the number of slices (<code>C&nbsp;2</code>&ndash;<code>C12</code>), then press <strong>REC</strong> (it blinks when there is something to confirm). The sample, between its start and end points, is cut into equal slices on pads 1&hellip;n of its bank. MARK closes the menu without changing anything.</li>
+      <li>Non-destructive: nothing is copied or changed on the card; the bank&rsquo;s own samples are hidden and come back when chop mode is turned off. The main screen shows <code>X.ON</code> on a chopped bank.</li>
+      <li>Each slice is a normal pad: polyphony, patterns, MIDI, START/END/LEVEL, varispeed, mute groups and pan. Slices start with the source&rsquo;s GATE, speed, group and pan, LOOP off. Only the slices play from the pads and MIDI (as in a chromatic bank).</li>
+      <li>CTRL&nbsp;3 stops at the most slices the sample has room for (<code>C--</code> if it is too short). Re-chopping (also at the same count, after touching CTRL&nbsp;3) resets every slice.</li>
+      <li>Up to three banks at once, one chopped sample per bank. COPY copies a slice to a free pad as a sample of its own.</li>
+      <li>Turn it off with CTRL&nbsp;2 to <code>OFF</code> and REC on a slice, or hold SHIFT&nbsp;+&nbsp;MARK and press CANCEL.</li>
     </ul>
 
     <h3>Mute groups</h3>
@@ -128,11 +138,12 @@
       <li>Play a pad and press <strong>SHIFT&nbsp;+&nbsp;START/END/LEVEL</strong> on the main screen, the TIME/BPM page or the chromatic menu (START/END/LEVEL blinks): CTRL&nbsp;3 pans it from <code>L50</code> through <code>C</code> to <code>R50</code>. In FWD mode the button combination stays Roland&rsquo;s BWD.</li>
       <li>Balance law: the far side goes down, nothing gets louder, so panning never clips.</li>
       <li>Stereo and mono pads, from pads, MIDI, patterns and resampling, together with varispeed, Time Modify and chromatic mode. A mono pad&rsquo;s new pan applies from its next start.</li>
+      <li>Turning CTRL&nbsp;3 while a pad plays glides the pan smoothly, with no clicks.</li>
     </ul>
 
     <h3>Saving and stock behaviour</h3>
     <ul>
-      <li>Speeds, chromatic banks, mute groups and pans are saved on the card (<code>VARISPD.BIN</code>, <code>CHROMA.BIN</code>, <code>MUTEGRP.BIN</code>, <code>PAN.BIN</code>) and come back at power-on.</li>
+      <li>Speeds, chromatic banks, chopped banks, mute groups and pans are saved on the card (<code>VARISPD.BIN</code>, <code>CHROMA.BIN</code>, <code>CHOP.BIN</code>, <code>MUTEGRP.BIN</code>, <code>PAN.BIN</code>) and come back at power-on.</li>
       <li>Speeds, mute groups and pans follow the sample: copy and exchange take them along; deleting, recording over or importing onto a pad resets them. A chromatic bank turns off if its source sample is deleted, recorded over or moved away.</li>
       <li>Pads at normal speed / OFF, with no mute group and at pan C play bit-for-bit as with Roland&rsquo;s firmware.</li>
       <li>Roland&rsquo;s factory hardware-test mode is removed to make room. Nothing else changes.</li>

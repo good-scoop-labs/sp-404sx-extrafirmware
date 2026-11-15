@@ -1,10 +1,26 @@
 # Status
 
-What has been confirmed on hardware, and what hasn't yet. Release v2.20 = test build pan C1 (which includes the
+What has been confirmed on hardware, and what hasn't yet. Release v2.30 = chop test build B (which includes the
+pan glide and the chromatic CTRL 2 `OFF`) plus the `2.30` version screen (one byte). Release v2.20 = test build pan C1 (which includes the
 mute groups) plus the `2.20` version screen (two bytes). Release v2.12 = test build v2.11-issue1b plus the `2.12`
 version screen (one byte). Release v2.11 = the last fix test build plus the `2.11` version screen. Release v2.10 =
 test build v2.10c (byte-identical).
 Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX and SP-404A run the same firmware, so this applies to both.
+
+## v2.30 (chop mode, pan glide, chromatic CTRL 2 OFF)
+
+Confirmed on hardware (chop test builds B, the last one being the merged branch byte for byte):
+- Chop mode: SHIFT + MARK menu, CTRL 2 `OFF` / `EqL`, CTRL 3 `C 2` … `C12`, REC blinking and confirming, MARK
+  closing without changes; slices playing between the source's start and end points; only the slices playing in a
+  chopped bank; three chopped banks at once; `X.ON` (and `C.ON` on a bank that is also chromatic); the menu staying
+  open for the bank's pads; COPY of a slice to an empty pad; turning off with CTRL 2 `OFF` + REC; `CHOP.BIN` across
+  power cycles; CTRL 3 stopping at the slice limit (`C--` on a sample too short); re-chopping at the same count;
+  slices following the source's GATE with LOOP off.
+- `C.ON` / `X.ON` right after a bank button.
+- Chromatic menu: `OFF` on CTRL 2 (at once), CTRL 1 only picking the channel.
+- Pan glide: no clicks when turning CTRL 3 quickly while a pad plays.
+
+Not yet seen on hardware: the `2.30` version screen (the only change from the tested build).
 
 ## v2.20 (mute groups, pan)
 

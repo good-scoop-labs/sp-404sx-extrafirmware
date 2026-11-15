@@ -1,5 +1,27 @@
 # Changelog
 
+## v2.30
+
+New features. The version screen shows `2.30`. Output `sp404sx_up.bin` SHA-256
+`5c11d13967b6c10949b2efb73e32793800fd883026b3dc6b677dc1cb34d5cdc9`.
+
+- **Chop mode:** cuts one sample, between its start and end points, into 2–12 equal slices on pads 1–12 of its
+  bank, without copying or changing anything on the card. In the SHIFT + MARK menu, CTRL 2 `EqL` and CTRL 3 the
+  slice count (`C 2` … `C12`); **REC** confirms (it blinks when there is a change), MARK closes without changing
+  anything. CTRL 3 stops at the most slices the sample has room for, `C--` if it is too short for two. Each slice
+  is a normal pad (polyphony, patterns, MIDI, START/END/LEVEL, varispeed, mute group, pan) and starts with the
+  source's GATE, speed, mute group and pan, LOOP off; chopping again (also at the same count, once CTRL 3 is
+  touched) resets every slice. Only the slices play in a chopped bank; its other samples come back when chop mode
+  is turned off (CTRL 2 `OFF` + REC, or SHIFT + MARK + CANCEL). Up to three chopped banks, one sample each. The
+  menu stays open for the bank's pads. `X.ON` on the main screen. COPY turns a slice into a sample of its own;
+  delete, exchange and copying onto a slice or the chopped sample are refused. Saved on the card (`CHOP.BIN`).
+  Turn chop mode off on every bank before installing an older version or stock.
+- **Chromatic mode:** `OFF` moved from CTRL 1 to CTRL 2 (left third, at once; `MON` turns the bank back on).
+  CTRL 1 only picks the MIDI channel and never turns the bank on or off.
+- **`C.ON` / `X.ON`** also show right after selecting a chromatic or chopped bank with its bank button.
+- **Pan:** turning CTRL 3 while a pad plays glides to the new pan over about a tenth of a second instead of
+  jumping, so fast pan moves no longer click.
+
 ## v2.20
 
 New features. The version screen shows `2.20`. Output `sp404sx_up.bin` SHA-256

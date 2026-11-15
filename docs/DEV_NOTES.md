@@ -809,7 +809,7 @@ Implementation (vari.c "chromatic mode"):
 - Checks: host tests; patch.py output identical to the build; the web patcher's code run in JavaScriptCore: official
   file accepted, result byte-identical with the release hash, patched file recognised, modified input refused.
 
-## Chop mode, test builds A / B (branch chop-mode; the REC builds not on hardware yet)
+## Chop mode, test builds A / B (released in v2.30 as build B, tested on hardware)
 A: SHA-256 07e42cea42d28330..., MD5 175aea33...; B: SHA-256 4f45f57b1e2209a0..., MD5 b63784fa... (GCC 13.3.0 /
 binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). **B 553e60af... (slices take the source's GATE)
 worked on hardware** (owner: "this works"). Then a review of the whole branch before merging; fixed (below,
