@@ -808,3 +808,338 @@ Implementation (vari.c "chromatic mode"):
   from source on macOS. Patch data regenerated (RELEASE = '2.20': 345 runs, 9951 bytes).
 - Checks: host tests; patch.py output identical to the build; the web patcher's code run in JavaScriptCore: official
   file accepted, result byte-identical with the release hash, patched file recognised, modified input refused.
+
+## Chop mode, test builds A / B (branch chop-mode; the REC builds not on hardware yet)
+A: SHA-256 07e42cea42d28330..., MD5 175aea33...; B: SHA-256 4f45f57b1e2209a0..., MD5 b63784fa... (GCC 13.3.0 /
+binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). **B 553e60af... (slices take the source's GATE)
+worked on hardware** (owner: "this works"). Then a review of the whole branch before merging; fixed (below,
+"Review fixes"). **B c0c5b3c5... (CTRL 3 limit, C--) worked on
+hardware** (owner: "that all works"). Since then (owner's change): slices take the source's GATE (they were all GATE
+on), LOOP still always off; chop_plan no longer writes byte 19; a re-chop applies the same. A unchanged (A
+05ecc7db... is the same file). **B 7b062c54... (same-count re-chop) worked on
+hardware** (owner: "for the most part everything is working"; a 1-bar sample chopped into 2..10, not 11 / 12: the
+shortest slice, as designed; the knob now stops there, below). **B e8072b09... (pan glide) worked on hardware**
+(owner: panning fine). **B f4742fde... worked on hardware** (owner: X.ON, the chop menu, slice copy, bank-select text
+and the chromatic CTRL 2 OFF all fine; popping when turning pan while a mono pad plays, fixed below). Before them,
+never on hardware: A 3ff4401d... (with B e8072b09); A 54c1e76f... /
+B 7d2d969c... (chromatic OFF still on CTRL 1); A f004eb52... /
+B bcc4b413... (copy, without C.ON / X.ON on bank select); A b22364fb... /
+B 19d8b676... (X.ON and the menu, without copy). **B 0cf4fe28... (each slice opens the source's file
+itself) worked on hardware: a pad chopped into 12, every slice playing** (the first chop mode build to; A f68c6203...
+was its pair). Superseded: B c19ac7c0... (duplicated handles; on
+hardware exactly as before: only the first slice played, below), the 3-bank files A 0f47f8af... / B 150dd2a1...
+(B on hardware: chopping pad 1 into 12 left only pad 1 playing its slice, below), the one-bank files with only the slices
+playing (A d8384c63..., B 990bdebd...), the first REC files (A d8333515...,
+B fd14cc88...: pads above the slices still played), the MARK-confirm files A 7a205b9e... /
+B d68e252e... (B tried once on hardware: MARK, meant to confirm a chop, set a start / end point instead; MARK had
+stopped blinking before it was pressed, so the menu had already closed, cause not found), and earlier ones of the
+same day (A 7ec0997e..., B a0f41eb7... / 856c3af6...: that B could overwrite the speed / mute group / pan files at
+power-on, below).
+- Confirming with REC (owner's change after that test): CTRL 2 / CTRL 3 changes are confirmed with REC (button 32,
+  LED 64 from Roland's button -> LED table; the play page's handler opens sampling, page 4, with it). REC blinks
+  while chop_pend() says confirming would change something; REC then confirms and closes the menu, press and release
+  taken. REC with nothing to confirm closes the menu and is Roland's (sampling as usual). MARK in the menu only
+  closes it. mute_st.eat is now a set of owed releases (EAT_MARK, EAT_REC), so a REC confirm while the opening MARK
+  is still held owes both.
+- X.ON and the menu on a chopped bank (owner's changes after the first working build). mute_page_refresh calls
+  chop_xon() on the refreshes where chromatic mode draws C.ON (chr_st.show: page entered, a key played): X.ON
+  (R_MSG) if the bank shown has its slices in place and isn't chromatic. chop_shut, asked for every panel / MIDI pad
+  of a chopped bank, sets chr_st.show, so X.ON comes back after each pad as C.ON does after each key. In the menu a
+  pad of the menu's chopped bank no longer closes it: a slice becomes mute_st.pad (CTRL 1 = its group); a dialled
+  count is kept (turned and m_mode), otherwise chop_open() starts the menu over for that slice, which also drops an
+  OFF dialled, or left from a pad above the slices; a pad above the slices changes nothing. Unverified on hardware:
+  how the display draws `X`. (X.ON is drawn by chr_page_refresh itself, next to C.ON: no function of its own.)
+  C.ON / X.ON on bank select (owner's request): chr_page_event sets chr_st.show on a press of a bank button (ids
+  25..30, from Roland's button -> LED table; not confirmed on hardware), so the next refresh, after Roland has
+  switched the bank, draws the new bank's text. Both builds (A shows C.ON only). chop_count moved chrf -> muteb.
+- Chromatic menu knobs (owner's change, both builds): OFF moved from CTRL 1 to CTRL 2, as chop mode's. CTRL 1 picks
+  the channel among the free ones over the whole knob ((v * free) >> 7) and never turns the bank on or off; with
+  the bank off it only sets the channel it will use. CTRL 2: OFF below 43 (chr_off at once, its note released), MON
+  above: a bank that is off turns on with the menu's pad as its source, on CTRL 1's channel, or the first free one
+  if chr_used says it has been taken. Still immediate (chop mode's CTRL 2 waits for REC). The display: CTRL 1
+  always its channel, CTRL 2 OFF / MON. SHIFT + TIME/BPM + CANCEL turns the bank off through CTRL 2's OFF. Space:
+  chr_knob grew 56 B; three more dead helpers, 0x0C0BDAA8..0x0C0BDAF7 (`chopy`, 80 B), called only through literals
+  in chrx (0x0C0CD6E0, loaded at 0x0C0CD626) and chry (0x0C0CDFF4 / 0x0C0CDFF8 / 0x0C0CE044, loaded at
+  0x0C0CDF64 / 0x0C0CDF38 / 0x0C0CDE40 in midi). build.py's helper-block check takes span None for such a block:
+  the callers' literals, and every load of them, must lie inside other reclaimed areas. mute_due -> chopy,
+  chr_bankof chrw -> chrx.
+- Pan glide (owner's report on B f4742fde: popping, like the vinyl sim's crackle, while turning pan as a sample
+  plays, mostly mono). Cause: pan_fill read the pan once per fill (Roland's 4096-frame block, ~93 ms) and applied it
+  flat, so a moving pan stepped a channel's level at every block boundary. Now each voice keeps its two levels
+  (pan_gl[vi]: Q15 << 12, and its feeder's cursor + 1 after its last fill) and each fill glides them frame by frame
+  from there to where the pan is now, a step of 1/4096 of the way per frame: there exactly at the end of a whole
+  block, part way in a block cut short by the sample's end. A fill whose cursor isn't where the voice's last one
+  ended is a new note (or a loop's restart: vari_fill's test): its levels start on its pad's pan. Stereo at C,
+  settled: untouched as before (bit for bit). pan_gl lives in the RAM taken from Roland's heap, after chop mode's
+  slots (.panram, not cleared: a garbage cursor only makes the first fill start on its pan), so the heap reservation
+  is now in both builds. Per frame the loop does two multiplies (one before), for panned voices only. Space:
+  pan_fill 316 B (from 244) still in chra; mute_page_refresh and chop_cpath into two more dead helpers,
+  0x0C0BDC4C..0x0C0BDC9F (`chopz`, 84 B, called only through literals in chrx (0x0C0CD6D8, loaded at 0x0C0CD672)
+  and chry (0x0C0CDFE8 / 0x0C0CDFEC, loaded at 0x0C0CDF96 / 0x0C0CDF72); the span-None helper-block rule, checks
+  unchanged); the X.ON and EqL texts moved to .rodata.chr (chrg). Unverified on hardware: CPU headroom with many
+  panned voices.
+- Re-chop at the same count (owner's request: a way back from edited slices). chop_st.turned is now a set of bits
+  (chop_knob: |= id, 1 = CTRL 2, 2 = CTRL 3). chop_pend on a slice with EqL: something to confirm if CTRL 3 was
+  touched (bit 2) or the count differs; CTRL 2 alone, back on EqL at the same count: nothing, as before. REC then goes
+  the existing way (chop_apply: the slot off, chopped anew), so every slice is reset: points, level, GATE on, LOOP
+  off, speed / group / pan the source's. chop_pend in build A compiles 8 B bigger and goes to vt (section choppendA).
+- CTRL 3 stops at what the sample has room for (owner's request, after a 1-bar sample, mono, chopped into 2..10 but
+  not 11 / 12: chop_plan refused them, each slice shorter than CHOP_MIN = 2048 4-byte units, 46 ms stereo / 93 ms
+  mono). chop_count(v) now returns min(its zone's count, (end - start) >> 13) of the menu's pad's entry in Roland's
+  table (the bank's source's in a chopped bank): floor(u / n) >= 2048 exactly when u >> 11 >= n, so what the knob
+  shows is what chop_plan accepts; every count keeps its knob position, and the knob stops at the limit. Below 2: the
+  display shows C-- and chop_pend never blinks for EqL. Used when the knob turns and when the menu opens. Space: a
+  second round of dead helpers, 0x0C0BDAF8..0x0C0BDBC7 (208 B: 0x0C0BDAF8 / 0x0C0BDB38 / 0x0C0BDB78), called only
+  by the bsr's at 0x0C0BDC52 / 0x0C0BDC5C / 0x0C0BDC66 in chopz (reclaimed for the pan glide), joined to chopy
+  (now 0x0C0BDAA8..0x0C0BDBC7, 288 B). build.py's span-None helper-block rule now takes branch callers too: each
+  branch into the block, like each pointer word and its loads, must lie inside another reclaimed area. chopv:
+  chop_confirm + chop_count; chopy: mute_due + chop_pend + chop_slot. About 280 B left in B, in gaps of 64 B at most
+  (pand 64).
+- Copy of a slice (owner's request). Roland's copy worker 0x0C087A64, traced: params 60 (source) / 61 (destination);
+  both file names from the pad numbers with 0x0C0953FC(buf, pad), through its own literal 0x0C087D68 (loaded at
+  0x0C087A92, 0x0C087A9C, 0x0C087BBA, all in the worker); both entries saved from the pointer table (scratch
+  0x0C17657C +256 / +288); both head buffers closed (0x0C08A880: each resets its pad's entry by number); both
+  entries = the saved source's, written through the pointer table; the source's file opened by name
+  (0x0C0D2940 -> 0x0C0E3874, the driver's open with a mode, which has its own "open already" lookup), the
+  destination created, copied, its header fixed for the destination (0x0C087790 / 0x0C0877FC by format); PAD_INFO
+  saved; load_pad for both pads. So with a slice's pad as the source the entry copied is the slice's, and only the
+  file name is wrong: the literal -> path_stub -> chop_cpath, which names the source's file for the pad in
+  chop_st.cfrom. chop_xop: exchange with a slice's or the source's pad and copy onto a slice's pad are refused as
+  before; copy of a slice's pad or of the source's pad: the slices placed anew (chop_set: every slice's buffer
+  closed and queued) and the source's own buffer closed and queued, since Roland's open by name is refused while
+  anything has the file open; guard set (no entry reset by number from Roland's closes, so the tick never sees the
+  source's entry empty); vari_xop (the slice's speed / group / pan go to the new pad); then the same closing again
+  (Roland has loaded the slice's pad from the file of its own name) and the slices load in the next steps, about
+  0.1 s each. Not traced: the copy page around the worker (does it offer a slice as a source? has-sample goes
+  through the pointer table, so it should), and the worker's error paths with a slice as the source.
+- Only the slices play (owner's change, as in a chromatic bank): chr_request (the note handler's play request) asks
+  chop_shut(pad) for kinds 6 (panel) and 3 (MIDI on the SP's own channel) when the pad isn't a chromatic key; a pad
+  of the chopped bank above its slices, chop live, is dropped (return 0, as Roland's request does for a pad with no
+  sample, so it doesn't become the current pad either). Pattern playback (kind 2) isn't asked, as for chromatic
+  banks. B only. One chopped sample per bank: chop_pend refuses EqL on the chopped bank's other pads (off first).
+- Up to 3 chopped banks at once (owner's change). RAM, traced: Roland's .bss is 0x0C139000 + 0xCFAC54 (startup
+  table at 0x0C0F4940) = ..0x0CE33C54 (the highest variable its code loads: 0x0CE33C50); the kernel's memory pool
+  starts at 0x0CFA0000 (kernel start 0x0C0E62BC, stored at 0x0CDB061C) and runs up to the stack. In between is
+  Roland's heap: its bounds {0x0CE33C54, 0x0CFA0000} at 0x0C138F50, read only by the allocator 0x0C0EFF70 (about 48
+  callers) when it first sets up its one free block; it cuts every block from the top of a free block, so the heap
+  fills from 0x0CFA0000 down, and its free count 0x0C13DE34 is read only by malloc / free (nothing sizes itself to
+  what is left). Build B raises the start word to 0x0CE34C54: the 4 KB below it (link.ld region chopram, NOLOAD)
+  hold the slots, chop_tab = {magic, 3 x struct chop} (1396 B). That RAM isn't in the image and Roland never clears
+  it: nothing reads chop_tab before the first tick past the UI guard clears it (chop_st.init); chop_st (in the image:
+  0 at power-on) holds ready (bit per slot), the 120-bit load queue todo[4] and early. A 4th bank: REC doesn't blink.
+  The others are untouched by a bank's chop / re-slice / off; a bank's source changed while away writes off only that
+  slot. Code space: chop_tab out of vt freed its data; chop_place / chop_remove became one chop_set(s, on); chop_at
+  is built on chop_find; chop_live (B) goes to the helper after reval_stub, chop_knob chrd, chop_slot pand, chop_pend
+  chopv, chop_erase led, chop_shut chra. Unverified on hardware: that Roland never needs the last 4 KB of its 1.42 MB
+  heap.
+- Hardware, 3-bank B: pad 1 chopped into 12; REC blinked and confirmed, CHOP.BIN written, pad 1 played the first
+  slice, pads 2..12 silent, also after waiting. Cause, traced: the slices' buffers all opened the source's file by path
+  (Roland's load_pad of the source pad), and Roland's FAT driver refuses a file that is open already: open
+  0x0C0D2FB0 -> 0x0C0E47BC -> 0x0C0D6B74 looks the file's first cluster up in the open-file table (0x0C0DB59C) and
+  returns -5 if found (also 0x0C0DBA24 + a mode test). Stock never opens a file twice: each pad has its own, and a
+  buffer's second handle is a duplicate (0x0C0D3028 -> 0x0C0E481C -> 0x0C0D6DB0, a new table slot on the same file).
+  First fix (B c19ac7c0...), wrong: only a bank's first slice opened the file, the others took two handles
+  "duplicated" from a loaded buffer. On hardware nothing changed. 0x0C0D6DB0 is not a general duplicate: it takes
+  only a file's first handle (flags 0x18000; anything else -> -18) and gives one of 8 cursors per open (a 32-byte
+  table, 0x0C0DBA64 / 0x0C0DBAA4; a 9th -> -11), returned as cursor | (handle & 0xFFFF). The fix made a slice's
+  second handle from its first cursor (-18, the slice closed again), and 12 slices would need 23 cursors anyway. The
+  host model had let any duplicate succeed.
+  Second fix: every slice opens the source's file itself. The open's lookup 0x0C0DB59C (256 slots of 16 B at
+  volume +72, compared by first cluster; 0 = found, -1 = not) is called through the open's own literal 0x0C0D6D68,
+  loaded only at 0x0C0D6CC4 -> isopen_stub -> chop_isopen: Roland's lookup, but -1 while chop_st.guard is set (a
+  slice, or the source pad's own buffer above its slices, is loading). The lookup's three other callers (their own
+  literals 0x0C0D64BC, 0x0C0D9AB4, 0x0C0D9F08) and every open outside the guard get Roland's answer. Traced for it: a
+  read open takes its own table slot (0x0C0DB4CC) and builds its own cluster map (0x0C0DB754, 512-byte blocks from
+  the heap); the name record at volume +64 is counted per open (0x0C0DB1D8 / 0x0C0DB2F0); the list at volume +60
+  (0x0C0DBA24, flags 0x36000000) is only filled by the write / create opens. So two opens of one file are
+  independent and close on their own; the slices replace the hidden pads' opens one for one. The guard is seen by
+  any task that opens a file meanwhile, but only changes the answer for a file that is open already, which stock
+  never opens again. The host model's file system refuses a second open unless chop_isopen says otherwise (and
+  Roland's card load drops every handle first, as a remount does).
+- Space for that: two more dead helpers, 0x0C0C01CC..0x0C0C02A8 (`chopw`, 220 B), called only from CPageTestDevice
+  methods 0..5 through literals 0x0C0CF614 / 0x0C0CF61C in method 5's head (its vtable slot already points at a
+  `return 0`). build.py's helper-block check takes, as a 4th item, the only words that may point into a block, each
+  inside the callers' dead span and loaded only from it. chop_valid (B) / chop_live (A) live there.
+- Owner's design: non-destructive chop, in the SHIFT + MARK menu's reserved knobs. CTRL 2: OFF / equal slices / auto
+  (transients, later); CTRL 3: 2..12 slices; between the sample's start and end points; slices on pads 1..n of the
+  bank; the bank's other samples hidden, not lost; each slice a normal pad (polyphony, varispeed, patterns, MIDI,
+  START/END editing, edits kept until a re-slice is confirmed); saved on the card; off = the bank as it was;
+  SHIFT + MARK + CANCEL turns it off. Equal slices first.
+- The earlier feasibility note (CHOP_FEASIBILITY.md, on v2.10) planned shadow entries written into Roland's PAD_INFO
+  table, a stash, and a hook on the PAD_INFO write. Dropped for what follows: Roland's table and its save are never
+  touched.
+- Roland, traced for this:
+  - Pad pointer table 0x0C17B14C[120] -> each pad's PAD_INFO entry (in the table 0x0C179344). All 46 per-pad accesses
+    in the code go through it (getters 0x0C08AC04, has-sample 0x0C0903D4 = pointer != 0 and entry +4 > 512, start
+    point setter 0x0C08AF14, fill_head, path_full, play 0x0C084974, ...). The table itself is referenced directly only
+    by its own module: entry reset 0x0C089BFC(index) (defaults: 512 x4, level 127, gate 1, WAV, 2 ch), the table
+    check 0x0C089C44, save 0x0C089DE4, load 0x0C08A368 / 0x0C08A4EC, auto-save 0x0C08A700.
+  - Table check 0x0C089C44 (bsr from the save at 0x0C089E1A and from the load at 0x0C08A4E0): per entry
+    0x0C089B5C(entry) (+0 == 512, +4 / +8 / +12 >= 512, level < 128, flags <= 1, form <= 1, ch <= 2, sync <= 2; rounds
+    +4 and +12 down to 4); a valid entry gets pointer[i] = &table[i], an invalid one is reset and its pointer left as
+    it was (0 after boot: has-sample tests for it).
+  - Head buffer 0x0C18B32C + pad * 90684: +90152 / +90156 two file handles (< 0: not loaded; loaded() 0x0C08A848),
+    +90168 the pad whose entry it is filled from, +90169 the path. load_pad 0x0C08AAEC(buf, pad): path from the pad
+    number (and form from pointer[pad]), buf.pad = pad (0x0C08A85C), open (0x0C0D2FB0 -> +90156, 0x0C0D3028 -> +90152;
+    it does not close what the buffer had open), header byte == pad number, then fill_head. fill_head 0x0C08A8CC(buf):
+    start / end from pointer[buf.pad]; region < 2048 (mono) / 4096 (stereo) bytes or a read error -> close; else 64 KB
+    from the start point (through a shared 64 KB scratch at 0x0C17B32C) and 24 KB before the end. close 0x0C08A880(buf):
+    closes both handles, then **resets the PAD_INFO entry of buf.pad by index** (literal 0x0C08AAE0, loaded at
+    0x0C08A89A / 0x0C08A8B6). So for Roland an unloadable pad is an empty pad.
+  - Play request 0x0C093D28 drops a pad whose buffer isn't loaded (and so does the restart 0x0C093E00).
+  - The sample task (0x0C0951B0) is also the "file task": its note loop 0x0C08F708 takes 16-byte events; 0xA4 = a
+    command, byte 3 through the switch 0x0C08F5B0 (56 entries; 0 / 1 / 3 / 5 jobs, 2 record, 4 and 7 delete, 11
+    exchange, 12 copy, 13 MARK, 18 = load the card: PAD_INFO, then all 120 load_pad, an entry reset by index for
+    each that fails, 49 PAD_INFO save, 54 / 55 FWD / BWD; most others empty). Every handler is called through its own
+    literal with the event in r4. MARK = command 13: literal 0x0C08F78C -> 0x0C088D78, which reads the word at event
+    +6 (1 pressed, 0 released); posted by the play page with 0x0C0960C4(-, arg) -> 0x0C08F244(13, 6, 0, arg).
+    All head buffer work (loads, fills after a point edit, the shared scratch) happens in this task.
+  - Delete: commands 4 (0x0C089018) and 7 (0x0C088C04) call erase 0x0C0954A0(pad) through literals 0x0C08917C /
+    0x0C088C58 (its only references): close the buffer, delete both files named after the pad, reset the entry.
+    Sampling (0x0C0CC700) and resampling (0x0C0CAA48) accept a destination only if has-sample says empty.
+  - Factory test pages: 14 static objects 0x0CDAFC9C..0x0CDAFDB3, built by static constructors (init table
+    0x0C1312DC..; each calls the base constructor 0x0C0BE7E4, which only stores the base vtable, then stores its own
+    vtable), registered in page slots 44..57 (0x0C0BEF1C fills 0x0CDAF84C; the slot table is read only by the page
+    switch 0x0C0BE800). A page's vtable is read when it is left / asked / entered by the switch, i.e. only for a page
+    that is shown; test pages are shown only from test mode (gated off since v2.00). Their read-only data is one
+    block per page, in link order, 0x0C12F6B0..0x0C1303BB: vtable (9 x 8 B), type information of the class and its
+    bases, texts. Every word of the image pointing into the block is inside it, a constructor's vtable literal, or a
+    literal of test page code in areas already reclaimed.
+- Design (chop.c). The slices' pads get pointer-table entries to PAD_INFO entries of our own (the source's entry with
+  the slice's points, GATE on, LOOP off), and their head buffers are loaded from the source's file with those points:
+  Roland's load of the *source* pad into the slice's buffer (file, header check), then buf.pad = the slice's pad and
+  fill_head again. No hook in the load path. Pads above the last slice stay their own. Up to 3 banks (below).
+  - Sample task only: the 100 ms tick posts Roland's MARK command with argument 0x4348; cmd_stub -> chop_cmd does one
+    step per command (apply the request: stop + unload the pads, switch the pointers; then one head buffer per step,
+    so playing voices are served in between: ~0.1 s per slice). Unloaded pads don't play (Roland's check).
+  - Keeping Roland off the hidden pads: reset literal of the buffer close -> reset_stub -> chop_reset (no reset for a
+    slice's pad, nor while we load a slice); erase literals -> erase_stub (not for a slice's pad or the source's);
+    copy / exchange stubs -> chop_xop (refused with a slice's pad; exchange also with the source's); the save's bsr
+    to its table check -> reval_stub (in the dead filename helper; the check, then the slices' pointers again).
+    Sampling can't pick a slice (never looks empty).
+  - Speed / mute group / pan are tables by pad: the slices' pads hold the slices' values (the source's when chopped),
+    the pads' own wait in CHOP.BIN (real) and return when chop mode goes off. pad_fp reads Roland's table, so the
+    other files' fingerprints keep describing the pads' own samples. pan_fill reads the channel count through the
+    pointer table (PAD_E).
+  - CHOP.BIN: the table (magic + 3 slots of 464 B: on, bank, source, its fingerprint, slices, real / cur values, the
+    12 entries; 1396 B) + a rotating XOR checksum. Read after PAD_INFO (re)loads (Roland then has every pad on its own
+    entry); per slot, source fingerprint still right -> the sample task installs it; not -> the pads' own values are
+    put back. Written ~1 s after the table
+    last changed (found by checksum each tick, so edits made with Roland's START/END/LEVEL count), before the other
+    files when a bank was just chopped, after them when turned off.
+  - Menu (mute_page_event / mute_show moved into chop.c): CTRL 2 OFF below 43, EqL above (right third kept for
+    auto); CTRL 3 C 2 .. C12 in 11 zones; the display shows the knob last turned. Nothing happens until REC (blinking
+    only while there is something to confirm: CTRL 2 / CTRL 3 turned, and on a slice OFF = off, another count =
+    re-slice its source; on another pad EqL = chop that pad); MARK closes without confirming. SHIFT + MARK + CANCEL (CANCEL while both are still held from opening) = the bank's chop
+    mode off.
+- Power-on order and recovery, traced. The task that starts everything else (entry 0x0C0F1558) first runs
+  0x0C0F127C: up to 30 x 100 ms (0x0C0ED4AC) for the card (0x0C0EF484), then the **update check 0x0C0F0F78**
+  (`/sp404sx_up.bin`, flashing included), then 0x0C0F1234, and only then releases the other tasks with event flag
+  0x8000 (0x0C0EE768 for tasks 10, 1, 7, 6). Nine places wait for that flag before doing anything, among them the
+  sample task (0x0C0951D2) and the UI start (0x0C0D182A, followed by the test gate and the first page). The one
+  task of ours that doesn't wait is the tick task 0x0C0EF43C (card service, then the 100 ms tick once the card is
+  ready). The update code shows its texts itself (0x0C0F0658), no page. So: a build whose new code runs only in
+  the UI and sample tasks, or behind a "first page shown" test in the tick, can always be replaced from a card with
+  an update file, whatever that code does; what a card can't fix is a fault before the update check (reset code,
+  static constructors, task start-up, the tick's ungated part).
+  - chop_tick therefore starts with `if (!CURPAGE) return mute_tick(...)` (before it only a compare and one byte
+    store). Everything else of chop mode is in the UI task (menu) or the sample task (command, reset / erase /
+    copy hooks, the save's table check).
+  - Before the update check, Roland's code holds an address inside the vtable block only in the 14 constructors'
+    literals; all 14 have the same shape (base constructor 0x0C0BE7E4, which stores the base vtable; then
+    `mov.l vtable,r3; mov.l r3,@r8`, two of them one more store): they store the address and read nothing.
+- A power-on fault of the first B file, found while tracing the above: the first tick runs before Roland loads
+  PAD_INFO (vari_need_load starts at 1), the other tables load against an empty table (all 0, never written), and
+  CHOP.BIN, read then, looked like a bank whose source is gone: the pads' own values were put back and the tables
+  marked unsaved; had Roland's load come more than a second later, the speed / group / pan files would have been
+  written from those emptied tables. Now load_stub stores 2 and CHOP.BIN is read only then (chop_st.need); the
+  start-up tick doesn't touch it. A bank written off at a real load is written off on the card too.
+- Space: the vtable block is a new area `vt` (3340 B: 3196 B code + 76 B data in B, since the slots moved to the
+  heap RAM); CPageTestVer methods 2..3 =
+  `chopv` (280 B; its pool is used by chrl and chrw, which chra calls too: POOL_SPANS + branches allowed from other
+  test page areas). pad_fp moved from the filename helper to vt (the helper holds reval_stub, in bsr range of the
+  save). For REC: chop_pend in chopv, chop_live moved chopv -> chrd, chop_count pand -> led. For only the slices
+  playing: chop_shut in led, chop_count led -> chrf, chop_sum led -> chrx. For several banks and the shared file: see above.
+  For copy: CPageTestMidi methods 0..1 (0x0C0CDD88..0x0C0CDDDB, `chopm`, 84 B, the usual test page method area: slots
+  0x0C12FD14 / 0x0C12FD1C, checks unchanged) hold chop_at; mute_page_refresh and chop_cpath in chra, chop_erase
+  chri, chop_isopen led. About 250 B left in B, in gaps of 24 B at most (vt 12, chopw 24, muteb 24, chrx 20,
+  muted 20, mutea 16, chrm 16, chopv 12, chrf 12, led 8, pand 8, helper 4, chopm 4, ...): the next addition needs
+  more reclaimed space. build.py checks the block's ends, every pointer into it (stock and patched), each new
+  literal's value and load sites, and that nothing lands on the bsr's delay slot.
+- Stages (CHOP_STAGE=A python3 src/tools/build.py ...; default B). A = the menu only: the vtable block in use (the
+  play page's event hook and the menu's display run from it on every event), pan_fill's channel lookup through the
+  pointer table, nothing else: no hook, no pad touched, nothing saved. B = everything above. Unpacked images: A
+  differs from v2.20 only in vt, pand, chopv, led, chra, chrd, chrf, chrx, mutea and two literals (chri, chrw)
+  (chrd, chrf, chrx and mutea since REC, from the link map); B also in chri (chr_request); B from A in those, the four
+  Roland literals, the bsr, the helper, the tick stub's literal, pad_fp's callers' literals, the heap's start
+  word 0x0C138F50 and the FAT open's lookup literal 0x0C0D6D68.
+- Host test test_chop (198 checks) against a model of the Roland parts (table + pointers, head buffers with handles
+  and the reset-on-close, MARK command, save, card): menu zones and texts; request / post / one step per tick;
+  slices' entries, points (also 20000 random regions x 2..12), buffers and handles; Roland's table byte-identical
+  throughout and never reset; speed / group / pan in and out; edits saved and reloaded; fewer slices; another
+  source; another bank; both ways off; refused cases; damaged / short / missing / stale CHOP.BIN; source sample
+  changed; PAD_INFO reloaded mid-way; a lost command; card write order; power-on with the UI not up and with
+  PAD_INFO not loaded yet, the slots' RAM full of garbage; three banks at once, a fourth refused, Roland's save and a
+  power cycle with three, one turned off, its slot reused, one bank's source changed while away; a file system that
+  refuses a second open (every slice opens its source through chop_isopen; outside a slice load the refusal
+  stands; a source above its slices). It found two bugs (an argument evaluation order in the load path, a stale state between
+  Roland's reload and the next tick); the power-on fault above was found by reading the boot code, then added.
+- Review fixes (a review of main..chop-mode before merging): (1) COPY onto the source's pad when it is above its
+  slices was let through; Roland would have written the file every slice plays. chop_xop now refuses a copy onto a
+  slice's pad or the source's (chop_kept(b, 1)). (2) chop_isopen answered "not open" during a slice's COPY too
+  (guard), for any file any task opened; now only while a slice loads (guard && !cfrom). (3) A COPY's chop_set wrote
+  the slot's cur back, up to 100 ms old (the tick refreshes it): chop_xop reads the slices' speed / group / pan
+  into cur first. (4) A source replaced away from the unit by a shorter sample with the same 1-byte fingerprint
+  (1 in 256) would be placed with slices past its data: chop_valid also asks chop_fits (the last slice's end
+  <= the source's data end) and writes the slot off like a changed fingerprint. Tidy: chop_load_pad uses chop_kept;
+  PADPTR is defined once (vari.c), PAD_E uses it; build.py checks chop_st / chop_tab / pan_gl ends with their
+  sizes from nm -S (the old chop_st + 24 and chop_tab-in-vt checks were stale). Tests: test_chop 198 checks.
+- Known limits / to decide: the slices' speed / group / pan sit in VARISPD / MUTEGRP / PAN.BIN under the hidden pads'
+  numbers while a bank is chopped (a card moved to v2.20 or stock shows them on those pads until it comes back);
+  delete and copy on a slice's pad do nothing (Roland's page still says done / error); a chopped bank can also be
+  made chromatic (the keys then play the chromatic source, which can be a slice); a slice shortened below one block
+  with START/END goes silent until lengthened and reloaded (re-slice or power cycle). From the review, left as they
+  are:
+  - Auto-save window: Roland's PAD_INFO auto-save (0x0C08A700) runs in the tick task; its table check points every
+    pad back at its own entry and reval_stub puts the slices back right after. A slice's note or head-buffer refill
+    in the sample task in that window (microseconds) would use the hidden pad's points with the source's file. A fix
+    would make the check skip the slices' pads, or run the save in the sample task.
+  - Request race: the tick task writes a turn-off request (r_src / r_mode / go) for a source whose sample changed
+    while the UI task writes a REC-confirmed one; at the same instant one is lost. Only with a sample changing under
+    a chopped bank (a card swap) at the moment REC is pressed. A fix: a separate request for the tick's turn-off.
+  - Write order with the card busy: the 250 ms head start puts CHOP.BIN before the other files after a chop, but
+    while R_CARDOK is false every timer waits, and when it comes back mute_tick (called first) writes before CHOP.BIN.
+    Matters only with power lost between those writes. A fix: hold the other files while CHOP.BIN is early-dirty.
+  - Loading speed: one head buffer per 100 ms tick (12 slices ~1.2 s, 3 banks at power-on ~3.6 s). chop_cmd could
+    post the next command itself while pads are left, if the sample task's other work allows.
+- If a test build misbehaves after it has started (freezes on a button, a pad, a menu): power off, put the
+  official or the v2.20 `sp404sx_up.bin` on a card, power on with it and touch nothing: the updater runs before any
+  of the new code.
+- To check on hardware, A (first; the unit must boot and behave as v2.20): boot with and without a card; play page
+  buttons and knobs; SHIFT + MARK menu: CTRL 1 as before, CTRL 2 `OFF` / `EqL` (is `EqL` readable?), CTRL 3 `C 2` ..
+  `C12`, MARK blinks and closes, REC blinks once CTRL 2 is at `EqL` (is it the REC light?), REC then closes
+  without opening sampling, REC with nothing blinking opens sampling; SHIFT + MARK + CANCEL closes; mute groups, pan (mono and stereo pads), varispeed,
+  chromatic mode as before.
+- To check on hardware, B (with a backup of the card): boot; MARK alone still sets points; chop a stereo and a mono
+  sample into 2, 8, 12 with REC (MARK in the menu sets no point): every slice's pad plays (the unit's first try:
+  only pad 1); a source on pad 8 into 2; 8 then 4 with the source on pad 6; pads above the slices silent from the pads and
+  MIDI, patterns still play them; EqL on such a pad: REC doesn't blink; X.ON on the main screen (readable?), C.ON
+  if the bank is chromatic too, also right after its bank button (C.ON for a chromatic bank in A and B too);
+  chromatic menu (A and B): CTRL 1 only the channel (never OFF), CTRL 2 OFF / MON at once, MON on again on CTRL 1's
+  channel, SHIFT + TIME/BPM + CANCEL still off; pan turned quickly while a mono and a stereo pad play: no popping;
+  a busy pattern with many panned pads: no dropouts;
+  in the menu the bank's pads play and keep it open, CTRL 1 sets the pressed slice's
+  group; COPY with a slice as the source to an empty pad of another bank: the new pad plays the slice, with its
+  speed / group / pan, also after chop mode is turned off and after a power cycle; the chopped bank silent ~1 s then
+  as before; the same from a bank whose hidden pad under that slice is empty, and one where it has a sample; COPY of
+  the chopped sample's own pad; copy onto a slice and exchange still refused; each pad plays its slice at once, several at a time, with the source's speed and pan; the
+  other pads of the bank silent for a moment only while loading; a pattern with the slices; MIDI; edit a slice's
+  start / end / level, GATE, LOOP, REVERSE, power cycle: still there; fewer slices: pads above are their own samples
+  again; three banks chopped at once (a fourth: REC doesn't blink), each playing its own slices, power cycle: all
+  three back, one off: the others stay; a long session with sampling, resampling, patterns and effects (does anything
+  misbehave? Roland's heap is 4 KB smaller); OFF by CTRL 2 and by SHIFT + MARK + CANCEL: the bank exactly as before (samples, points,
+  speed, group, pan); PAD_INFO.BIN on a computer unchanged by all of it; delete / copy / exchange on slices refused,
+  on other pads as before; sampling and resampling into another bank, and into a free pad of the chopped bank above
+  the slices; resampling the slices; a long streamed source at high varispeed; card pulled and re-inserted while
+  chopped; other voices playing while a bank is chopped (dropouts?).
+

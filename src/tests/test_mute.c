@@ -84,6 +84,8 @@ static int job_copy_tick(void){ job_copy(); ticks(1); return 0; }   /* the backg
 static void refresh(void){ shbuf[0]=0; mute_page_refresh(0, mock_pg); }
 
 int main(){
+  chop_st.init = 1;                              /* (build B: the first tick past the UI guard has cleared chop mode's slots) */
+  { unsigned *w = (unsigned*)(padinfo+26*32); w[1]=400000; w[2]=512; w[3]=400000; }   /* pad 26: a sample chop mode's menu can cut */
   /* ---- opening */
   mock_cur=-1; mock_shift=1;
   CHECK(btn(BTN_MARK,1) && !mute_st.open, "SHIFT + MARK with no current pad: Roland's, no menu");
@@ -123,7 +125,8 @@ int main(){
 
   /* ---- refresh: Roland's, then the menu over it */
   refreshes=0; mock_led[LED_MARK]=0; refresh();
-  CHECK(refreshes==1 && shbuf[0]=='M' && mock_led[LED_MARK]==2, "refresh: Roland's first, then the menu text and MARK blinking");
+  CHECK(refreshes==1 && shbuf[0]=='C' && mock_led[LED_MARK]==2, "refresh: Roland's first, then the menu text (the knob last turned: CTRL 3, chop mode's slices) and MARK blinking");
+  knob(0, 70); refresh(); CHECK(shbuf[0]=='M', "  CTRL 1 turned again: the group again");
 
   /* ---- pads and buttons while open */
   mock_bank=2;                                   /* pad 26 = bank C pad 3 */
@@ -150,6 +153,22 @@ int main(){
   open_menu(26); btn(BTN_MARK,0);
   mock_shift=1; CHECK(!btn(BTN_MARK,1) && !mute_st.open, "SHIFT + MARK in the menu: closes it"); mock_shift=0;
   btn(BTN_MARK,0);
+
+  /* chop mode's confirmation: REC blinks once there is something to confirm, and confirms (build A: nothing to do) */
+  open_menu(26); btn(BTN_MARK,0);
+  CHECK(mock_led[LED_REC]==0, "menu open: REC doesn't blink");
+  knob(1,100); CHECK(mock_led[LED_REC]==2, "  CTRL 2 to EqL: REC blinks");
+  CHECK(!btn(BTN_REC,1) && !mute_st.open && mock_led[LED_REC]==0 && mock_led[LED_MARK]==0 && chop_st.go==(CHOP_FULL?1:0),
+        "  REC: confirmed (build A: nothing requested), menu closes, not passed to Roland");
+  CHECK(!btn(BTN_REC,0) && btn(BTN_REC,1) && btn(BTN_REC,0), "  its release is taken, the next REC is Roland's");
+  chop_st.go=0;
+  open_menu(26); btn(BTN_MARK,0);
+  CHECK(btn(BTN_REC,1) && !mute_st.open && last.id==BTN_REC, "REC with nothing to confirm: menu closes, Roland gets REC (sampling)");
+  CHECK(btn(BTN_REC,0), "  and its release");
+  open_menu(26); knob(1,100);                    /* MARK still held from opening */
+  CHECK(!btn(BTN_REC,1) && !btn(BTN_MARK,0) && !btn(BTN_REC,0), "REC confirming with MARK still held: both releases are taken (no start / end point)");
+  CHECK(btn(BTN_MARK,1) && btn(BTN_MARK,0) && btn(BTN_REC,1) && btn(BTN_REC,0), "  after that MARK and REC are Roland's");
+  chop_st.go=0;
 
   open_menu(26); btn(BTN_MARK,0);
   { int r=0; chr_page_enter(0, mock_pg); r=mute_st.open; CHECK(!r, "play page entered again: menu closed"); }

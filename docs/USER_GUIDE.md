@@ -66,26 +66,26 @@ semitone higher, up to pad 12 (+11). Empty pads in the bank play too.
 
 | Control | Display | Sets |
 |---|---|---|
-| CTRL 1 | `OFF`, `C 1` … `C16` | MIDI channel for this bank. Only channels that are free are offered (not the SP-404SX/A's own two MIDI channels: its channel for banks A–E and the next one for banks F–J; not another chromatic bank's). Fully left = `OFF`: the bank goes back to normal pads. |
-| CTRL 2 | `MON` | Mono playback (poly will be added later) |
+| CTRL 1 | `C 1` … `C16` | MIDI channel for this bank. Only channels that are free are offered (not the SP-404SX/A's own two MIDI channels: its channel for banks A–E and the next one for banks F–J; not another chromatic bank's). Picking a channel never turns the bank on or off. |
+| CTRL 2 | `OFF`, `MON` | Fully left (the left third) = `OFF`: the bank goes back to normal pads at once. `MON` = on, mono playback (poly will be added later); turning it back to `MON` uses CTRL 1's channel, or the first free one if another bank has taken it meanwhile. |
 | CTRL 3 | `o-2` … `o 2` | Octave of the 12 pads: two octaves down to two octaves up |
 
 Press **TIME/BPM** to leave the menu (SHIFT + TIME/BPM in the menu keeps it open and turns the bank back on if it
-is `OFF`). With CTRL 1 at `OFF`, pressing another pad also leaves
+is `OFF`). With CTRL 2 at `OFF`, pressing another pad also leaves
 it, as on the TIME/BPM page; while the bank is chromatic, pads in the menu just play. To change the settings later, play a pad of that bank and press
 SHIFT + TIME/BPM again; opening the menu on a different pad of the bank makes that pad the source.
 
 ### Turning it off
 
 Hold **SHIFT + TIME/BPM** (the menu opens) and, while still holding both, press **CANCEL**. The bank goes back to
-normal pads and you're back on the main screen. You can also turn CTRL 1 fully left in the menu (`OFF`) and then
+normal pads and you're back on the main screen. You can also turn CTRL 2 fully left in the menu (`OFF`) and then
 press TIME/BPM to leave. The setting is saved. To turn it on again, play one of the bank's pads and press
 SHIFT + TIME/BPM (or, with the menu still open at `OFF`, press SHIFT + TIME/BPM there).
 
 ### Playing
 
 - **Pads:** the bank's 12 pads, as above, on the main screen, the TIME/BPM page and while resampling (`RDY` /
-  `REC`). The main screen shows `C.ON` while you're on a chromatic bank.
+  `REC`). The main screen shows `C.ON` when you select a chromatic bank and after each key you play.
 - **MIDI:** on the bank's channel, note 60 (middle C) plays the sample at its own pitch; every note up or down
   is a semitone. The highest note that can play is B6 (note 95, about 7.5× speed); notes above it are silent.
   Low notes go all the way down to note 0 (very slow and dark). The octave setting applies to the pads only.
@@ -138,9 +138,9 @@ Play a pad, then press **SHIFT + MARK** on the main screen: the menu opens for t
 | Control | Sets |
 |---|---|
 | CTRL 1 | The pad's group: fully left `OFF` (no group), then `M 1` … `M10` turning right |
-| CTRL 2, CTRL 3 | Nothing yet (reserved); the effects don't move while the menu is open |
+| CTRL 2, CTRL 3 | Chop mode (below); the effects don't move while the menu is open |
 
-- **MARK** closes the menu.
+- **MARK** closes the menu. A chop mode change is confirmed with **REC** instead (see below).
 - **The pad you're editing** plays as usual and the menu stays open.
 - **Any other pad or button** closes the menu and then does what it normally does.
 - MARK on its own still sets start / end points as on the stock SP-404SX/A.
@@ -152,6 +152,93 @@ back at power-on. Like the speeds, a group follows the **sample**: **copy** give
 **exchange** swaps the groups with the samples, and **deleting, recording over or importing** onto a pad clears
 its group. With another card, or samples changed on a computer, a pad whose sample isn't the one its group was
 set with comes up with no group.
+
+## Chop mode (test builds only, not in a release yet)
+
+Chop mode cuts one sample into **2 to 12 equal slices** and puts them on pads 1 to 12 of the sample's bank, in
+order. Nothing is copied and nothing is changed: the sample, its start / end points and the other samples of the
+bank stay as they are on the card. While a bank is chopped, the samples on the slices' pads are hidden; they come
+back, with their settings, when chop mode is turned off. Up to three banks can be chopped at once.
+
+### Chopping a sample
+
+1. Play the pad, then press **SHIFT + MARK**: the menu opens (the same menu as the mute groups) and MARK blinks.
+2. Turn **CTRL 2** to the right: the display changes from `OFF` to `EqL` (equal slices).
+3. Turn **CTRL 3** to the number of slices: `C 2` … `C12`. **REC blinks**: there is a change to confirm.
+4. Press **REC**. About a tenth of a second per slice later, pads 1 to n of the bank play the slices.
+
+The sample is cut **between its start and end points** (the whole sample if you never set them). The pads above
+the last slice keep their own samples but don't play while the bank is chopped (see below).
+
+Each slice must be at least about a twentieth of a second long (a tenth for a mono sample), so a short sample can't
+be cut into as many slices: **CTRL 3 stops at the most the sample has room for** (for example `C10`; turning further
+right stays there). A sample too short for even 2 slices shows `C--`, and REC doesn't blink.
+
+REC blinks only while pressing it would change something; turning the knobs back to the current setting stops
+it. Closing the menu any other way (MARK, another pad, another button) changes nothing. While REC isn't blinking,
+REC closes the menu and opens sampling as usual.
+
+### Playing and editing slices
+
+Each slice is a pad like any other: slices can sound together (up to the usual 12 voices), play from patterns
+and MIDI, and can be resampled. A slice starts with **LOOP off** and with the GATE setting, speed (varispeed), mute
+group and pan of the sample it was cut from; each of these can then be changed per slice. Chopping again resets
+them the same way.
+
+As in a chromatic bank, **only the slices play** from the pads and from MIDI on the SP-404SX/A's own channel: the
+pads above the last slice are silent, even those with a sample of their own, until chop mode is turned off.
+Pattern playback still plays every pad (patterns record pads, as with chromatic mode).
+
+The main screen shows `X.ON` when you come to it on a chopped bank, when you select the bank with its bank button,
+and after each pad you press there (`C.ON` if the bank is also chromatic).
+
+**In the menu** (SHIFT + MARK on a pad of a chopped bank), the bank's pads play and the menu stays open, as the
+keys of a chromatic bank do in its menu. A slice you press becomes the pad the menu edits, so CTRL 1 sets that
+slice's mute group; a slice count you have dialled with CTRL 3 stays, and REC keeps blinking. Any other button, or a
+pad of a bank that isn't chopped, closes the menu.
+
+A slice's **start and end points and level** are edited with START/END/LEVEL and MARK exactly as on a normal pad.
+Edits stay until you chop again: open the menu on one of the slices, turn CTRL 3 (REC blinks) and press REC. This
+works with the same number of slices too: touch CTRL 3, leave it on the number shown, and press REC to put every slice
+back to an even split (points, level, GATE, LOOP, speed, mute group and pan all as freshly chopped). If you only turn
+CTRL 2 away and back, REC doesn't blink; MARK closes the menu without changing anything.
+
+### Turning it off
+
+- Open the menu on one of the slices, turn **CTRL 2** fully left (`OFF`) and press **REC** (it blinks), or
+- on any pad of the chopped bank, hold **SHIFT + MARK** (the menu opens) and press **CANCEL**.
+
+The bank's pads play their own samples again, with their own points, speed, mute group and pan.
+
+One sample can be chopped per bank: to chop another sample of a chopped bank, turn chop mode off first. Up to
+three banks can be chopped at once, each with its own slices; with three chopped, REC doesn't blink for a fourth
+until one of them is turned off. Turning one bank off leaves the others chopped.
+
+### Copying a slice to another pad
+
+Use COPY as usual with a slice as the pad to copy from and an empty pad to copy to. The new pad is an ordinary
+sample that plays the slice: it holds a copy of the whole sample with the slice's start and end points, level,
+GATE and LOOP, and the slice's speed, mute group and pan. It stays when chop mode is turned off, and its points
+can be moved with START/END like any pad's. Each copy takes as much room on the card as the whole sample.
+
+The chopped bank is silent for about a second after the copy, while its slices are loaded again. Copying the
+chopped sample's own pad works the same way and gives a copy of the whole sample.
+
+### What you can't do with slices
+
+- **Delete** and **exchange** do nothing on a slice's pad or on the pad of the sample that is chopped, and you
+  can't **copy onto** either of them (copying onto the chopped sample's pad would overwrite what the slices play).
+  Turn chop mode off first.
+- You can't sample or resample onto a slice's pad (like any pad that isn't empty). Free pads above the last slice
+  can be sampled into as usual (they play once chop mode is off).
+
+### Saving
+
+The chopped bank, its slices and their edits are saved on the card in `/ROLAND/SP-404SX/SMPL/CHOP.BIN` and come
+back at power-on. If the chopped sample is replaced while the card is away, chop mode is off at the next power-on.
+Roland's own `PAD_INFO.BIN` is never changed by chop mode. While a bank is chopped, the files for speed, mute
+groups and pan hold the slices' values for the slices' pads; the pads' own values are kept in `CHOP.BIN` and
+restored when chop mode is turned off, so turn it off before using the card with other firmware.
 
 ## Pan
 
@@ -177,6 +264,8 @@ How it sounds:
 - **Balance:** panned left, the right side goes down (silent at `L50`) and the left side stays as it is; panned right,
   the mirror. Nothing gets louder, so panning never clips.
 - **`C` is untouched:** a pad at `C` plays bit-for-bit as on the stock SP-404SX/A.
+- **Turning CTRL 3 while a pad plays:** the pan glides to the new position over about a tenth of a second, so it moves
+  smoothly with no clicks. A new note starts straight at its pad's pan.
 - **Stereo and mono pads:** a mono pad that is panned when it starts plays as a two-channel voice. If you change a
   mono pad's pan while it plays, the change applies from its next start.
 - **Everywhere the pad plays:** pads, MIDI, pattern playback and resampling (the recording is panned), together with

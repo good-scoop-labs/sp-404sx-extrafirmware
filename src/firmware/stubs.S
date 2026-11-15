@@ -1,5 +1,8 @@
 /* Entry stubs (in the free 1 KB at 0x0C080400). Roland's ABI keeps PR, MACH, MACL across calls;
    GCC treats MACH/MACL as scratch, so every entry from Roland code saves them. */
+#ifndef CHOP_FULL
+#define CHOP_FULL 1              /* 0: test build A of chop mode, the menu only (none of its hooks) */
+#endif
         .section .entry,"ax"
         .global _start
 _start:
@@ -103,7 +106,11 @@ load_stub:                       /* run Roland's load, THEN flag a reload for th
         jsr     @r0
         nop
         mov.l   .Lneed_load,r1
+#if CHOP_FULL
+        mov     #2,r2            /* 2: Roland's own load (chop mode reads CHOP.BIN only after it); the start-up value is 1 */
+#else
         mov     #1,r2
+#endif
         mov.l   r2,@r1
         lds.l   @r15+,pr
         rts
@@ -131,7 +138,11 @@ tick_stub:
 .Lload_orig:    .long 0x0C08A68C
 .Lneed_load:    .long vari_need_load
 .Ltick_orig:    .long 0x0C08A700
+#if CHOP_FULL
+.Lc_tick:       .long chop_tick     /* around mute_tick, chr_tick, vari_tick */
+#else
 .Lc_tick:       .long mute_tick     /* then chr_tick, vari_tick */
+#endif
         .global load_stub, tick_stub, persist_lits_end
 persist_lits_end:
 
@@ -242,7 +253,11 @@ chr_lits2:
 .Lpen_orig:     .long 0x0C0C5250
 .Lc_pref:       .long mute_page_refresh /* chr_page_refresh, then the mute menu */
 .Lpref_orig:    .long 0x0C0C53F4
+#if CHOP_FULL
+.Lc_xop:        .long chop_xop      /* not with a chopped bank's slices; then vari_xop */
+#else
 .Lc_xop:        .long vari_xop      /* speed, mute group and pan follow the sample */
+#endif
 .Lxcopy_orig:   .long 0x0C087A64
 .Lxexch_orig:   .long 0x0C087DEC
 chr_lits2_end:
@@ -306,3 +321,83 @@ pan_lits:
 .Lvstart_orig:      .long 0x0C0963AC
 pan_lits_end:
         .global pan_enter_stub, pan_refresh_stub, vstart_stub, pan_lits, pan_lits_end
+
+#if CHOP_FULL
+/* ---- chop mode (placed in the factory test pages' vtable area). Roland's original function is passed as the next
+   argument: PAD_INFO entry reset from the head buffer's close (pad, reset), delete's erase (pad, erase), the MARK
+   command's handler (event, handler), the FAT open's open-file lookup (vol, cluster, out, lookup), the copy worker's file name (buf, pad, name). */
+        .section .text.chopstubs,"ax"
+        .balign 2
+isopen_stub:                            /* the FAT open's "open already?" lookup (vol, cluster, out), orig in r7 */
+        mov.l   .Lisopen_orig,r7
+        mov.l   .Lc_isopen,r0
+        bra     8f
+        nop
+path_stub:                              /* the copy worker's file name (buf, pad), orig in r6 */
+        mov.l   .Lpath_orig,r6
+        mov.l   .Lc_cpath,r0
+        bra     8f
+        nop
+reset_stub:
+        mov.l   .Lreset_orig,r5
+        mov.l   .Lc_reset,r0
+        bra     8f
+        nop
+erase_stub:
+        mov.l   .Lerase_orig,r5
+        mov.l   .Lc_erase,r0
+        bra     8f
+        nop
+cmd_stub:
+        mov.l   .Lcmd_orig,r5
+        mov.l   .Lc_cmd,r0
+8:      sts.l   pr,@-r15
+        sts.l   mach,@-r15
+        sts.l   macl,@-r15
+        jsr     @r0
+        nop
+        lds.l   @r15+,macl
+        lds.l   @r15+,mach
+        lds.l   @r15+,pr
+        rts
+        nop
+        .balign 4
+.Lc_reset:      .long chop_reset
+.Lreset_orig:   .long 0x0C089BFC
+.Lc_erase:      .long chop_erase
+.Lerase_orig:   .long 0x0C0954A0
+.Lc_cmd:        .long chop_cmd
+.Lcmd_orig:     .long 0x0C088D78
+.Lc_isopen:     .long chop_isopen
+.Lisopen_orig:  .long 0x0C0DB59C
+.Lc_cpath:      .long chop_cpath
+.Lpath_orig:    .long 0x0C0953FC
+        .global reset_stub, erase_stub, cmd_stub, isopen_stub, path_stub
+
+/* ---- chop mode: Roland's PAD_INFO save (0x0C089DE4) first runs its table check 0x0C089C44 (no arguments), which
+   points every pad back at its own entry; its bsr at 0x0C089E1A comes here instead (the dead filename helper, in
+   bsr range): the check, then chop_repoint() puts the slices' pads back on their entries. */
+        .section .text.helper,"ax"
+        .balign 2
+reval_stub:
+        sts.l   pr,@-r15
+        sts.l   mach,@-r15
+        sts.l   macl,@-r15
+        mov.l   .Lreval_orig,r0
+        jsr     @r0
+        nop
+        mov.l   r0,@-r15
+        mov.l   .Lc_repoint,r0
+        jsr     @r0
+        nop
+        mov.l   @r15+,r0
+        lds.l   @r15+,macl
+        lds.l   @r15+,mach
+        lds.l   @r15+,pr
+        rts
+        nop
+        .balign 4
+.Lreval_orig:   .long 0x0C089C44
+.Lc_repoint:    .long chop_repoint
+        .global reval_stub
+#endif

@@ -11,8 +11,10 @@
      (free ones only), CTRL 2 MON (poly to come), CTRL 3 octave -2..+2. Any number of banks at once. Keys work on the play
      page, the TIME/BPM page and while resampling (RDY / REC); elsewhere the pads play as stock. Saved in
      CHROMA.BIN; a bank turns off when its source sample changes.
+   - Mute groups (SHIFT + MARK menu, CTRL 1), pan (SHIFT + START/END/LEVEL menu, CTRL 3), and chop mode (the
+     SHIFT + MARK menu's CTRL 2 / CTRL 3: equal slices of a sample over its bank's pads; chop.c, included below).
    Placement (see link.ld and src/tools/build.py): the free 1 KB above the vector table, Roland's hidden PAD_INFO
-   debug dump, two unreferenced Roland routines, and methods of the disabled factory test pages.
+   debug dump, two unreferenced Roland routines, and methods and vtables of the disabled factory test pages.
    Every Roland function called from here is named by its address in the official 1.07 image. */
 
 typedef signed char s8;
@@ -85,6 +87,8 @@ struct chr chr_st SECT(".chrdata");
 /* 2^(k/12) - 1 in Q16 for k = 0..11 */
 static const u16 chr_semi[12] SECT(".rodata.chr") = { 0, 3897, 8026, 12400, 17034, 21944, 27146, 32657, 38496, 44682, 51236, 58179 };
 static const char chr_on_s[] SECT(".rodata.chr") = "C.ON";
+static const char chop_on_s[] SECT(".rodata.chr") = "X.ON";      /* chop mode's, shown the same way */
+static int chop_at(int pad);
 static const char chr_mon_s[] SECT(".rodata.chr") = "MON";
 static int chr_menu(struct page *p);
 static int chr_padkey(struct event *e);
@@ -99,6 +103,10 @@ static unsigned char pad_fp(int pad);
 struct mute { u32 magic; unsigned char g[120], open, pad, eat; char txt[4]; volatile int dirty; };
 struct mute mute_st SECT(".mutedata");
 static void mute_choke(int pad);
+static void mute_show(void);
+#ifndef CHOP
+#define CHOP(n) __attribute__((noinline, section(".text.chop" #n)))   /* the factory test pages' vtable area (link.ld) */
+#endif
 
 /* ------------------------------------------------------------------ pan (state) */
 #ifndef PAN
@@ -366,16 +374,18 @@ CHR(knob) static void chr_knob(int id, int v) {
     struct cbank *c = &chr_tab.b[chr_st.mb];
     u32 old = *(u32 *)c;
     if (v < 0) v = 0;
-    if (id == 0) {                                  /* OFF fully left, then the free channels */
-        int i = (v * (chr_free(chr_st.mb, -1) + 1)) >> 7;
-        if (!i) chr_off(c);
-        else {
-            c->ch = (unsigned char)chr_free(chr_st.mb, i - 1);
+    int n, b = chr_st.mb;
+    if (id == 0) {                                  /* the bank's channel, among the free ones; on / off stays */
+        if ((n = chr_free(b, -1)) != 0) c->ch = (unsigned char)chr_free(b, (v * n) >> 7);
+    } else if (id == 1) {                           /* OFF in the left third (as chop mode's CTRL 2), then MON */
+        c->mode &= 7;                               /* mono only for now (poly: later); bit 3 stays clear */
+        if (v < 43) chr_off(c);
+        else if (!c->src && (n = chr_used(c->ch, b) ? chr_free(b, 0) : c->ch) >= 0) {
+            c->ch = (unsigned char)n;               /* on again: CTRL 1's channel, or the first free one if taken */
             c->src = (unsigned char)(chr_st.mpad + 1);
             c->fp = pad_fp(chr_st.mpad);
         }
-    } else if (id == 1) c->mode &= 7;                 /* mono only for now (poly: later); bit 3 stays clear */
-    else c->mode = (unsigned char)((c->mode & 8) | ((v * 5) >> 7));                   /* 5 zones: -2..+2 */
+    } else c->mode = (unsigned char)((c->mode & 8) | ((v * 5) >> 7));                   /* 5 zones: -2..+2 */
     chr_st.mk = (unsigned char)id;
     if (*(u32 *)c != old) chr_st.dirty = 1;
 }
@@ -385,13 +395,12 @@ CHR(show) static void chr_show(void) {
     const char *s;
     char *t;
     int n;
-    if (chr_st.mk == 1) s = chr_mon_s;
+    if (chr_st.mk == 1) s = c->src ? chr_mon_s : STR_OFF;
     else if (chr_st.mk == 2) {                      /* o-2 .. o 2 */
         n = (c->mode & 7) - 2;
         s = t = show_num('o', n < 0 ? -n : n);
         if (n < 0) t[1] = '-';
-    } else if (!c->src) s = STR_OFF;
-    else s = show_num('C', c->ch + 1);              /* C 1 .. C16 */
+    } else s = show_num('C', c->ch + 1);            /* C 1 .. C16, on or off */
     R_SHOWS(s, 1);
 }
 /* Display hook of the TIME/BPM page: open the menu if SHIFT + TIME/BPM asked for it, then draw it. A mode 9 left
@@ -412,7 +421,7 @@ CHR(menu) static int chr_menu(struct page *p) {
    menu closes for the main screen, as TIME/BPM does (issue #2). Any other CANCEL goes to Roland. */
 CHR(cancel) static int chr_cancel(struct event *e) {
     if (!e->val || !R_HELD(BTN_SHIFT) || !R_HELD(BTN_BPM)) return 0;
-    chr_knob(0, 0);
+    chr_knob(1, 0);                                 /* CTRL 2 fully left: OFF */
     chr_st.menu = 0;
     R_SETPAGE(0, 1);
     return 1;
@@ -444,29 +453,36 @@ CHR(padkey) int chr_holdget(int id, int pad, getfn orig) {
     return orig(id, pad);
 }
 /* Play page event hook (after the mute group menu's, mute_page_event): SHIFT + TIME/BPM / SHIFT + START/END/LEVEL ask
-   the TIME/BPM page that Roland is about to open for the chromatic (1) / pan (2) menu; any other press: neither. */
+   the TIME/BPM page that Roland is about to open for the chromatic (1) / pan (2) menu; any other press: neither. A
+   bank button (25..30, Roland's button -> LED table) asks for the new bank's C.ON / X.ON on the next refresh. */
 typedef int (*evfn)(void *page, struct event *e);
 CHR(pageevent) int chr_page_event(void *page, struct event *e, evfn orig) {
-    if (e->type == 0 && e->val)
+    if (e->type == 0 && e->val) {
         chr_st.want = !R_HELD(BTN_SHIFT) || FWDMODE ? 0 : e->id == BTN_BPM ? 1 : e->id == BTN_SEL ? 2 : 0;
+        if ((unsigned)(e->id - 25) < 6) chr_st.show = 1;
+    }
     return orig(page, e);
 }
 /* Play page enter and refresh hooks (UI task): C.ON when the bank shown is chromatic, drawn on the first refresh
-   after entering the page and after each chromatic note; Roland's own texts still appear in between. */
+   after entering the page and after each chromatic note; Roland's own texts still appear in between. X.ON the same
+   way when the bank is chopped and not chromatic (chop.c; chop_shut asks for it after each pad of the bank). */
 typedef int (*pgfn)(void *page);
 CHR(pageenter) int chr_page_enter(void *page, pgfn orig) {
     int r = orig(page);
     chr_st.show = 1;
     chr_st.menu = 0;
     mute_st.open = 0;
-    mute_st.eat = 0;                                /* a MARK release owed to the mute menu went elsewhere */
+    mute_st.eat = 0;                                /* a MARK / REC release owed to the mute menu went elsewhere */
     return r;
 }
 CHR(pagerefres) int chr_page_refresh(void *page, pgfn orig) {
     int r = orig(page), b;
     if (chr_st.show) {
         b = R_GET(P_BANK, -1);
-        if (b >= 0 && b < 10 && chr_tab.b[b].src) R_MSG(chr_on_s);
+        if (b >= 0 && b < 10) {
+            const char *m = chr_tab.b[b].src ? chr_on_s : chop_at(b * 12) >= 0 ? chop_on_s : 0;
+            if (m) R_MSG(m);
+        }
     }
     chr_st.show = 0;
     return r;
@@ -482,9 +498,17 @@ CHR(keydown) static int chr_keydown(int b, int pad) {
     chr_st.show = 1;
     return chr_tab.b[b].src - 1;
 }
+#if !defined(CHOP_FULL) || CHOP_FULL
+int chop_shut(int pad);                             /* chop.c: a pad of a chopped bank above its slices */
+#endif
 CHR(request) int chr_request(void *q, int kind, int pad, int vel) {
     int b = -1, r;
-    if (kind == K_PANEL || kind == K_MIDI) b = chr_keyof(pad);
+    if (kind == K_PANEL || kind == K_MIDI) {
+        b = chr_keyof(pad);
+#if !defined(CHOP_FULL) || CHOP_FULL
+        if (b < 0 && chop_shut(pad)) return 0;      /* chop mode: only the slices play, as only a chromatic bank's keys */
+#endif
+    }
     if (b >= 0) pad = chr_keydown(b, pad);
     r = R_PLAYREQ(q, kind, pad, vel);
     chr_st.pend = 0;
@@ -597,9 +621,12 @@ CHR(ratio) static u32 chr_ratio(int pad, u32 r) {
    SHIFT + MARK on the play page opens a menu over it for the current pad (the last pad played): CTRL 1 sets its
    group, OFF fully left, then 1..10; the display shows OFF / M 1 .. M10 and MARK blinks. MARK closes it; the pad it
    edits plays and keeps it open; any other pad or button closes it and does what it does. Groups are saved in
-   MUTEGRP.BIN (below). Roland's button -> LED table (0x0C138B74): MARK = button 36, LED 18. */
+   MUTEGRP.BIN (below). Roland's button -> LED table (0x0C138B74): MARK = button 36, LED 18. CTRL 2 / CTRL 3 in the
+   menu are chop mode's (chop.c); REC confirms them (button 32, LED 64; on the play page it opens sampling, page 4). */
 #define BTN_MARK 36
 #define LED_MARK 18
+#define BTN_REC  32
+#define LED_REC  64
 #ifndef R_LED
 #define R_LED ((void (*)(int led, int v))0x0C0AD8F4)   /* LED: 0 off, 1 on, 2 blink */
 #endif
@@ -612,48 +639,12 @@ MUTE(num) static char *show_num(int c, int n) {
     t[0] = (char)c; t[1] = d ? (char)('0' + d) : ' '; t[2] = (char)('0' + n); t[3] = 0;
     return t;
 }
-/* The menu's display and LED: the edited pad's group (OFF, M 1 .. M10), MARK blinking. */
-MUTE(show) static void mute_show(void) {
-    int g = mute_st.g[mute_st.pad];
-    R_SHOWS(g ? show_num('M', g) : STR_OFF, 1);
-    R_LED(LED_MARK, 2);
-}
 MUTE(close) static void mute_close(void) {
     mute_st.open = 0;
     R_LED(LED_MARK, 0);
+    R_LED(LED_REC, 0);
 }
-/* Play page event hook (pev_stub), before chromatic mode's and Roland's. SHIFT + MARK opens the menu for the
-   current pad; the MARK press that opens or closes it and its release are taken (Roland would start or end setting
-   the pad's start / end points with them). In the menu: knobs are its own (CTRL 1: OFF, then groups 1..10); MARK
-   closes it; the edited pad plays as usual; any other pad or button closes it first; releases and SHIFT: Roland's. */
-MUTE(ev) int mute_page_event(void *page, struct event *e, evfn orig) {
-    int id = e->id, pad;
-    if (e->type == 0 && id == BTN_MARK && !e->val && mute_st.eat) { mute_st.eat = 0; return 0; }
-    if (mute_st.open) {
-        if (e->type != 0) {
-            if (e->type == 1 && id == 0) {
-                unsigned char *gp = &mute_st.g[mute_st.pad], g = (unsigned char)(((e->val < 0 ? 0 : e->val) * 11) >> 7);
-                if (*gp != g) { *gp = g; mute_st.dirty = 1; }
-                mute_show();
-            }
-            return 0;
-        }
-        if (e->val && id != BTN_SHIFT) {
-            if (id == BTN_MARK) { mute_close(); mute_st.eat = 1; return 0; }
-            if (!(id >= 1 && id <= 12 && R_GET(P_BANK, -1) * 12 + id - 1 == mute_st.pad)) mute_close();
-        }
-    } else if (e->type == 0 && e->id == BTN_MARK && e->val) {
-        mute_st.eat = 0;                            /* a new press: a release still owed went to another page */
-        if (R_HELD(BTN_SHIFT) && (pad = cur_pad()) >= 0) {
-            mute_st.pad = (unsigned char)pad;
-            mute_st.open = 1;
-            mute_st.eat = 1;
-            mute_show();
-            return 0;
-        }
-    }
-    return chr_page_event(page, e, orig);
-}
+/* The menu's events (mute_page_event) and display (mute_show) are in chop.c, with chop mode's part of the menu. */
 /* Play page refresh hook (pref_stub): Roland's refresh and C.ON, then the menu over them while it's open. */
 MUTE(refresh) int mute_page_refresh(void *page, pgfn orig) {
     int r = chr_page_refresh(page, orig);
@@ -885,7 +876,24 @@ int vari_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn orig) {
    A mono pad plays one channel; one panned when it starts is started as two (pan_channels, vstart_stub) and its right
    channel is made here from the left one (Roland's mono copy fills only L): the near side at MONO_TRIM, the far side
    at MONO_TRIM x the gain. A voice keeps its channel count while it plays (a pad panned from C while it plays is panned
-   from its next start). */
+   from its next start).
+   The pan is read once per fill, Roland's 4096-frame block: applied as it was, a pan moved while a voice plays stepped
+   at every block boundary, ~10 times a second, and each step clicked. Now each voice's two levels glide, frame by
+   frame across the block, from where they were to where the pad's pan is now (pan_gl, a step of 1/PAN_GLIDE of the
+   way per frame: the whole way over a whole block; a block cut short by the sample's end stops part way); a new note
+   starts on its pad's pan. */
+/* A pad's PAD_INFO entry as Roland reaches it, through its pointer table: the pad's own entry in the table, or a
+   slice's while its bank is chopped (chop.c). Host tests without a pointer table: the table's entry. */
+#ifndef PADPTR
+#define PADPTR     ((unsigned char **)0x0C17B14C)       /* Roland: pad -> its PAD_INFO entry (chop.c uses it too) */
+#endif
+#ifndef PAD_E
+#ifdef PADINFO
+#define PAD_E(pad) (PADINFO + (pad) * 32)
+#else
+#define PAD_E(pad) ((const unsigned char *)PADPTR[pad])
+#endif
+#endif
 #ifndef PADINFO
 #define PADINFO  ((const unsigned char *)0x0C179344)
 #endif
@@ -895,31 +903,44 @@ int vari_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn orig) {
 #ifndef MONO_TRIM
 #define MONO_TRIM 32768           /* a panned mono pad's near side, Q15: 32768 = unity, 23170 = -3 dB */
 #endif
+#define PAN_GLIDE 4096            /* Roland's block: a glide's frames (a power of 2: the step is a shift by 12) */
+/* A voice's two levels (left, right) as Q15 << 12 (32768 << 12: as made), and its feeder's cursor after its last fill
+   + 1 (as vari_fill's nxt: 0 never matches; a fill that doesn't start there is a new note, or a loop's restart: on its
+   pan at once). In the RAM taken from Roland's heap, after chop mode's slots (link.ld: .panram): not cleared at
+   power-on, and needn't be (a garbage cursor only makes the first fill start on its pan). */
+int pan_gl[MAXV][3] SECT(".panram");
 /* Voice start (vstart_stub, Roland's 0x0C0963AC with r5 = the pad's channels): the channels to start it with. */
 PAN(vch) int pan_channels(int ch, int pad) {
     return ch == 1 && (unsigned)pad < 120 && pan_tab.v[pad] ? 2 : ch;
 }
 PAN(fill) int pan_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn orig) {
-    int r = vari_fill(obj, L, R, flag, frames, orig), pad = OBJ_I(obj, O_PAD), vi = OBJ_I(obj, O_VOICE), v, n, g;
+    int c = OBJ_I(obj, O_CURSOR), r = vari_fill(obj, L, R, flag, frames, orig), pad = OBJ_I(obj, O_PAD),
+        vi = OBJ_I(obj, O_VOICE), v, n, t0, t1, a0, a1, d0, d1, *a;
     s16 *x;
-    if ((unsigned)pad >= 120) return r;
-    v = pan_tab.v[pad];
-    n = *frames;
-    g = (50 - (v < 0 ? -v : v)) * 655;
-    if (PADINFO[pad * 32 + 22] != 2) {                       /* mono: only a voice started as two channels */
-        if ((unsigned)vi >= MAXV || *(const int *)(*(const char *const *)(VOICES + 24 * vi + 8) + 4) != 2) return r;
-        if (MONO_TRIM < 32768) g = (g * MONO_TRIM) >> 15;
-        for (; n > 0; n--, L++, R++) {
-            int a = *L, b = (a * (short)g) >> 15;
-            if (MONO_TRIM < 32768) a = (a * (short)(MONO_TRIM & 0x7FFF)) >> 15;
-            if (!v) b = a;
-            *L = (s16)(v > 0 ? b : a);
-            *R = (s16)(v > 0 ? a : b);
-        }
-        return r;
+    if ((unsigned)pad >= 120 || (unsigned)vi >= MAXV) return r;
+    x = R;                                                   /* where the right channel is made from */
+    if (PAD_E(pad)[22] != 2) {                               /* mono: only a voice started as two channels */
+        if (*(const int *)(*(const char *const *)(VOICES + 24 * vi + 8) + 4) != 2) return r;
+        x = L;
     }
-    if (!v) return r;                                        /* stereo at centre: untouched */
-    for (x = v < 0 ? R : L; n > 0; n--, x++) *x = (s16)((*x * (short)g) >> 15);
+    a = pan_gl[vi];
+    v = pan_tab.v[pad];
+    t0 = t1 = 32768 << 12;                                   /* the levels this pan asks for */
+    if (v > 0) t0 = (50 - v) * (655 << 12);
+    if (v < 0) t1 = (50 + v) * (655 << 12);
+    if (x == L && MONO_TRIM < 32768) { t0 = ((t0 >> 12) * MONO_TRIM) >> 3; t1 = ((t1 >> 12) * MONO_TRIM) >> 3; }
+    if (c + 1 != a[2]) { a[0] = t0; a[1] = t1; }            /* a new note (or a loop's restart): on its pan */
+    a[2] = OBJ_I(obj, O_CURSOR) + 1;
+    a0 = a[0]; a1 = a[1];
+    d0 = (t0 - a0) >> 12; d1 = (t1 - a1) >> 12;              /* from where the levels are, over the block */
+    a[0] = t0; a[1] = t1;                                    /* there (to within a step after a whole block) */
+    if (x == R && t0 == t1 && !(d0 | d1)) return r;          /* stereo at centre, settled: untouched */
+    for (n = 0; n < *frames; n++) {
+        int l = L[n], m = x[n];                              /* (mono: x is L, read before it is written) */
+        a0 += d0; a1 += d1;
+        L[n] = (s16)((l * (a0 >> 12)) >> 15);
+        R[n] = (s16)((m * (a1 >> 12)) >> 15);
+    }
     return r;
 }
 
@@ -940,8 +961,14 @@ PAN(fill) int pan_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn
 #endif
 static const char vari_path[] __attribute__((section(".rodata.wsp"))) = "/ROLAND/SP-404SX/SMPL/VARISPD.BIN";
 
-/* 1-byte fingerprint of the sample on a pad: data end (= length), channels, format. 0 = empty pad. */
-__attribute__((noinline, section(".text.helper"))) static unsigned char pad_fp(int pad) {
+/* 1-byte fingerprint of the sample on a pad: data end (= length), channels, format. 0 = empty pad. Read from
+   Roland's table itself: a chopped bank's pads keep their own samples there (chop.c). */
+#if !defined(CHOP_FULL) || CHOP_FULL
+CHOP(padfp)                                         /* the dead filename helper now holds reval_stub (stubs.S) */
+#else
+__attribute__((noinline, section(".text.helper")))
+#endif
+static unsigned char pad_fp(int pad) {
     const unsigned char *r = PADINFO + pad * 32;
     u32 end = *(const u32 *)(r + 4);
     if (end <= 512) return 0;
@@ -1159,3 +1186,4 @@ MUTE(tick) int mute_tick(int ret, int ms) {
     return ret;
 }
 
+#include "chop.c"

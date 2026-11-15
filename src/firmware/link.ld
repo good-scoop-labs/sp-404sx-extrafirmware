@@ -33,6 +33,15 @@ MEMORY {
   muted (rx) : ORIGIN = 0x0C0CEFAC, LENGTH = 0x210  /* helpers of the CPageTestVolume methods */
   mutee (rx) : ORIGIN = 0x0C0CE548, LENGTH = 0x1D8  /* helpers of the CPageTestSw methods */
   pand (rx)  : ORIGIN = 0x0C0CF34C, LENGTH = 0x150  /* helpers of CPageTestDevice method 5 (dev) */
+  chopv (rx) : ORIGIN = 0x0C0CECEC, LENGTH = 0x118  /* CPageTestVer methods 2..3 */
+  chopw (rx) : ORIGIN = 0x0C0C01CC, LENGTH = 0xDC   /* helpers of CPageTestDevice methods 0..5 (chrm, dev) */
+  chopm (rx) : ORIGIN = 0x0C0CDD88, LENGTH = 0x54   /* CPageTestMidi methods 0..1 */
+  chopy (rx) : ORIGIN = 0x0C0BDAA8, LENGTH = 0x120  /* helpers called only from chrx / chry / midi / chopz code */
+  chopz (rx) : ORIGIN = 0x0C0BDC4C, LENGTH = 0x54   /* helpers called only from chrx / chry code */
+  /* chop mode: the vtables, type information and texts of the 14 factory test pages (see VT in src/tools/build.py) */
+  vt (rwx)   : ORIGIN = 0x0C12F6B0, LENGTH = 0xD0C
+  /* chop mode's slots and pan's glide state: RAM taken from the bottom of Roland's heap (CHOPRAM in build.py) */
+  chopram (rw) : ORIGIN = 0x0CE33C54, LENGTH = 0x1000
 }
 SECTIONS {
   .entry : { *(.entry) *(.text.cavestubs) *(.text.cave) *(.text.chrok) *(.rodata.cave) . = ALIGN(4); *(.cavedata) . = ALIGN(4); } > cave
@@ -40,15 +49,15 @@ SECTIONS {
   .text : { *(.text.fp) *(.text) *(.text.unlikely*) *(.text.startup*) *(.text.hot*) *(.rodata) *(.rodata.str*) . = ALIGN(4); } > dump
   .persist : { *(.text.persist) . = ALIGN(4); } > os
   .wsp : { *(.rodata.wsp) . = ALIGN(4); } > wsp
-  .helper : { *(.text.helper) . = ALIGN(4); } > helper
+  .helper : { *(.text.helper) *(.text.choplive) . = ALIGN(4); } > helper
   .midi : { *(.text.midi) . = ALIGN(4); } > midi
-  .led : { *(.text.chrpagerefres) *(.text.led) *(.text.muteshow) . = ALIGN(4); } > led
+  .led : { *(.text.chrpagerefres) *(.text.led) *(.text.chopreset) *(.text.chopisopen) . = ALIGN(4); } > led
   .dev : { *(.text.dev) . = ALIGN(4); } > dev
   .chra : { *(.text.panfill) . = ALIGN(4); } > chra
   .chrb : { *(.text.chrratio) . = ALIGN(4); } > chrb
-  .chrd : { *(.text.chrkeyof) *(.text.chrstop) *(.text.chrsave) *(.text.mutedue) *(.text.chrknob) *(.text.chrholdclr) *(.text.chrmenuev) *(.text.chrgate) . = ALIGN(4); } > chrd
+  .chrd : { *(.text.chopknob) *(.text.chrkeyof) *(.text.chrstop) *(.text.chrsave) *(.text.chrknob) *(.text.chrholdclr) *(.text.chrmenuev) *(.text.chrgate) . = ALIGN(4); } > chrd
   .chrf : { *(.text.chrpageevent) *(.text.chrtick) *(.text.panstubs) . = ALIGN(4); } > chrf
-  .chri : { *(.text.muterefresh) *(.text.chrrequest) *(.text.mutenum) . = ALIGN(4); } > chri
+  .chri : { *(.text.chrrequest) *(.text.mutenum) *(.text.choperase) . = ALIGN(4); } > chri
   .chrl : { *(.text.chrkeydown) *(.text.chrpage) *(.text.panvch) . = ALIGN(4); } > chrl
   .chrm : { *(.text.vshow) *(.text.panled) . = ALIGN(4); } > chrm
   .chrp : { *(.text.panpos) . = ALIGN(4); } > chrp
@@ -56,15 +65,23 @@ SECTIONS {
   .chrs : { *(.text.chrrelease) . = ALIGN(4); } > chrs
   .chru : { *(.text.chrfree) *(.text.chrstubs) *(.text.chrplaymask) *(.text.panshow) . = ALIGN(4); } > chru
   .chrv : { *(.text.chrpageenter) *(.text.chrused) *(.text.chrmenu) . = ALIGN(4); } > chrv
-  .chrx : { *(.text.chropen) *(.text.chrload) *(.text.chrcancel) *(.text.chroff) . = ALIGN(4); } > chrx
+  .chrx : { *(.text.chropen) *(.text.chrload) *(.text.chrcancel) *(.text.chroff) *(.text.chopsum) *(.text.chrbankof) . = ALIGN(4); } > chrx
   .chry : { *(.text.chrnote) *(.text.chrcheck) . = ALIGN(4); } > chry
-  .chrw : { *(.text.chrxop) *(.text.chrxset) *(.text.chrshow) *(.text.chrstubs2) *(.text.chrpadkey) *(.text.chrplay) *(.text.chrbankof) . = ALIGN(4); } > chrw
+  .chrw : { *(.text.chrxop) *(.text.chrxset) *(.text.chrshow) *(.text.chrstubs2) *(.text.chrpadkey) *(.text.chrplay) . = ALIGN(4); } > chrw
   .chrg : { *(.rodata.chr) . = ALIGN(4); *(.mutedata) . = ALIGN(4); } > chrg
   .mutea : { *(.text.mutechoke) *(.text.muteclose) *(.text.mutefile) . = ALIGN(4); } > mutea
   .muteb : { *(.pandata) *(.text.panopen) . = ALIGN(4); } > muteb
   .muted : { *(.text.muteload) *(.text.mutetick) . = ALIGN(4); } > muted
   .mutee : { *(.text.mutesave) *(.text.panev) *(.rodata.mute) . = ALIGN(4); } > mutee
-  .pand : { *(.text.muteev) . = ALIGN(4); } > pand
+  .pand : { *(.text.chopshow) *(.text.chopopen) *(.text.chopfits) . = ALIGN(4); } > pand
+  .chopv : { *(.text.chopconfirm) *(.text.chopcount) . = ALIGN(4); } > chopv
+  .chopm : { *(.text.chopat) . = ALIGN(4); } > chopm
+  .chopy : { *(.text.mutedue) *(.text.choppend) *(.text.chopslot) . = ALIGN(4); } > chopy
+  .chopz : { *(.text.muterefresh) *(.text.chopcpath) . = ALIGN(4); } > chopz
+  .chopw : { *(.text.chopvalid) *(.text.chopliveA) . = ALIGN(4); } > chopw     /* B: chop_valid; A: chop_live */
+  .vt : { *(.text.chop*) . = ALIGN(4); } > vt
+  .vtdata : { vtdata_start = .; *(.rodata.chop) . = ALIGN(4); *(.chopdata) . = ALIGN(4); vtdata_end = .; } > vt
   .chrk : { *(.chrdata) . = ALIGN(4); } > chrk
+  .chopram (NOLOAD) : { *(.chopram) . = ALIGN(4); *(.panram) . = ALIGN(4); } > chopram
   /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) *(.data*) *(.bss*) }
 }
