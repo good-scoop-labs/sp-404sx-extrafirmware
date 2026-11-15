@@ -19,8 +19,7 @@ Confirmed on hardware (chop test builds B, the last one being the merged branch 
 - `C.ON` / `X.ON` right after a bank button.
 - Chromatic menu: `OFF` on CTRL 2 (at once), CTRL 1 only picking the channel.
 - Pan glide: no clicks when turning CTRL 3 quickly while a pad plays.
-
-Not yet seen on hardware: the `2.30` version screen (the only change from the tested build).
+- The release file itself (SHA-256 `5c11d139…`): version screen `2.30`, chopping and playing slices.
 
 ## v2.20 (mute groups, pan)
 
