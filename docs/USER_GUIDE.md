@@ -1,13 +1,14 @@
 # SP-404SX/A EXTRAfirmware user guide
 
-Everything here applies to the SP-404SX and SP-404A alike. EXTRAfirmware adds four things, each with its own
+Everything here applies to the SP-404SX and SP-404A alike. EXTRAfirmware adds five things, each with its own
 controls; everything else works as with Roland's firmware:
 
 | Feature | How to open it | Control |
 |---|---|---|
 | [Varispeed](#varispeed-ctrl-3) | Select a pad, press **TIME/BPM** | CTRL 3 |
-| [Chromatic mode](#chromatic-mode) | Play a pad, press **SHIFT + TIME/BPM** | CTRL 1 (MIDI channel / off), CTRL 3 (octave) |
+| [Chromatic mode](#chromatic-mode) | Play a pad, press **SHIFT + TIME/BPM** | CTRL 1 (MIDI channel), CTRL 2 (on / off), CTRL 3 (octave) |
 | [Mute groups](#mute-groups) | Play a pad, press **SHIFT + MARK** on the main screen | CTRL 1 |
+| [Chop mode](#chop-mode) | Play a pad, press **SHIFT + MARK** on the main screen | CTRL 2 (on / off), CTRL 3 (slices), REC to confirm |
 | [Pan](#pan) | Play a pad, press **SHIFT + START/END/LEVEL** | CTRL 3 |
 
 Pads at their default settings (varispeed OFF or normal, no mute group, pan `C`) play bit-for-bit as stock.
@@ -153,7 +154,7 @@ back at power-on. Like the speeds, a group follows the **sample**: **copy** give
 its group. With another card, or samples changed on a computer, a pad whose sample isn't the one its group was
 set with comes up with no group.
 
-## Chop mode (test builds only, not in a release yet)
+## Chop mode
 
 Chop mode cuts one sample into **2 to 12 equal slices** and puts them on pads 1 to 12 of the sample's bank, in
 order. Nothing is copied and nothing is changed: the sample, its start / end points and the other samples of the
@@ -280,7 +281,7 @@ them with the samples, and **deleting, recording over or importing** onto a pad 
 - Roland's **factory hardware-test mode** (the technician test screens started from a test file on the card
   or a key combination at power-on) is removed to make room for the new code. Nothing a player uses
   depends on it. Installing Roland's original update brings it back.
-- The **power-on version display** (hold MARK) shows `2.20` instead of `1.07`.
+- The **power-on version display** (hold MARK) shows `2.30` instead of `1.07`.
 
 ## Limits and notes
 

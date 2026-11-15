@@ -25,8 +25,8 @@ python3 patch.py path/to/sp404sx_up.bin
 It prints
 
 ```
-SP-404SX/A EXTRAfirmware v2.20 written to out/sp404sx_up.bin
-SHA-256 8cb970c8697bad3cd1c3292dac20393c515025184ff62e6017631360fb1c6964
+SP-404SX/A EXTRAfirmware v2.30 written to out/sp404sx_up.bin
+SHA-256 5c11d13967b6c10949b2efb73e32793800fd883026b3dc6b677dc1cb34d5cdc9
 ```
 
 Either way the file you get is named `sp404sx_up.bin` and has that SHA-256. The SP-404SX/A only installs
@@ -44,19 +44,26 @@ a file with exactly that name.
 
 ## 3. Check it
 
-Power off, then hold **MARK** while powering on: the display shows the version, **`2.20`**
+Power off, then hold **MARK** while powering on: the display shows the version, **`2.30`**
 (Roland's firmware shows `1.07`). You can also select a pad, press **TIME/BPM** and turn **CTRL 3**: the
 display shows a BPM that changes as you turn it.
 
 The firmware keeps its settings in `/ROLAND/SP-404SX/SMPL/` on the card, creating each file the first time you
-use the feature: `VARISPD.BIN` (speeds), `CHROMA.BIN` (chromatic mode), `MUTEGRP.BIN` (mute groups) and
-`PAN.BIN` (pans).
+use the feature: `VARISPD.BIN` (speeds), `CHROMA.BIN` (chromatic mode), `CHOP.BIN` (chop mode), `MUTEGRP.BIN` (mute
+groups) and `PAN.BIN` (pans).
 
-## Going back to stock
+## Going back to stock or an older version
 
-Install Roland's original `sp404sx_up.bin` (straight from Roland's zip) the same way. Your samples and
-patterns are not affected. `VARISPD.BIN`, `CHROMA.BIN`, `MUTEGRP.BIN` and `PAN.BIN` stay on the card; the stock firmware ignores
-them, and they are used again if you reinstall EXTRAfirmware.
+**First turn chop mode off on every chopped bank** (open the SHIFT + MARK menu on one of its slices, turn CTRL 2 to
+`OFF` and press REC). While a bank is chopped, the speed, mute group and pan files hold the slices' values for its
+pads; turning chop mode off puts the pads' own values back. EXTRAfirmware before v2.30 doesn't know about
+`CHOP.BIN` and would play the bank's own samples with the slices' speeds, mute groups and pans. (Stock firmware
+ignores all these files, but turning chop mode off first keeps the card clean for any other firmware.)
+
+Then install Roland's original `sp404sx_up.bin` (straight from Roland's zip), or an older EXTRAfirmware file,
+the same way. Your samples and patterns are not affected. `VARISPD.BIN`, `CHROMA.BIN`, `CHOP.BIN`, `MUTEGRP.BIN`
+and `PAN.BIN` stay on the card; the stock firmware ignores them, and they are used again if you reinstall
+EXTRAfirmware.
 
 ## SP-404A
 

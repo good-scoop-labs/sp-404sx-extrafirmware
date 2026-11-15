@@ -27,6 +27,10 @@ display shows `UPd`.
 
 **It updates again at every power-on.** Delete `sp404sx_up.bin` from the card after `Fin`.
 
+**Going back to an older version or stock.** Turn chop mode off on every chopped bank first (CTRL 2 `OFF` and
+REC in the SHIFT + MARK menu of one of its slices). Older EXTRAfirmware doesn't know about chop mode and would play
+the bank's own samples with the slices' speeds, mute groups and pans. See [INSTALL.md](INSTALL.md).
+
 ## Using it
 
 **Turning CTRL 3 does nothing.** Make sure you are on the TIME/BPM page with a pad selected, and check
@@ -41,6 +45,9 @@ length, and PTN follows that BPM. See the [user guide](USER_GUIDE.md#ptn-follow-
 **Speeds are not restored after power-off.** Wait a second after the last change before powering off, and
 make sure the card isn't write-protected or full.
 
+**Chromatic mode turned off when I turned CTRL 2.** Since v2.30 `OFF` is on CTRL 2 (its left third) and
+takes effect at once; turn CTRL 2 right (`MON`) to turn the bank back on. CTRL 1 only picks the MIDI channel.
+
 **A MIDI channel isn't offered in the chromatic menu.** CTRL 1 skips channels already in use: the
 SP-404SX/A's own MIDI channel and the next one (it uses that for banks F–J), and channels of other
 chromatic banks.
@@ -53,6 +60,22 @@ the pads only; over MIDI, note 60 (middle C) is always the sample's own pitch.
 
 **SHIFT + MARK does nothing.** The mute group menu opens from the main screen only, for the last pad played.
 Leave the TIME/BPM or START/END/LEVEL page first.
+
+**REC opened sampling instead of chopping.** REC confirms a chop only while it blinks, that is when the menu's
+CTRL 2 / CTRL 3 setting would change something. To re-chop at the same count, touch CTRL 3 first.
+
+**CTRL 3 stops before `C12`, or shows `C--`.** Each slice needs about a twentieth of a second (a tenth for a mono
+sample), so CTRL 3 stops at the most slices the sample has room for; `C--` means it is too short for two.
+
+**REC doesn't blink for a new chop.** Only one sample per bank can be chopped (turn chop mode off first to chop
+another), and at most three banks at once (turn one off first).
+
+**Some pads of a chopped bank are silent.** Only the slices play while a bank is chopped; the samples on the other
+pads come back when chop mode is turned off. Right after a COPY from a chopped bank, the bank is silent for about
+a second while its slices are loaded again.
+
+**Delete, exchange or copy does nothing on a slice.** Slices and the chopped sample can't be deleted, exchanged or
+copied onto. Turn chop mode off first. Copying *from* a slice to an empty pad works.
 
 **Pads in a mute group don't cut each other.** Both pads must show the same group (`M 1` … `M10`) in their
 SHIFT + MARK menu; `OFF` is no group.
@@ -71,4 +94,4 @@ was playing.
 
 ## Reporting a problem
 
-Open an issue with: SP-404SX or SP-404A, release (v2.20, shown at power-on with MARK held), what you did, what you expected and what happened.
+Open an issue with: SP-404SX or SP-404A, release (v2.30, shown at power-on with MARK held), what you did, what you expected and what happened.
