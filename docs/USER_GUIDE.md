@@ -181,8 +181,9 @@ REC closes the menu and opens sampling as usual.
 ### Playing and editing slices
 
 Each slice is a pad like any other: slices can sound together (up to the usual 12 voices), play from patterns
-and MIDI, and can be resampled. A slice starts with **GATE on and LOOP off** and with the speed (varispeed), mute
-group and pan of the sample it was cut from; each of these can then be changed per slice.
+and MIDI, and can be resampled. A slice starts with **LOOP off** and with the GATE setting, speed (varispeed), mute
+group and pan of the sample it was cut from; each of these can then be changed per slice. Chopping again resets
+them the same way.
 
 As in a chromatic bank, **only the slices play** from the pads and from MIDI on the SP-404SX/A's own channel: the
 pads above the last slice are silent, even those with a sample of their own, until chop mode is turned off.

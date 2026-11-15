@@ -6,7 +6,7 @@
 
    Nothing of the bank is changed on the card or in Roland's PAD_INFO table. Roland reaches every pad's settings
    through a pointer (PADPTR[pad] -> the pad's PAD_INFO entry); for the slices those pointers go to entries of our
-   own (a slot's sh: the source's entry with the slice's start / end points, GATE on, LOOP off), and each slice's
+   own (a slot's sh: the source's entry with the slice's start / end points, LOOP off), and each slice's
    head buffer is loaded from the source's file with those points. So Roland plays, edits and streams a slice as a
    pad of its own (polyphony, START/END/LEVEL, varispeed, patterns, MIDI), while PAD_INFO.BIN, written from Roland's
    table, keeps the bank's real pads. The pads above the last slice keep their samples but don't play from the pads
@@ -277,8 +277,9 @@ CHOP(tabs) static void chop_tabs(int put, s8 (*v)[12], int first, int n) {
     if (put) { vari_dirty_ms = 1; mute_st.dirty = 1; pan_tab.dirty = 1; }
 }
 /* Cut the source's sample, between its start and end points, into n equal slices: sh[i] = its entry with the
-   slice's points (multiples of 4 bytes from the start point, the last one ending on the end point), GATE on, LOOP
-   off. The source's entry is read from Roland's table itself, which always holds the pad's own sample. Returns 0
+   slice's points (multiples of 4 bytes from the start point, the last one ending on the end point), LOOP off, GATE
+   and the rest as the source's. The source's entry is read from Roland's table itself, which always holds the pad's
+   own sample. Returns 0
    if the pad is empty or a slice would be shorter than CHOP_MIN; sh = 0 only asks. */
 CHOP(plan) static int chop_plan(int src, int n, unsigned char (*sh)[32]) {
     const u32 *e = (const u32 *)(PADINFO + src * 32);
@@ -295,7 +296,7 @@ CHOP(plan) static int chop_plan(int src, int n, unsigned char (*sh)[32]) {
         b = i + 1 < n ? s + ((base * (u32)(i + 1) + (u32)R_DIV((int)(rem * (u32)(i + 1)), n)) << 2) : t;
         for (k = 0; k < 8; k++) d[k] = e[k];
         d[2] = a; d[3] = b;
-        sh[i][18] = 0; sh[i][19] = 1;
+        sh[i][18] = 0;                              /* LOOP off; GATE (19) as the source's */
     }
     return 1;
 }

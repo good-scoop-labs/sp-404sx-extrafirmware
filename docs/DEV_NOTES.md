@@ -810,8 +810,11 @@ Implementation (vari.c "chromatic mode"):
   file accepted, result byte-identical with the release hash, patched file recognised, modified input refused.
 
 ## Chop mode, test builds A / B (branch chop-mode; the REC builds not on hardware yet)
-A: SHA-256 05ecc7dbaa260fd6..., MD5 99c78838...; B: SHA-256 c0c5b3c5aa125863..., MD5 55680ce2... (GCC 13.3.0 /
-binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). **B 7b062c54... (same-count re-chop) worked on
+A: SHA-256 05ecc7dbaa260fd6..., MD5 99c78838...; B: SHA-256 553e60af91c6466c..., MD5 6e611b1e... (GCC 13.3.0 /
+binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). **B c0c5b3c5... (CTRL 3 limit, C--) worked on
+hardware** (owner: "that all works"). Since then (owner's change): slices take the source's GATE (they were all GATE
+on), LOOP still always off; chop_plan no longer writes byte 19; a re-chop applies the same. A unchanged (A
+05ecc7db... is the same file). **B 7b062c54... (same-count re-chop) worked on
 hardware** (owner: "for the most part everything is working"; a 1-bar sample chopped into 2..10, not 11 / 12: the
 shortest slice, as designed; the knob now stops there, below). **B e8072b09... (pan glide) worked on hardware**
 (owner: panning fine). **B f4742fde... worked on hardware** (owner: X.ON, the chop menu, slice copy, bank-select text
@@ -1068,7 +1071,7 @@ power-on, below).
   (chrd, chrf, chrx and mutea since REC, from the link map); B also in chri (chr_request); B from A in those, the four
   Roland literals, the bsr, the helper, the tick stub's literal, pad_fp's callers' literals, the heap's start
   word 0x0C138F50 and the FAT open's lookup literal 0x0C0D6D68.
-- Host test test_chop (187 checks) against a model of the Roland parts (table + pointers, head buffers with handles
+- Host test test_chop (190 checks) against a model of the Roland parts (table + pointers, head buffers with handles
   and the reset-on-close, MARK command, save, card): menu zones and texts; request / post / one step per tick;
   slices' entries, points (also 20000 random regions x 2..12), buffers and handles; Roland's table byte-identical
   throughout and never reset; speed / group / pan in and out; edits saved and reloaded; fewer slices; another

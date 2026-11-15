@@ -203,7 +203,7 @@ static int sliced(int src, int n) {
     int p = first + i; const unsigned char *e = padptr[p]; const unsigned *w = (const unsigned *)e;
     if (e != t->sh[i]) return 0;
     if (w[0] != sw[0] || w[1] != sw[1] || w[2] != a || (i == n - 1 ? w[3] != sw[3] : (w[3] - a > len + 4 || w[3] - a + 4 < len)) || (w[2] - sw[2]) % 4) return 0;
-    if (e[16] != se[16] || e[17] != se[17] || e[18] != 0 || e[19] != 1 || e[20] != se[20] || e[21] != se[21] || e[22] != se[22] || e[23] != se[23] || w[6] != sw[6] || w[7] != sw[7]) return 0;
+    if (e[16] != se[16] || e[17] != se[17] || e[18] != 0 || e[19] != se[19] || e[20] != se[20] || e[21] != se[21] || e[22] != se[22] || e[23] != se[23] || w[6] != sw[6] || w[7] != sw[7]) return 0;
     if (hf(p) != src || held[p].start != w[2] || held[p].end != w[3] || heads[p][90168] != p) return 0;
     a = w[3];
   }
@@ -291,7 +291,9 @@ int main(void) {
   { int ok = 1; for (int i = 0; i < 8; i++) { int l0 = load_calls; tick(); run_cmds(); if (load_calls - l0 != 1 || hf(24 + i) != 26) ok = 0; if (i < 7 && hf(25 + i) >= 0) ok = 0; }
     CHECK(ok, "then one head buffer per tick, each from the source's file"); }
   { int p0 = posts; work(5); CHECK(posts == p0 && !todo_left(), "nothing more is posted when all are loaded"); }
-  CHECK(sliced(26, 8), "pads 1..8: 8 equal slices of the region, in order, 4-byte steps, GATE on, LOOP off, the rest as the source's");
+  CHECK(sliced(26, 8), "pads 1..8: 8 equal slices of the region, in order, 4-byte steps, LOOP off, GATE and the rest as the source's");
+  CHECK(padinfo[26 * 32 + 18] == 1 && padinfo[26 * 32 + 19] == 0 && padptr[25][18] == 0 && padptr[25][19] == 0,
+        "  (the source: LOOP on, GATE off; a slice: LOOP off, GATE off as the source)");
   CHECK(table_same() && no_resets(), "Roland's PAD_INFO table is untouched");
   CHECK(handles_ok() && opens[26] == 16 && !opens[24] && !opens[27], "file handles: the source's file 8 times, the hidden pads' files closed");
   CHECK(!refused && path_opens[26] == po26 + 8 && !chop_st.guard, "  each slice opened the source's file itself: the FAT driver's 'open already' check is answered 'no' while a slice loads");
@@ -424,7 +426,7 @@ int main(void) {
     confirm(); CHECK(chop_st.go == 1 && chop_st.r_mode && chop_st.r_src == 26 && chop_st.r_n == 8, "  REC: a request to chop the source into 8 again");
     work(14);
     CHECK(sliced(26, 8) && ((unsigned *)padptr[25])[2] != a25 && padptr[25][16] == padinfo[26 * 32 + 16] && hf(30) == 26,
-          "  every slice back to the even split, the source's level, GATE on / LOOP off (the edited slice too, and the one cut too short plays again)");
+          "  every slice back to the even split, the source's level and GATE, LOOP off (the edited slice too, and the one cut too short plays again)");
     CHECK(vari_tab.e[25].pos == 7 && vari_tab.e[24].pos == 7 && mute_st.g[27] == 3 && pan_tab.v[29] == -20 && cb(2)->real[0][0] == -5,
           "  the slices' speed / group / pan the source's again; the pads' own still kept aside");
     CHECK(table_same() && no_resets() && handles_ok() && nchopped() == 1, "  Roland's table untouched, nothing else changed"); }
@@ -521,6 +523,14 @@ int main(void) {
   knob(2, 0); CHECK(!strcmp(shbuf, "C--"), "  anywhere on the knob");
   confirm(); work(5); CHECK(!cb(9) && !chop_st.go && table_same(), "  REC: nothing (Roland's REC: sampling)");
   btn(BTN_REC, 0);
+  /* the slices' GATE follows the source's; LOOP always starts off */
+  padinfo[108 * 32 + 19] = 1; memcpy(snap, padinfo, sizeof snap);
+  chop(108, 4); work(10);
+  CHECK(sliced(108, 4) && padptr[108][19] == 1 && padptr[111][19] == 1 && padptr[109][18] == 0,
+        "a source with GATE on (and LOOP on): slices with GATE on, LOOP off");
+  padptr[109][19] = 0; padptr[109][18] = 1;                 /* a slice's GATE off and LOOP on, with Roland's tools */
+  open_menu(109); knob(2, 0); knob(2, 127); confirm(); work(10);
+  CHECK(sliced(108, 4) && padptr[109][19] == 1 && padptr[109][18] == 0, "  a re-chop applies the same rule again: GATE as the source, LOOP off");
 
   /* ---- equal slices for many regions and counts: exact cover, in order, each within 4 bytes of the others */
   { int ok = 1; unsigned seed = 12345;
