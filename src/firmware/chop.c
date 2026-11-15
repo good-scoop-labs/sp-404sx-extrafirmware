@@ -84,6 +84,7 @@ struct chops chop_st SECT(".chopdata");
 #define TBIT(p) (1u << ((p) & 31))
 static const char chop_path[] SECT(".rodata.chop") = "/ROLAND/SP-404SX/SMPL/CHOP.BIN";
 static const char chop_eq_s[] SECT(".rodata.chr") = "EqL";      /* (with chromatic mode's texts: chrg) */
+static const char chop_none_s[] SECT(".rodata.chr") = "C--";    /* CTRL 3: too short for 2 slices */
 
 /* ---- the menu (UI task) */
 /* Slices may be in place. Not once Roland has reloaded PAD_INFO (load_stub), which puts every pad back on its own
@@ -110,9 +111,16 @@ CHOP(slot) static int chop_slot(int pad) {
     i = (unsigned)(pad - chop_tab.s[s].bank * 12);
     return i < chop_tab.s[s].n ? (int)i : -1;
 }
-/* CTRL 3 position -> slices: 11 zones, 2 fully left .. 12 fully right. */
+/* CTRL 3 position -> slices: 11 zones, 2 fully left .. 12 fully right, but no more than the menu's pad's sample has
+   room for between its start and end points (in a chopped bank its source's, which a re-chop cuts): each slice at
+   least CHOP_MIN 4-byte units, as chop_plan asks (floor(u / n) >= CHOP_MIN exactly when u >> 11 >= n). The knob
+   stops there, every count keeping its place; below 2 (C--): it can't be chopped. Roland's own table: the pads' own
+   samples (an empty pad: start = end). */
 CHOP(count) static int chop_count(int v) {
-    return 2 + (((v < 0 ? 0 : v) * 11) >> 7);
+    int s = chop_at(mute_st.pad), n = 2 + (((v < 0 ? 0 : v) * 11) >> 7);
+    const u32 *e = (const u32 *)(PADINFO + (s >= 0 ? chop_tab.s[s].src : mute_st.pad) * 32);
+    u32 m = e[3] > e[2] ? (e[3] - e[2]) >> 13 : 0;
+    return (u32)n < m ? n : (int)m;
 }
 /* The slot of chopped bank b (slices in place or still to be), or with b = -1 a free slot; -1: none. Build A has
    no slots in use and a free one. */
@@ -146,7 +154,7 @@ CHOP(knob) static void chop_knob(int id, int v) {
    if a slot is free; on a chopped bank's other pads nothing (one chopped sample per bank: off first). OFF on a pad
    that isn't a slice does nothing. */
 #if CHOP_FULL
-CHOP(pend)                                          /* chopv, after chop_confirm (link.ld) */
+CHOP(pend)                                          /* chopy (link.ld) */
 #else
 CHOP(pendA)                                         /* build A: 8 B bigger, to vt */
 #endif
@@ -154,6 +162,7 @@ static int chop_pend(void) {
     int s = chop_find(chr_bankof(mute_st.pad)), sl = chop_slot(mute_st.pad) >= 0;
     if (!chop_st.turned) return 0;
     if (!chop_st.m_mode) return sl;
+    if (chop_st.m_n < 2) return 0;                  /* (C--: too short to chop) */
     if (sl) return (chop_st.turned & 2) || chop_tab.s[s].n != chop_st.m_n;
     return s < 0 && chop_find(-1) >= 0;
 }
@@ -174,7 +183,7 @@ CHOP(show) static void mute_show(void) {
     int g = mute_st.g[mute_st.pad];
     const char *s = g ? show_num('M', g) : STR_OFF;
     if (chop_st.mk == 1) s = chop_st.m_mode ? chop_eq_s : STR_OFF;
-    if (chop_st.mk == 2) s = show_num('C', chop_st.m_n);
+    if (chop_st.mk == 2) s = chop_st.m_n < 2 ? chop_none_s : show_num('C', chop_st.m_n);
     R_SHOWS(s, 1);
     R_LED(LED_MARK, 2);
     R_LED(LED_REC, chop_pend() ? 2 : 0);

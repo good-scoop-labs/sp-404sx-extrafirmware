@@ -168,9 +168,11 @@ back, with their settings, when chop mode is turned off. Up to three banks can b
 4. Press **REC**. About a tenth of a second per slice later, pads 1 to n of the bank play the slices.
 
 The sample is cut **between its start and end points** (the whole sample if you never set them). The pads above
-the last slice keep their own samples but don't play while the bank is chopped (see below). If the slices would
-be shorter than about a twentieth of a second (a
-tenth for a mono sample), nothing happens.
+the last slice keep their own samples but don't play while the bank is chopped (see below).
+
+Each slice must be at least about a twentieth of a second long (a tenth for a mono sample), so a short sample can't
+be cut into as many slices: **CTRL 3 stops at the most the sample has room for** (for example `C10`; turning further
+right stays there). A sample too short for even 2 slices shows `C--`, and REC doesn't blink.
 
 REC blinks only while pressing it would change something; turning the knobs back to the current setting stops
 it. Closing the menu any other way (MARK, another pad, another button) changes nothing. While REC isn't blinking,

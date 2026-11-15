@@ -810,8 +810,10 @@ Implementation (vari.c "chromatic mode"):
   file accepted, result byte-identical with the release hash, patched file recognised, modified input refused.
 
 ## Chop mode, test builds A / B (branch chop-mode; the REC builds not on hardware yet)
-A: SHA-256 569f9a0c5e380d43..., MD5 3adef341...; B: SHA-256 7b062c54deb7faaf..., MD5 8cb96902... (GCC 13.3.0 /
-binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). **B e8072b09... (pan glide) worked on hardware**
+A: SHA-256 05ecc7dbaa260fd6..., MD5 99c78838...; B: SHA-256 c0c5b3c5aa125863..., MD5 55680ce2... (GCC 13.3.0 /
+binutils 2.42; the same toolchain rebuilds v2.20 byte for byte). **B 7b062c54... (same-count re-chop) worked on
+hardware** (owner: "for the most part everything is working"; a 1-bar sample chopped into 2..10, not 11 / 12: the
+shortest slice, as designed; the knob now stops there, below). **B e8072b09... (pan glide) worked on hardware**
 (owner: panning fine). **B f4742fde... worked on hardware** (owner: X.ON, the chop menu, slice copy, bank-select text
 and the chromatic CTRL 2 OFF all fine; popping when turning pan while a mono pad plays, fixed below). Before them,
 never on hardware: A 3ff4401d... (with B e8072b09); A 54c1e76f... /
@@ -876,6 +878,18 @@ power-on, below).
   touched (bit 2) or the count differs; CTRL 2 alone, back on EqL at the same count: nothing, as before. REC then goes
   the existing way (chop_apply: the slot off, chopped anew), so every slice is reset: points, level, GATE on, LOOP
   off, speed / group / pan the source's. chop_pend in build A compiles 8 B bigger and goes to vt (section choppendA).
+- CTRL 3 stops at what the sample has room for (owner's request, after a 1-bar sample, mono, chopped into 2..10 but
+  not 11 / 12: chop_plan refused them, each slice shorter than CHOP_MIN = 2048 4-byte units, 46 ms stereo / 93 ms
+  mono). chop_count(v) now returns min(its zone's count, (end - start) >> 13) of the menu's pad's entry in Roland's
+  table (the bank's source's in a chopped bank): floor(u / n) >= 2048 exactly when u >> 11 >= n, so what the knob
+  shows is what chop_plan accepts; every count keeps its knob position, and the knob stops at the limit. Below 2: the
+  display shows C-- and chop_pend never blinks for EqL. Used when the knob turns and when the menu opens. Space: a
+  second round of dead helpers, 0x0C0BDAF8..0x0C0BDBC7 (208 B: 0x0C0BDAF8 / 0x0C0BDB38 / 0x0C0BDB78), called only
+  by the bsr's at 0x0C0BDC52 / 0x0C0BDC5C / 0x0C0BDC66 in chopz (reclaimed for the pan glide), joined to chopy
+  (now 0x0C0BDAA8..0x0C0BDBC7, 288 B). build.py's span-None helper-block rule now takes branch callers too: each
+  branch into the block, like each pointer word and its loads, must lie inside another reclaimed area. chopv:
+  chop_confirm + chop_count; chopy: mute_due + chop_pend + chop_slot. About 280 B left in B, in gaps of 64 B at most
+  (pand 64).
 - Copy of a slice (owner's request). Roland's copy worker 0x0C087A64, traced: params 60 (source) / 61 (destination);
   both file names from the pad numbers with 0x0C0953FC(buf, pad), through its own literal 0x0C087D68 (loaded at
   0x0C087A92, 0x0C087A9C, 0x0C087BBA, all in the worker); both entries saved from the pointer table (scratch
@@ -1054,7 +1068,7 @@ power-on, below).
   (chrd, chrf, chrx and mutea since REC, from the link map); B also in chri (chr_request); B from A in those, the four
   Roland literals, the bsr, the helper, the tick stub's literal, pad_fp's callers' literals, the heap's start
   word 0x0C138F50 and the FAT open's lookup literal 0x0C0D6D68.
-- Host test test_chop (177 checks) against a model of the Roland parts (table + pointers, head buffers with handles
+- Host test test_chop (187 checks) against a model of the Roland parts (table + pointers, head buffers with handles
   and the reset-on-close, MARK command, save, card): menu zones and texts; request / post / one step per tick;
   slices' entries, points (also 20000 random regions x 2..12), buffers and handles; Roland's table byte-identical
   throughout and never reset; speed / group / pan in and out; edits saved and reloaded; fewer slices; another

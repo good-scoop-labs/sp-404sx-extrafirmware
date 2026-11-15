@@ -141,8 +141,9 @@ EXTRA = (('midi', 0x0C0CDDDC, 0x0C0CDEBC, 0x0C12FD24, 0x0C0CE074),     # CPageTe
          # chop mode: two helper functions called only by CPageTestDevice methods 0..5 (chrm, dev), through literals
          ('chopw', 0x0C0C01CC, 0x0C0C02A8, None, None),
          ('chopm', 0x0C0CDD88, 0x0C0CDDDC, (0x0C12FD14, 0x0C12FD1C), 0x0C0CE074),    # CPageTestMidi methods 0..1
-         # chromatic menu: three helpers called only from chrx / chry / midi code (through literals); see HELPER_BLOCKS
-         ('chopy', 0x0C0BDAA8, 0x0C0BDAF8, None, None),
+         # chromatic menu: three helpers called only from chrx / chry / midi code (through literals), then three more
+         # called only by bsr from chopz's helpers; see HELPER_BLOCKS
+         ('chopy', 0x0C0BDAA8, 0x0C0BDBC8, None, None),
          # pan's glide: two more helpers called only from chrx / chry code (through literals); see HELPER_BLOCKS
          ('chopz', 0x0C0BDC4C, 0x0C0BDCA0, None, None))
 # Helper blocks: (the only branches into the block, the span of test page methods they all come from (no constructor,
@@ -159,13 +160,16 @@ HELPER_BLOCKS = {'chrw': ((0x0C0CEC9E, 0x0C0CECA8, 0x0C0CECB4, 0x0C0CECB8, 0x0C0
                  # chrm and 0x0C0CF5B6) and 0x0C0CF61C (-> 0x0C0C01CC, loaded at 0x0C0CF584), both in method 5's head
                  'chopw': ((), (0x0C0CF49C, DEV_END), None, (0x0C0CF614, 0x0C0CF61C)),
                  # chopy: three helpers called only through literals in chrx (0x0C0CD6E0, loaded at 0x0C0CD626) and
-                 # chry (0x0C0CDFF4 / 0x0C0CDFF8 / 0x0C0CE044, loaded at 0x0C0CDF64 / 0x0C0CDF38 and 0x0C0CDE40 in midi)
-                 'chopy': ((), None, None, (0x0C0CD6E0, 0x0C0CDFF4, 0x0C0CDFF8, 0x0C0CE044)),
+                 # chry (0x0C0CDFF4 / 0x0C0CDFF8 / 0x0C0CE044, loaded at 0x0C0CDF64 / 0x0C0CDF38 and 0x0C0CDE40 in midi),
+                 # and the three after them (0x0C0BDAF8 / 0x0C0BDB38 / 0x0C0BDB78), called only by the bsr's at
+                 # 0x0C0BDC52 / 0x0C0BDC5C / 0x0C0BDC66, in chopz
+                 'chopy': ((0x0C0BDC52, 0x0C0BDC5C, 0x0C0BDC66), None, None, (0x0C0CD6E0, 0x0C0CDFF4, 0x0C0CDFF8, 0x0C0CE044)),
                  # chopz: literals in chrx (0x0C0CD6D8, loaded at 0x0C0CD672) and chry (0x0C0CDFE8 / 0x0C0CDFEC, loaded
                  # at 0x0C0CDF96 / 0x0C0CDF72)
                  'chopz': ((), None, None, (0x0C0CD6D8, 0x0C0CDFE8, 0x0C0CDFEC))}
 # A 4th item: the only words that may point into the block, literals inside the callers' span loaded only from it.
-# Span None: the callers are in areas reclaimed already; each such word, and every load of it, lies inside one.
+# Span None: the callers are in areas reclaimed already; each such word, every load of it, and each branch into the
+# block lies inside one.
 # For these, constant loads into the area are allowed only from inside the span of that page's earlier methods.
 # The build checks that each span is dead like the area itself: no branch into it from outside, no pointer into it
 # except from a test page vtable, and no load of a test page vtable in it (a constructor, which runs at boot).
@@ -434,7 +438,7 @@ def build(official):
             assert sorted(int(a, 16) for a, _ in br) == sorted(srcs), f'branches into {n}: {br}'
             if span is None:                               # callers only in areas reclaimed already (other EXTRA items)
                 inr = lambda a: any(l0 <= a < h0 for m, l0, h0, _, _ in EXTRA if m != n)
-                assert not srcs and lits and all(inr(p) for p in lits), f'{n} callers'
+                assert (srcs or lits) and all(inr(a) for a in (*srcs, *lits)), f'{n} callers'
                 s0, s1 = lo, lo                            # (no span of its own)
                 okload = inr
             else:

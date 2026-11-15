@@ -358,7 +358,7 @@ int main(void) {
   CHECK(!mock_led[LED_REC], "only CTRL 2 turned (OFF and back to EqL), CTRL 3 not touched: nothing to confirm");
   confirm(); CHECK(!chop_st.go, "  REC without a change: the slices stay as they are");
   knobs[2] = 60; open_menu(33);
-  CHECK(chop_st.m_mode == 0 && chop_st.m_n == 7, "menu on a pad of the bank that isn't a slice (pad 10): OFF, slices where CTRL 3 is");
+  CHECK(chop_st.m_mode == 0 && chop_st.m_n == 7, "menu on a pad of the bank that isn't a slice (pad 10): OFF, slices where CTRL 3 is (the bank's source's limit)");
   knob(2, 0); confirm(); CHECK(!chop_st.go, "  CTRL 3 turned there, CTRL 2 not: REC does nothing of ours");
   open_menu(33); knob(1, 100); knob(1, 0); confirm(); CHECK(!chop_st.go, "  CTRL 2 to EqL and back to OFF there: REC does nothing of ours (the bank stays chopped)");
   /* in the menu, the pads of the chopped bank play and keep it open (as a chromatic bank's keys in its menu); a
@@ -497,9 +497,30 @@ int main(void) {
   /* ---- what can't be chopped */
   chop(25, 4); work(5); CHECK(!cb(2) && !chop_st.go && own(24), "an empty pad: nothing happens");
   sample(60, 1, 512, 512 + 4 * 2048 * 3 - 4, 2); padptr[60] = padinfo + 60 * 32; memcpy(snap, padinfo, sizeof snap);
-  chop(60, 3); work(5); CHECK(!cb(5) && !chop_st.go, "a region too short for 3 slices of the shortest length: nothing happens");
-  chop(60, 2); work(8); CHECK(sliced(60, 2), "  2 slices fit");
-  chop(60, 5); work(8); CHECK(sliced(60, 2), "  asking for 5 then: the 2 slices stay");
+  /* CTRL 3 stops at the most slices the region has room for (each at least CHOP_MIN): what it shows can be chopped */
+  open_menu(60); knob(1, 64); knob(2, 127);
+  CHECK(chop_st.m_n == 2 && !strcmp(shbuf, "C 2") && mock_led[LED_REC] == 2, "a region with room for 2 slices only: CTRL 3 fully right stops at C 2, REC blinks");
+  knob(2, 127 * 2 / 10); CHECK(chop_st.m_n == 2 && !strcmp(shbuf, "C 2"), "  (where C 4 would be: still C 2)");
+  confirm(); work(8); CHECK(sliced(60, 2), "  REC: 2 slices");
+  open_menu(61); knob(2, 127); CHECK(chop_st.m_n == 2 && !strcmp(shbuf, "C 2") && mock_led[LED_REC] == 2, "  on a slice, the source's limit: C 2 (REC blinks: a re-chop at the same count)");
+  btn(BTN_MARK, 1); btn(BTN_MARK, 0);
+  chop(60, 5); work(8); CHECK(sliced(60, 2), "  asking for 5 on a slice: C 2, re-chopped into 2");
+  sample(96, 1, 512, 512 + 4 * 2048 * 10 + 100, 2); padptr[96] = padinfo + 96 * 32; memcpy(snap, padinfo, sizeof snap);
+  open_menu(96); knob(1, 64); knob(2, 127);
+  CHECK(chop_st.m_n == 10 && !strcmp(shbuf, "C10") && mock_led[LED_REC] == 2, "a region with room for 10: CTRL 3 fully right stops at C10");
+  knob(2, 127 * 9 / 10); CHECK(chop_st.m_n == 10, "  (where C11 would be: C10)");
+  knob(2, 127 * 7 / 10); CHECK(chop_st.m_n == 9 && !strcmp(shbuf, "C 9"), "  below the limit, every count where it always is (C 9)");
+  knob(2, 127); confirm(); work(16); CHECK(sliced(96, 10) && table_same() && handles_ok(), "  REC at C10: 10 slices");
+  sample(108, 1, 512, 512 + 4 * 2048 * 4 + 8, 2); sample(110, 1, 512, 512 + 4 * 2048 * 2 - 4, 2);
+  padptr[108] = padinfo + 108 * 32; padptr[110] = padinfo + 110 * 32; memcpy(snap, padinfo, sizeof snap);
+  knobs[2] = 127; open_menu(108);
+  CHECK(chop_st.m_n == 4, "the menu opened with CTRL 3 past the limit (room for 4): it shows C 4");
+  btn(BTN_MARK, 1); btn(BTN_MARK, 0);
+  open_menu(110); knob(1, 64); knob(2, 127);
+  CHECK(!strcmp(shbuf, "C--") && !mock_led[LED_REC], "a region too short for 2 slices: CTRL 3 shows C--, REC doesn't blink");
+  knob(2, 0); CHECK(!strcmp(shbuf, "C--"), "  anywhere on the knob");
+  confirm(); work(5); CHECK(!cb(9) && !chop_st.go && table_same(), "  REC: nothing (Roland's REC: sampling)");
+  btn(BTN_REC, 0);
 
   /* ---- equal slices for many regions and counts: exact cover, in order, each within 4 bytes of the others */
   { int ok = 1; unsigned seed = 12345;

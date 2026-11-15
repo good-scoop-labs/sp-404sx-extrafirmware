@@ -36,7 +36,7 @@ MEMORY {
   chopv (rx) : ORIGIN = 0x0C0CECEC, LENGTH = 0x118  /* CPageTestVer methods 2..3 */
   chopw (rx) : ORIGIN = 0x0C0C01CC, LENGTH = 0xDC   /* helpers of CPageTestDevice methods 0..5 (chrm, dev) */
   chopm (rx) : ORIGIN = 0x0C0CDD88, LENGTH = 0x54   /* CPageTestMidi methods 0..1 */
-  chopy (rx) : ORIGIN = 0x0C0BDAA8, LENGTH = 0x50   /* helpers called only from chrx / chry / midi code */
+  chopy (rx) : ORIGIN = 0x0C0BDAA8, LENGTH = 0x120  /* helpers called only from chrx / chry / midi / chopz code */
   chopz (rx) : ORIGIN = 0x0C0BDC4C, LENGTH = 0x54   /* helpers called only from chrx / chry code */
   /* chop mode: the vtables, type information and texts of the 14 factory test pages (see VT in src/tools/build.py) */
   vt (rwx)   : ORIGIN = 0x0C12F6B0, LENGTH = 0xD0C
@@ -70,13 +70,13 @@ SECTIONS {
   .chrw : { *(.text.chrxop) *(.text.chrxset) *(.text.chrshow) *(.text.chrstubs2) *(.text.chrpadkey) *(.text.chrplay) . = ALIGN(4); } > chrw
   .chrg : { *(.rodata.chr) . = ALIGN(4); *(.mutedata) . = ALIGN(4); } > chrg
   .mutea : { *(.text.mutechoke) *(.text.muteclose) *(.text.mutefile) . = ALIGN(4); } > mutea
-  .muteb : { *(.pandata) *(.text.panopen) *(.text.chopcount) . = ALIGN(4); } > muteb
+  .muteb : { *(.pandata) *(.text.panopen) . = ALIGN(4); } > muteb
   .muted : { *(.text.muteload) *(.text.mutetick) . = ALIGN(4); } > muted
   .mutee : { *(.text.mutesave) *(.text.panev) *(.rodata.mute) . = ALIGN(4); } > mutee
-  .pand : { *(.text.chopshow) *(.text.chopopen) *(.text.chopslot) . = ALIGN(4); } > pand
-  .chopv : { *(.text.chopconfirm) *(.text.choppend) . = ALIGN(4); } > chopv
+  .pand : { *(.text.chopshow) *(.text.chopopen) . = ALIGN(4); } > pand
+  .chopv : { *(.text.chopconfirm) *(.text.chopcount) . = ALIGN(4); } > chopv
   .chopm : { *(.text.chopat) . = ALIGN(4); } > chopm
-  .chopy : { *(.text.mutedue) . = ALIGN(4); } > chopy
+  .chopy : { *(.text.mutedue) *(.text.choppend) *(.text.chopslot) . = ALIGN(4); } > chopy
   .chopz : { *(.text.muterefresh) *(.text.chopcpath) . = ALIGN(4); } > chopz
   .chopw : { *(.text.chopvalid) *(.text.chopliveA) . = ALIGN(4); } > chopw     /* B: chop_valid; A: chop_live */
   .vt : { *(.text.chop*) . = ALIGN(4); } > vt
