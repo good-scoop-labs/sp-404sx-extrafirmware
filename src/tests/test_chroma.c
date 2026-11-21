@@ -88,10 +88,22 @@ int main(){
   CHECK(!strcmp(shbuf,"C 3"), "display: C 3");
   { mock_shift=1; mock_held=0; struct page q={0,7,0,0}; struct event e={0,40,1}; mock_cur=26; mock_page[0]=VT_EDIT;
     CHECK(vari_ev(&q,&e)==1 && q.mode==MODE_CHR, "SHIFT + TIME/BPM while already on the TIME/BPM page: menu"); mock_shift=0; }
-  /* knobs: CTRL 1 the MIDI channel (never on / off), CTRL 2 OFF in its left third / MON, CTRL 3 the octave; at once */
-  edit_ev(1,1,127); CHECK(chr_tab.b[2].src==27 && !(chr_tab.b[2].mode&8) && !strcmp(shbuf,"MON"), "CTRL 2 right: MON, the bank on (poly not offered yet)");
-  { int bad=0; for(int v=43;v<128;v++){ edit_ev(1,1,v); if((chr_tab.b[2].mode&8) || strcmp(shbuf,"MON") || chr_tab.b[2].src!=27) bad=1; }
-    CHECK(!bad && (chr_tab.b[2].mode&7)==2 && chr_tab.b[2].ch==2, "CTRL 2 above its left third: always MON, the bank on, channel and octave untouched"); }
+  /* knobs: CTRL 1 the MIDI channel (never on / off), CTRL 2 OFF / MON / POL in thirds, CTRL 3 the octave; at once */
+  edit_ev(1,1,127); CHECK(chr_tab.b[2].src==27 && (chr_tab.b[2].mode&8) && !strcmp(shbuf,"POL"), "CTRL 2 fully right: POL, the bank on");
+  edit_ev(1,1,64); CHECK(chr_tab.b[2].src==27 && !(chr_tab.b[2].mode&8) && !strcmp(shbuf,"MON"), "CTRL 2 centre: MON");
+  { int bad=0; for(int pass=0;pass<2;pass++) for(int i=0;i<128;i++){ int v=pass?127-i:i; edit_ev(1,1,v);
+      const char *want = v<43 ? "(off)" : v<85 ? "MON" : "POL";
+      int on=chr_tab.b[2].src==27, pol=(chr_tab.b[2].mode&8)!=0;
+      if(v<43 ? (on || shs!=STR_OFF) : (!on || pol!=(v>=85) || strcmp(shbuf,want))) bad=1; }
+    CHECK(!bad, "CTRL 2 over all 128 positions, both ways: OFF below 43, MON 43..84, POL 85 and up, its text shown"); }
+  CHECK((chr_tab.b[2].mode&7)==2 && chr_tab.b[2].ch==2, "  channel and octave untouched by CTRL 2");
+  edit_ev(1,1,64); chr_st.dirty=0; edit_ev(1,1,100);
+  CHECK((chr_tab.b[2].mode&8) && chr_st.dirty, "MON -> POL: marked to save");
+  chr_st.dirty=0; edit_ev(1,1,120); CHECK(!chr_st.dirty, "  turning within POL: nothing to save");
+  edit_ev(1,2,0); CHECK((chr_tab.b[2].mode&8) && (chr_tab.b[2].mode&7)==0, "  CTRL 3 keeps POL");
+  edit_ev(1,2,64); edit_ev(1,1,0); edit_ev(1,1,127);
+  CHECK(chr_tab.b[2].src==27 && (chr_tab.b[2].mode&8) && (chr_tab.b[2].mode&7)==2, "OFF -> POL: the bank on in POL, octave kept");
+  edit_ev(1,1,64);
   edit_ev(1,2,0); CHECK((chr_tab.b[2].mode&7)==0 && !strcmp(shbuf,"o-2"), "CTRL 3 left: o-2");
   edit_ev(1,2,127); CHECK((chr_tab.b[2].mode&7)==4 && !strcmp(shbuf,"o 2"), "CTRL 3 right: o 2");
   edit_ev(1,2,64); CHECK((chr_tab.b[2].mode&7)==2 && !strcmp(shbuf,"o 0"), "CTRL 3 centre: o 0");
@@ -102,7 +114,7 @@ int main(){
   mock_page[0]=VT_PLAY; note(6,25); CHECK(mock_play_pad==-2, "OFF: bank C pads are plain pads again");
   edit_ev(1,0,127); CHECK(!chr_tab.b[2].src && chr_tab.b[2].ch==15 && !strcmp(shbuf,"C16"), "bank OFF, CTRL 1 fully right: C16 picked, the bank stays off");
   mock_page[0]=VT_PLAY; note(6,25); CHECK(mock_play_pad==-2, "  (bank C pads still plain pads)");
-  edit_ev(1,1,100); CHECK(chr_tab.b[2].src==27 && chr_tab.b[2].ch==15 && !strcmp(shbuf,"MON") && chr_st.dirty, "CTRL 2 to MON: the bank on again, on CTRL 1's channel");
+  edit_ev(1,1,64); CHECK(chr_tab.b[2].src==27 && chr_tab.b[2].ch==15 && !strcmp(shbuf,"MON") && chr_st.dirty, "CTRL 2 to MON: the bank on again, on CTRL 1's channel");
   edit_ev(1,0,0); CHECK(chr_tab.b[2].src==27 && chr_tab.b[2].ch==2 && !strcmp(shbuf,"C 3"), "CTRL 1 fully left: the first free channel (no OFF there any more), the bank stays on");
   { int seen=0, bad=0, last=-2; for(int v=0;v<128;v++){ edit_ev(1,0,v); int c=chr_tab.b[2].ch;
       if(!chr_tab.b[2].src || c==0||c==1) bad=1; if(c!=last){ seen++; last=c; } }
@@ -110,7 +122,7 @@ int main(){
   edit_ev(1,0,0);
   mock_midich=-1; { int ok=0; for(int v=0;v<128;v++){ edit_ev(1,0,v); if(chr_tab.b[2].src && chr_tab.b[2].ch==0) ok=1; }
     CHECK(ok, "SP's MIDI off: channel 1 is free too"); } mock_midich=0; edit_ev(1,0,0);
-  edit_ev(1,1,0); mock_midich=2; edit_ev(1,1,100);
+  edit_ev(1,1,0); mock_midich=2; edit_ev(1,1,64);
   CHECK(chr_tab.b[2].src==27 && chr_tab.b[2].ch==0 && !strcmp(shbuf,"MON"), "CTRL 2 to MON when the channel picked has been taken meanwhile: the first free one");
   mock_midich=0; edit_ev(1,0,0); CHECK(chr_tab.b[2].ch==2, "(back on C 3)");
   CHECK(edit_ev(0,5,1)==1, "menu with the bank chromatic: a pad press doesn't leave the page (the key plays)");
@@ -145,6 +157,17 @@ int main(){
   { int all=1; for(int k=0;k<12;k++){ note(6,24+k); if(mock_play_pad!=26 || !near(mock_attack,k) || chr_st.key[2]!=25+k) all=0; }
     CHECK(all, "bank C pads 1..12 play C3 at 0..+11 (empty pads too), from the first block on"); }
   note(6,24); CHECK(mock_attack==UNITY, "pad 1 = the sample's own pitch, exactly");
+  /* POL (test build A): stored and shown, plays exactly as MON */
+  open_menu(26); edit_ev(1,1,127); edit_ev(0,40,1); mock_page[0]=VT_PLAY;
+  { int all=1; for(int o=0;o<5;o++){ open_menu(26); edit_ev(1,2,o*26+5); edit_ev(0,40,1); mock_page[0]=VT_PLAY;
+      for(int k=0;k<12;k++){ note(6,24+k); if(mock_play_pad!=26 || !near(mock_attack,k+12*(o-2)) || chr_st.key[2]!=25+k) all=0; } }
+    CHECK(all && (chr_tab.b[2].mode&8), "POL bank: every key at every octave plays the source as MON does"); }
+  mock_relpad=-2; chr_release(29); CHECK(mock_relpad==-2, "  a key that isn't sounding: nothing released");
+  chr_release(35); CHECK(mock_relpad==26, "  the key sounding: the source released, as MON");
+  { int ok=midi(2,67,100)==0 && mock_play_pad==26 && near(mock_attack,7); midi(2,67,0);
+    CHECK(ok && mock_relpad==26, "  MIDI on the bank's channel: as MON (+7, note off releases)"); }
+  open_menu(26); edit_ev(1,2,64); edit_ev(1,1,64); edit_ev(0,40,1);
+  CHECK(!(chr_tab.b[2].mode&8), "(back to MON)");
   open_menu(26); edit_ev(1,2,127); edit_ev(0,40,1);
   mock_page[0]=VT_PLAY; note(6,24); CHECK(mock_attack==UNITY*4, "octave +2: pad 1 = +24 (4x)");
   note(6,35); CHECK(near(mock_attack,35), "octave +2: pad 12 = +35");
@@ -269,6 +292,14 @@ int main(){
   memset(&chr_tab,0,sizeof chr_tab); vari_need_load=1; chr_tick(0,100);
   CHECK(!memcmp(&chr_tab,&saved,sizeof saved), "power-on: settings come back from CHROMA.BIN");
   CHECK(chr_st.cur[2]==0, "and every source starts at its own pitch");
+  chr_tab.b[2].mode|=8; chr_st.dirty=1; chr_tick(0,600); chr_tick(0,600);
+  CHECK(fdata[slot_of(CPATH)][4+4*2+2]==(2|8), "POL saved: mode bit 3 in CHROMA.BIN, same layout");
+  memset(&chr_tab,0,sizeof chr_tab); vari_need_load=1; chr_tick(0,100);
+  CHECK(chr_tab.b[2].src==27 && chr_tab.b[2].mode==(2|8), "  and back after power-on");
+  { unsigned m; memcpy(&m,fdata[slot_of(CPATH)],4); CHECK(m==CHR_MAGIC && flen[slot_of(CPATH)]==(int)sizeof chr_tab, "  magic still CHR1, size unchanged"); }
+  mock_cur=27; open_menu(27); CHECK(chr_tab.b[2].src==28 && !(chr_tab.b[2].mode&8), "another pad made the source: it starts at MON");
+  edit_ev(0,40,1); chr_tab.b[2].src=27; chr_tab.b[2].fp=pad_fp(26);
+  chr_tab.b[2].mode=2; chr_st.dirty=1; chr_tick(0,600); chr_tick(0,600); saved=chr_tab;
   setfp(13,61000); chr_tick(0,100); CHECK(!chr_tab.b[1].src && chr_st.dirty, "B2's sample replaced: bank B turns off (saved later)");
   setfp(13,60000);
   fdata[slot_of(CPATH)][4+4*0]=200; vari_need_load=1; chr_tick(0,100);

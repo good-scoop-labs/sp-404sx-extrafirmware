@@ -1238,3 +1238,24 @@ Space for the poly code, and nothing else: it must behave exactly as v2.30. Buil
   power on without a card, insert one: settings load, pads play; card pulled and re-inserted while running; the
   version screen still shows 2.30 (test build). If anything misbehaves: power off, the v2.30 file on a card, power on.
 - Hardware report (owner, 2026-11-21): A0 works.
+
+## Chromatic poly, test build A (SHA-256 3ef7c3587be24e2a..., MD5 227eabeb...; works on hardware)
+`POL` in the chromatic menu, shown and saved; it plays as `MON` (no hook, no audio change). On A0 (works on hardware).
+GCC 13.3.0 / binutils 2.42 (macOS); 14,115 program bytes changed; all build checks passed; rebuilds byte for byte;
+chop stage A builds too.
+- CTRL 2: OFF below 43 (as before), MON 43..84, POL 85 and up (chr_knob: mode bit 3 from the zone instead of always
+  clear); turning the bank on / off unchanged, OFF -> POL turns it on in POL. chr_show: POL / MON / OFF. CHROMA.BIN
+  unchanged in layout and magic (chr_check always accepted bit 3; v2.30 plays such a bank as MON). A new source
+  (SHIFT + TIME/BPM on another pad) starts at MON, as before. Nothing that plays reads bit 3.
+- Switching MON <-> POL stops nothing yet (both play the same): that comes with build B, where POL plays differently.
+- Placement: chr_knob +12 B, chr_show +12 B; chr_stop (32 B) moved from chrd to the free area.
+- Space now: free area 364 B, muteb 152, chrw 24, pand 24, chrd 20, muted 20, chrf / chrm / mutea 16, smaller gaps:
+  720 B where code can go; data only 4 B (chrg) + 8 (chrk) + 4 (vtdata).
+- Host tests: test_chroma 150 checks (new: CTRL 2 over all 128 positions both ways with its texts, channel / octave
+  untouched, save marking, CTRL 3 keeps POL, OFF -> POL, a POL bank plays every key x octave, release and MIDI as MON,
+  bit 3 saved / reloaded with magic and size unchanged, a new source starts at MON). Changed: the two "CTRL 2 above its
+  left third is always MON" checks (replaced by the zones), and two checks that used CTRL 2 = 100 for MON now use 64.
+- To check on hardware (A): CTRL 2 shows OFF / MON / POL at the right places, POL readable; a POL bank plays exactly as
+  MON (pads, MIDI, HOLD, octaves); power cycle keeps POL, and MON after switching back; card to v2.30 and back: v2.30
+  plays the bank as MON, POL back on this build; everything else as A0.
+- Hardware report (owner, 2026-11-21): build A all looks good.

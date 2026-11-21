@@ -45,7 +45,7 @@ MEMORY {
   chopram (rw) : ORIGIN = 0x0CE33C54, LENGTH = 0x1000
 }
 SECTIONS {
-  .entry : { *(.entry) *(.text.cavestubs) *(.text.cave) *(.text.chrok) *(.text.chrxset) *(.rodata.cave) . = ALIGN(4); *(.cavedata) . = ALIGN(4); } > cave
+  .entry : { *(.entry) *(.text.cavestubs) *(.text.cave) *(.text.chrok) *(.text.chrxset) *(.text.chrstop) *(.rodata.cave) . = ALIGN(4); *(.cavedata) . = ALIGN(4); } > cave
   .text : { *(.text.fp) *(.text) *(.text.unlikely*) *(.text.startup*) *(.text.hot*) *(.rodata) *(.rodata.str*) . = ALIGN(4); } > dump
   .persist : { *(.text.persist) . = ALIGN(4); } > os
   .wsp : { *(.rodata.wsp) . = ALIGN(4); } > wsp
@@ -55,7 +55,7 @@ SECTIONS {
   .dev : { *(.text.dev) . = ALIGN(4); } > dev
   .chra : { *(.text.panfill) . = ALIGN(4); } > chra
   .chrb : { *(.text.chrratio) . = ALIGN(4); } > chrb
-  .chrd : { *(.text.chopknob) *(.text.chrkeyof) *(.text.chrstop) *(.text.chrsave) *(.text.chrknob) *(.text.chrholdclr) *(.text.chrmenuev) *(.text.chrgate) . = ALIGN(4); } > chrd
+  .chrd : { *(.text.chopknob) *(.text.chrkeyof) *(.text.chrsave) *(.text.chrknob) *(.text.chrholdclr) *(.text.chrmenuev) *(.text.chrgate) . = ALIGN(4); } > chrd
   .chrf : { *(.text.chrpageevent) *(.text.chrtick) *(.text.panstubs) . = ALIGN(4); } > chrf
   .chri : { *(.text.chrrequest) *(.text.mutenum) *(.text.choperase) . = ALIGN(4); } > chri
   .chrl : { *(.text.chrkeydown) *(.text.chrpage) *(.text.panvch) . = ALIGN(4); } > chrl

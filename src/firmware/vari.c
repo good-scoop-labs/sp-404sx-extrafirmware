@@ -7,8 +7,8 @@
    - Saving: speeds are kept in VARISPD.BIN on the card and follow the sample (copy / exchange / delete).
    - Chromatic mode, per bank: SHIFT + TIME/BPM opens a chromatic menu (TIME/BPM blinks) for the last pad played
      and makes it its bank's source: the bank's 12 pads play it at 0..+11 semitones + 12 x octave, MIDI notes on
-     the bank's own channel play it with note 60 = its own pitch (silent above B6). Menu: CTRL 1 OFF / MIDI channel
-     (free ones only), CTRL 2 MON (poly to come), CTRL 3 octave -2..+2. Any number of banks at once. Keys work on the play
+     the bank's own channel play it with note 60 = its own pitch (silent above B6). Menu: CTRL 1 MIDI channel
+     (free ones only), CTRL 2 OFF / MON / POL (saved; POL plays as MON for now), CTRL 3 octave -2..+2. Any number of banks at once. Keys work on the play
      page, the TIME/BPM page and while resampling (RDY / REC); elsewhere the pads play as stock. Saved in
      CHROMA.BIN; a bank turns off when its source sample changes.
    - Mute groups (SHIFT + MARK menu, CTRL 1), pan (SHIFT + START/END/LEVEL menu, CTRL 3), and chop mode (the
@@ -93,6 +93,7 @@ static const char chr_on_s[] SECT(".rodata.chr") = "C.ON";
 static const char chop_on_s[] SECT(".rodata.chr") = "X.ON";      /* chop mode's, shown the same way */
 static int chop_at(int pad);
 static const char chr_mon_s[] SECT(".rodata.chr") = "MON";
+static const char chr_pol_s[] SECT(".rodata.chr") = "POL";
 static int chr_menu(struct page *p);
 static int chr_padkey(struct event *e);
 static unsigned char pad_fp(int pad);
@@ -343,7 +344,7 @@ CHR(free) static int chr_free(int self, int n) {
 
 /* ---- the chromatic menu: mode 9 of the TIME/BPM page. SHIFT + TIME/BPM opens it for the current pad (the last
    pad played) and turns that pad's bank chromatic with it as the source (lowest free MIDI channel, mono, octave
-   0) unless it already is. CTRL 1: OFF / free MIDI channels, CTRL 2: MON (poly to come), CTRL 3: octave -2..+2.
+   0) unless it already is. CTRL 1: free MIDI channels, CTRL 2: OFF / MON / POL, CTRL 3: octave -2..+2.
    The TIME/BPM button blinks (LED patch) and leaves the menu (Roland leaves the page in modes other than 5..7). */
 CHR(open) static void chr_open(struct page *p) {
     int pad = R_GET(P_CURPAD, -1), b, ch;
@@ -380,8 +381,8 @@ CHR(knob) static void chr_knob(int id, int v) {
     int n, b = chr_st.mb;
     if (id == 0) {                                  /* the bank's channel, among the free ones; on / off stays */
         if ((n = chr_free(b, -1)) != 0) c->ch = (unsigned char)chr_free(b, (v * n) >> 7);
-    } else if (id == 1) {                           /* OFF in the left third (as chop mode's CTRL 2), then MON */
-        c->mode &= 7;                               /* mono only for now (poly: later); bit 3 stays clear */
+    } else if (id == 1) {                           /* OFF in the left third (as chop mode's CTRL 2), MON, POL */
+        c->mode = (unsigned char)((c->mode & 7) | (v >= 85 ? 8 : 0));   /* POL: bit 3 (test build A: plays as MON) */
         if (v < 43) chr_off(c);
         else if (!c->src && (n = chr_used(c->ch, b) ? chr_free(b, 0) : c->ch) >= 0) {
             c->ch = (unsigned char)n;               /* on again: CTRL 1's channel, or the first free one if taken */
@@ -398,7 +399,7 @@ CHR(show) static void chr_show(void) {
     const char *s;
     char *t;
     int n;
-    if (chr_st.mk == 1) s = c->src ? chr_mon_s : STR_OFF;
+    if (chr_st.mk == 1) s = !c->src ? STR_OFF : c->mode & 8 ? chr_pol_s : chr_mon_s;
     else if (chr_st.mk == 2) {                      /* o-2 .. o 2 */
         n = (c->mode & 7) - 2;
         s = t = show_num('o', n < 0 ? -n : n);
