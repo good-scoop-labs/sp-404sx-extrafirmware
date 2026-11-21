@@ -138,11 +138,7 @@ tick_stub:
 .Lload_orig:    .long 0x0C08A68C
 .Lneed_load:    .long vari_need_load
 .Ltick_orig:    .long 0x0C08A700
-#if CHOP_FULL
-.Lc_tick:       .long chop_tick     /* around mute_tick, chr_tick, vari_tick */
-#else
-.Lc_tick:       .long mute_tick     /* then chr_tick, vari_tick */
-#endif
+.Lc_tick:       .long chop_tick     /* the UI guard and the heap RAM, around mute_tick, chr_tick, vari_tick */
         .global load_stub, tick_stub, persist_lits_end
 persist_lits_end:
 

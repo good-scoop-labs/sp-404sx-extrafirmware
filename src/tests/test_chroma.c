@@ -69,6 +69,7 @@ static const char *CPATH = "/ROLAND/SP-404SX/SMPL/CHROMA.BIN";
 static int asked=-1; static int g2(int id,int pad){ asked=pad; return id; }   /* Roland's R_GET, for the HOLD lookup */
 
 int main(){
+  chr_st.ram = 1;                                /* (the first tick past the UI guard has run: pads play; test_boot covers before) */
   setfp(26,40000); setfp(30,50000); setfp(13,60000); setfp(70,30000);     /* C3, C7, B2, F11 have samples */
   chr_tick(0,100);                                          /* boot: loads (no CHROMA.BIN yet) */
   CHECK(chr_tab.magic==CHR_MAGIC && !chr_tab.b[2].src, "boot without CHROMA.BIN: every bank off");

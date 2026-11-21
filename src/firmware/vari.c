@@ -59,7 +59,9 @@ volatile int vari_need_load __attribute__((section(".cavedata"))) = 1;
 #define CAVE __attribute__((section(".text.cave")))
 #endif
 
-struct vstate { s16 aL, aR, bL, bR; u32 ph; int nxt; };   /* nxt = expected cursor + 1; 0 = not running (RAM starts zeroed) */
+struct vstate { s16 aL, aR, bL, bR; u32 ph; int nxt; };   /* nxt = expected cursor + 1; 0 = not running (cleared at the start) */
+/* .vbss: vari_tab, vari_dirty_ms, vari_vs, vari_snap, in Roland's heap RAM with pan_tab and pan_gl (link.ld ram_lo ..
+   ram_hi), cleared by the first tick past the UI guard (chop_tick); no voice starts before it (chr_play). */
 struct vstate vari_vs[MAXV] SECT(".vbss");
 
 /* ------------------------------------------------------------------ chromatic mode (state) */
@@ -76,8 +78,9 @@ struct ctab chr_tab SECT(".chrdata");
 #define CHR_MAGIC 0x43485231u     /* "CHR1" */
 /* Running state (not saved): per bank the key pad + 1 / MIDI note + 1 that sounds (for releases) and the
    pitch the source's voice plays (semitones + 64, 0 = its own pitch); the pitch of the start in progress; the
-   menu (bank, source pad, last knob, open request); C.ON redraw request; unsaved-change timer; display text. */
-struct chr { unsigned char key[10], mkey[10], cur[10], pend, mb, mpad, mk, want, show, menu; volatile int dirty; char txt[4]; };
+   menu (bank, source pad, last knob, open request); C.ON redraw request; ram: the tables in Roland's heap RAM are
+   cleared (chop_tick); unsaved-change timer; display text. */
+struct chr { unsigned char key[10], mkey[10], cur[10], pend, mb, mpad, mk, want, show, menu, ram; volatile int dirty; char txt[4]; };
 struct chr chr_st SECT(".chrdata");
 #define S0       64               /* semitone offset in pend / cur */
 #define S_MAX    35               /* highest semitone (just under 8x) */
@@ -113,7 +116,7 @@ static void mute_show(void);
 #define PAN(n) __attribute__((noinline, section(".text.pan" #n)))      /* reclaimed factory test page methods (link.ld) */
 #endif
 /* "PAN1" and per pad its pan, -50 (L50) .. 0 (centre) .. +50 (R50): saved verbatim as the start of PAN.BIN, the same
-   shape as mute_st's start; unsaved-change timer. */
+   shape as mute_st's start; unsaved-change timer. In Roland's heap RAM (.pandata, link.ld ram_lo .. ram_hi). */
 struct pan { u32 magic; s8 v[120]; volatile int dirty; };
 struct pan pan_tab SECT(".pandata");
 #define MODE_PAN 10               /* TIME/BPM page: pan menu */
@@ -578,7 +581,9 @@ CHR(holdclr) static void chr_holdclr(int b) {
     do if (*h == 3) *h = 0; while (++h < e);
 }
 CHR(play) int chr_play(int kind, int pad, int vel) {
-    int b = chr_srcbank(pad);
+    int b;
+    if (!chr_st.ram) return 0;                      /* before the first tick past the UI guard: no voice starts */
+    b = chr_srcbank(pad);
     if (b >= 0) {
         if (chr_st.pend) {
             chr_holdclr(b);
@@ -906,8 +911,8 @@ int vari_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn orig) {
 #define PAN_GLIDE 4096            /* Roland's block: a glide's frames (a power of 2: the step is a shift by 12) */
 /* A voice's two levels (left, right) as Q15 << 12 (32768 << 12: as made), and its feeder's cursor after its last fill
    + 1 (as vari_fill's nxt: 0 never matches; a fill that doesn't start there is a new note, or a loop's restart: on its
-   pan at once). In the RAM taken from Roland's heap, after chop mode's slots (link.ld: .panram): not cleared at
-   power-on, and needn't be (a garbage cursor only makes the first fill start on its pan). */
+   pan at once). In the RAM taken from Roland's heap, after chop mode's slots (link.ld: .panram), cleared with the
+   other tables there (chop_tick). */
 int pan_gl[MAXV][3] SECT(".panram");
 /* Voice start (vstart_stub, Roland's 0x0C0963AC with r5 = the pad's channels): the channels to start it with. */
 PAN(vch) int pan_channels(int ch, int pad) {
@@ -1164,7 +1169,15 @@ MUTE(due) static int due(volatile int *d, int ms) {
     *d = 0;
     return 1;
 }
-/* Every 100 ms (tick_stub), around chromatic mode's and varispeed's: both tables. */
+/* Everything in Roland's heap RAM (link.ld ram_lo .. ram_hi: chop mode's slots, speeds, resampler state, pan, pan
+   glide), garbage at power-on: cleared by the first tick past the UI guard (chop_tick). */
+#ifndef RAM_CLEAR
+extern u32 ram_lo[], ram_hi[];
+#define RAM_CLEAR() do { u32 *w_ = ram_lo; while (w_ < ram_hi) *w_++ = 0; } while (0)
+#endif
+/* Every 100 ms (tick_stub, through chop_tick), around chromatic mode's and varispeed's: both tables. Nothing at all
+   until the first page is shown (the card updater has had its chance, DEV_NOTES "Power-on order"); the first tick past
+   that clears the RAM (until then chr_play starts no voice), then every file is loaded (vari_need_load starts at 1). */
 MUTE(tick) int mute_tick(int ret, int ms) {
     int load = vari_need_load, p;
     if (!load)                                      /* a pad whose sample changed since varispeed last looked (its */

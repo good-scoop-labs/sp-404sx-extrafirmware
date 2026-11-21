@@ -509,16 +509,16 @@ CHOP(valid) static void chop_valid(int n, u32 sum) {
    mode, here and in the sample and UI tasks, only ever runs after the unit had its chance to take an update file.
    And CHOP.BIN waits for Roland's own PAD_INFO load (load_stub stores 2), not the first tick's start-up load: read
    against an empty table it would look like a bank whose source is gone.
-   The first tick past the first guard clears chop_tab (RAM outside the image: garbage at power-on). */
+   The first tick past the first guard clears the heap RAM (chop_tab and the speed and pan tables after it, outside
+   the image: garbage at power-on); before it no pad starts (chr_play) and none of the other tables' tick runs. */
 CHOP(tick) int chop_tick(int ret, int ms) {
     int load, s;
     u32 sum;
     if (vari_need_load == 2) chop_st.need = 1;
-    if (!CURPAGE) return mute_tick(ret, ms);
-    if (!chop_st.init) {
-        u32 *w = (u32 *)&chop_tab;
-        for (s = 0; s < (int)(sizeof chop_tab / 4); s++) w[s] = 0;
-        chop_st.init = 1;
+    if (!CURPAGE) return ret;
+    if (!chop_st.init) {                            /* the heap RAM: chop_tab and the other tables after it */
+        RAM_CLEAR();
+        chop_st.init = chr_st.ram = 1;
     }
     load = chop_st.need;
     if (load) {
@@ -551,5 +551,13 @@ CHOP(tick) int chop_tick(int ret, int ms) {
     if (sum != chop_st.sum) { chop_st.sum = sum; chop_st.dirty = chop_st.early ? 250 : 1; }
     if (due(&chop_st.dirty, ms)) { chop_st.early = 0; file_io(chop_path, 1, &chop_tab, sizeof chop_tab, &chop_st.sum, 4); }
     return ret;
+}
+#else
+/* Build A (the menu only): the tick's two jobs before the other tables', as in build B: nothing until the first page
+   is shown, then the heap RAM cleared once. */
+CHOP(tickA) int chop_tick(int ret, int ms) {
+    if (!CURPAGE) return ret;
+    if (!chop_st.init) { RAM_CLEAR(); chop_st.init = chr_st.ram = 1; }
+    return mute_tick(ret, ms);
 }
 #endif

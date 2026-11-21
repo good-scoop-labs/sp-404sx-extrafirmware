@@ -9,7 +9,7 @@ stock bytes first, and the result is checked before it is written:
   * the update container re-decodes to the new image and its checksum and tag are valid.
 
 Patches on top of stock 1.07 (addresses in the unpacked image, loaded at 0x0C080000):
-  * free 1 KB at 0x0C080400 (above vector 255): entry stubs, UI code, RAM (per-pad speed, per-voice state)
+  * free 1 KB at 0x0C080400 (above vector 255): entry stubs, UI code (the speed table and per-voice state are in the heap RAM)
   * reclaimed hidden PAD_INFO debug dump 0x0C089EF4..0x0C08A35F: resampler + fill wrapper; its two callers'
     literals (0x0C0CFE48 / 0x0C0C26FC) -> a `return 1` stub; two literals of the PAD_INFO save routine that
     lived there are moved into the dead filename helper 0x0C089E9C
@@ -238,8 +238,8 @@ CMD_PTR, CMD_FN, CMD_LOAD = 0x0C08F78C, 0x0C088D78, 0x0C08F6DA
 REVAL_SITE, REVAL_OLD, REVAL_FN = 0x0C089E1A, bytes.fromhex('bf13 0009'), 0x0C089C44
 # Roland's heap is [end of .bss 0x0CE33C54, kernel pool 0x0CFA0000), its bounds in two words read only by the
 # allocator 0x0C0EFF70's first-call set-up (0x0C0EFF9E); it hands out blocks from the top down. Chop mode's slots and
-# pan's glide state take CHOPRAM_LEN bytes from its bottom (link.ld region chopram) by raising the start word: both
-# builds (build A has the pan glide too).
+# pan's glide state, the speed and pan tables and the resampler state take CHOPRAM_LEN bytes from its bottom (link.ld
+# region chopram) by raising the start word: both builds.
 # The FAT driver's open 0x0C0D6B74 asks its open-file table for the file (0x0C0DB59C) through its own literal, loaded
 # once (mov.l; ..; jsr @r3), and fails with -5 if it is found; the lookup's three other callers have their own
 # literals and are left alone. Build B: -> isopen_stub (chop mode's slices open the source's file once each).
@@ -311,7 +311,6 @@ def check_instructions(dis, syms, cave_len):
             (syms['chr_lits2'], syms['chr_lits2_end']),
             (syms['pan_lits'], syms['pan_lits_end']),                        # pan stub literals
             (syms['mute_path'], syms['mute_path'] + 34), (syms['pan_path'], syms['pan_path'] + 30),   # paths
-            (syms['pan_tab'], syms['pan_tab'] + 128),                        # pan table (RAM)
             (syms['vari_need_load'], CAVE + cave_len),                     # .cavedata
             (WSPFN, WSPFN_END)]                                            # ratio table + path
     bad, seen = [], set()
@@ -401,7 +400,7 @@ def build(official):
     cave, dump, persist, wsp, helper, dev, extra, syms, dis = compile_all()
     bad, seen = check_instructions(dis, syms, len(cave))
     assert not bad, f'non-SH-2A or unexpected instructions: {bad}'
-    assert syms['_start'] == CAVE and CAVE + len(cave) <= min(syms['vari_vs'], syms['vari_snap']) and syms['vari_tab'] + 244 <= CAVE_END
+    assert syms['_start'] == CAVE and CAVE + len(cave) <= CAVE_END
     assert DUMP + len(dump) <= DUMP_END and OSFN + len(persist) <= OSFN_END
     assert WSPFN + len(wsp) <= WSPFN_END and HELPER_CODE + len(helper) <= HELPER_END
     assert DEV + len(dev) <= DEV_END and syms['base_bpm'] == DEV
@@ -603,8 +602,11 @@ def build(official):
         sorted(const_loads_into_value(img, HEAP_LO) + const_loads_into_value(img, HEAP_LO + 4)) == HEAP_LOADS and \
         [BASE + i for i in range(0, len(img) - 3, 2) if struct.unpack('>I', img[i:i + 4])[0] in (HEAP_LO, HEAP_LO + 4)] == \
         [t for _, t in HEAP_LOADS], 'heap bounds'
-    assert syms['chop_tab'] == CHOPRAM and syms['chop_tab'] + syms['size']['chop_tab'] <= syms['pan_gl'] and \
-        syms['pan_gl'] + syms['size']['pan_gl'] <= CHOPRAM + CHOPRAM_LEN, 'chop slots, then pan glide state, in CHOPRAM'
+    # all of it cleared by the first tick past the UI guard (ram_lo .. ram_hi, word-aligned): chop mode's slots first
+    assert syms['ram_lo'] == syms['chop_tab'] == CHOPRAM and \
+        syms['ram_lo'] % 4 == 0 and syms['ram_hi'] % 4 == 0 and syms['ram_hi'] <= CHOPRAM + CHOPRAM_LEN and \
+        all(syms['ram_lo'] <= syms[n] and syms[n] + syms['size'][n] <= syms['ram_hi']
+            for n in ('vari_tab', 'vari_dirty_ms', 'vari_vs', 'vari_snap', 'pan_tab', 'pan_gl')), 'heap RAM layout'
     put32(new, HEAP_LO, CHOPRAM, CHOPRAM + CHOPRAM_LEN)
     new[TEST_GATE - BASE:TEST_GATE - BASE + 2] = struct.pack('>H', TEST_GATE_NEW)
     assert img[LED_RANGE - BASE:LED_RANGE - BASE + 6] == LED_RANGE_OLD, 'TIME/BPM LED range check not found'
@@ -707,7 +709,7 @@ def build(official):
     assert set(diff) <= allowed, [hex(BASE + d) for d in diff if d not in allowed]
     info = dict(extra={n: len(b) for n, b in extra.items()}, dev=len(dev), cave=len(cave), dump=len(dump), diff=len(diff), rewritten=rewritten, seen=sorted(seen),
                 stubs=dict(disp=disp_stub, ev=ev_stub, fill_fwd=fill_fwd, fill_rev=fill_rev, dump_ok=dump_ok),
-                ram=(syms['vari_vs'], syms['vari_tab'] + 244), persist=len(persist), wsp=len(wsp), helper=len(helper),
+                ram=(syms['ram_lo'], syms['ram_hi']), persist=len(persist), wsp=len(wsp), helper=len(helper),
                 vt=(len(vt), vtd - VT, len(vtdata), VT_END - vtd),
                 load_stub=load_stub, tick_stub=tick_stub)
     return out, info
@@ -720,7 +722,8 @@ if __name__ == '__main__':
     os.makedirs(os.path.dirname(a.o) or '.', exist_ok=True)
     open(a.o, 'wb').write(out)
     print(f'wrote {a.o} ({len(out)} bytes, MD5 {hashlib.md5(out).hexdigest()})')
-    print(f"free area: {info['cave']} B code/data + RAM {info['ram'][0]:#x}..{info['ram'][1]:#x}; "
+    print(f"free area: {info['cave']} of {CAVE_END - CAVE} B code/data; heap RAM tables {info['ram'][0]:#x}..{info['ram'][1]:#x} "
+          f"(cleared at the first tick past the UI guard); "
           f"reclaimed area: {info['dump']} of {DUMP_END - DUMP} B")
     print(f"program bytes changed: {info['diff']}; Roland tokens rewritten: {info['rewritten']}")
     print('stubs:', {k: hex(v) for k, v in info['stubs'].items()}, 'load', hex(info['load_stub']), 'tick', hex(info['tick_stub']))

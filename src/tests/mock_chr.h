@@ -57,7 +57,11 @@ static unsigned mock_pmask_fn(int b) { return mock_pmask[b]; }
 static int mock_led[70];                                     /* Roland's LEDs: 0 off, 1 on, 2 blink */
 static void mock_led_fn(int led, int v) { if (led >= 0 && led < 70) mock_led[led] = v; }
 #define R_LED     mock_led_fn
-#ifndef R_REFILL                                             /* Roland's card refill: nothing streams here */
+/* Roland's heap RAM: one range on the unit (link.ld ram_lo .. ram_hi), separate objects here */
+#define RAM_CLEAR() (memset(&chop_tab, 0, sizeof chop_tab), memset(&vari_tab, 0, sizeof vari_tab), memset(vari_vs, 0, sizeof vari_vs), \
+                     memset(vari_snap, 0, sizeof vari_snap), vari_dirty_ms = 0, memset((void *)&pan_tab, 0, sizeof pan_tab), \
+                     memset(pan_gl, 0, sizeof pan_gl))
+#ifndef R_REFILL                                            /* Roland's card refill: nothing streams here */
 static int mock_refill(void *feeder) { return 1; }           /* (test_stream models it) */
 #define R_REFILL mock_refill
 #endif

@@ -40,12 +40,12 @@ MEMORY {
   chopz (rx) : ORIGIN = 0x0C0BDC4C, LENGTH = 0x54   /* helpers called only from chrx / chry code */
   /* chop mode: the vtables, type information and texts of the 14 factory test pages (see VT in src/tools/build.py) */
   vt (rwx)   : ORIGIN = 0x0C12F6B0, LENGTH = 0xD0C
-  /* chop mode's slots and pan's glide state: RAM taken from the bottom of Roland's heap (CHOPRAM in build.py) */
+  /* chop mode's slots, the speed and pan tables, resampler and pan glide state: RAM taken from the bottom of Roland's
+     heap (CHOPRAM in build.py), not cleared at power-on */
   chopram (rw) : ORIGIN = 0x0CE33C54, LENGTH = 0x1000
 }
 SECTIONS {
-  .entry : { *(.entry) *(.text.cavestubs) *(.text.cave) *(.text.chrok) *(.rodata.cave) . = ALIGN(4); *(.cavedata) . = ALIGN(4); } > cave
-  .vbss (NOLOAD) : { *(.vbss) . = ALIGN(4); } > cave
+  .entry : { *(.entry) *(.text.cavestubs) *(.text.cave) *(.text.chrok) *(.text.chrxset) *(.rodata.cave) . = ALIGN(4); *(.cavedata) . = ALIGN(4); } > cave
   .text : { *(.text.fp) *(.text) *(.text.unlikely*) *(.text.startup*) *(.text.hot*) *(.rodata) *(.rodata.str*) . = ALIGN(4); } > dump
   .persist : { *(.text.persist) . = ALIGN(4); } > os
   .wsp : { *(.rodata.wsp) . = ALIGN(4); } > wsp
@@ -67,10 +67,10 @@ SECTIONS {
   .chrv : { *(.text.chrpageenter) *(.text.chrused) *(.text.chrmenu) . = ALIGN(4); } > chrv
   .chrx : { *(.text.chropen) *(.text.chrload) *(.text.chrcancel) *(.text.chroff) *(.text.chopsum) *(.text.chrbankof) . = ALIGN(4); } > chrx
   .chry : { *(.text.chrnote) *(.text.chrcheck) . = ALIGN(4); } > chry
-  .chrw : { *(.text.chrxop) *(.text.chrxset) *(.text.chrshow) *(.text.chrstubs2) *(.text.chrpadkey) *(.text.chrplay) . = ALIGN(4); } > chrw
+  .chrw : { *(.text.chrxop) *(.text.chrshow) *(.text.chrstubs2) *(.text.chrpadkey) *(.text.chrplay) . = ALIGN(4); } > chrw
   .chrg : { *(.rodata.chr) . = ALIGN(4); *(.mutedata) . = ALIGN(4); } > chrg
   .mutea : { *(.text.mutechoke) *(.text.muteclose) *(.text.mutefile) . = ALIGN(4); } > mutea
-  .muteb : { *(.pandata) *(.text.panopen) . = ALIGN(4); } > muteb
+  .muteb : { *(.text.panopen) . = ALIGN(4); } > muteb
   .muted : { *(.text.muteload) *(.text.mutetick) . = ALIGN(4); } > muted
   .mutee : { *(.text.mutesave) *(.text.panev) *(.rodata.mute) . = ALIGN(4); } > mutee
   .pand : { *(.text.chopshow) *(.text.chopopen) *(.text.chopfits) . = ALIGN(4); } > pand
@@ -82,6 +82,9 @@ SECTIONS {
   .vt : { *(.text.chop*) . = ALIGN(4); } > vt
   .vtdata : { vtdata_start = .; *(.rodata.chop) . = ALIGN(4); *(.chopdata) . = ALIGN(4); vtdata_end = .; } > vt
   .chrk : { *(.chrdata) . = ALIGN(4); } > chrk
-  .chopram (NOLOAD) : { *(.chopram) . = ALIGN(4); *(.panram) . = ALIGN(4); } > chopram
+  /* all cleared by the first tick past the UI guard (ram_lo .. ram_hi): chop mode's slots, speeds, resampler state,
+     pan, pan glide */
+  .chopram (NOLOAD) : { ram_lo = .; *(.chopram) . = ALIGN(4); *(.vbss) . = ALIGN(4); *(.pandata) . = ALIGN(4);
+                        *(.panram) . = ALIGN(4); ram_hi = .; } > chopram
   /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) *(.data*) *(.bss*) }
 }

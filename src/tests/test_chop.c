@@ -607,11 +607,11 @@ int main(void) {
   work(15);
   { int cf = file_of(CPATH), w0 = fwrites; unsigned char keep[sizeof padinfo]; memcpy(keep, padinfo, sizeof keep);
     for (int p = 0; p < 120; p++) { int *h = (int *)(heads[p] + 90152); padptr[p] = padinfo + p * 32; if (h[0] >= 0) { cl(h[0]); cl(h[1]); } h[0] = h[1] = -1; reset_entry(p); }
-    memset(&chop_tab, 0xA5, sizeof chop_tab); memset(&chop_st, 0, sizeof chop_st); queued = 0;
+    memset(&chop_tab, 0xA5, sizeof chop_tab); memset(&chop_st, 0, sizeof chop_st); queued = 0; chr_st.ram = 0;
     /* chop_st as the image has it; the tables' RAM (taken from Roland's heap, never cleared by Roland) holds garbage */
     vari_need_load = 1; mock_ui = 0;
     work(25);
-    CHECK(!chop_st.go && !chop_st.need && !queued && fwrites == w0 && !vari_need_load, "power-on, UI not up yet: the other tables' tick runs, chop mode does nothing, nothing is written");
+    CHECK(!chop_st.go && !chop_st.need && !queued && fwrites == w0 && vari_need_load == 1, "power-on, UI not up yet: nothing of ours runs (the other tables' start-up load waits too), nothing is written");
     mock_ui = 1; work(25);
     CHECK(!chop_st.go && !nchopped() && fwrites == w0, "UI up, PAD_INFO not loaded yet: CHOP.BIN isn't read against the empty table, nothing is written");
     memcpy(padinfo, keep, sizeof keep); mock_ui = 0; roland_load(); work(5);

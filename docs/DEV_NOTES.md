@@ -1143,3 +1143,98 @@ power-on, below).
   the slices; resampling the slices; a long streamed source at high varispeed; card pulled and re-inserted while
   chopped; other voices playing while a bank is chopped (dropouts?).
 
+## Chromatic poly, step 0 (branch chromatic-poly-mode; investigation only, nothing built for hardware)
+Owner's brief: CTRL 2 of the chromatic menu gets a third zone, `POL`: every key starts its own voice of the source at
+its own pitch. Decisions (owner): a note is its pitch (a panel key and a MIDI note at the same pitch are the same note;
+the same note again restarts it, or stops it on a loop source); a key pressed again after CTRL 3 moved is a new note;
+MIDI notes ignore HOLD, a MIDI note on a latched key's note releases the latch; a latched key always releases on its
+next press (Roland's HOLD is per pad), also after an octave change; a chopped bank refuses `POL`. The current tree
+(main d258308) rebuilds the v2.30 file byte for byte (SHA-256 5c11d139...).
+- Voice lists, mapped. 12 hardware channels, 32-byte slots at 0x0CCB7B14 + 32 * i; lists (head, count) at 0x0CCB7ABC
+  + 8 * n: 0 free, 1 allocating, 3 playing, 7 stopping, 8 waiting for the hardware. Slot: +0 / +4 links, +8 partner,
+  +12 pad (halfword, -1 none), +14 channel index, +15 list, +16 kind, +17 state (0 free, 1 / 2 playing, 4 stopping,
+  5 allocating), +18 hardware bit (mask 0x0CCB7AA8), +20 velocity, +22 channel within the voice (0 L, 1 R), +23 the
+  voice's first channel (= the voice object index), +28 note number (counter 0x0C175310). Voice objects 0x0CCAE0C8 +
+  24 * (+23). A stereo pad takes two channels: at most 6 stereo notes. List moves 0x0C0843CC(slot, list), slot
+  reset 0x0C0843E8; 0x0C0845AC(7) = 0x0C084500(7) (list 7 -> 8, hardware bits cleared with interrupts masked),
+  0x0C0845B8 (list 8 -> 0 once the hardware lets go).
+- play_pad 0x0C084974(kind, pad, vel): pad >= 120 or start == end -> 0; playing (bsr 0x0C0842CC: a slot with +12 ==
+  pad in state 1 / 2) -> bsr stop 0x0C084400(pad, 0), 0x0C0845AC(7), 0x0C0845B8(); GATE off + LOOP on -> return 1;
+  kind 6: 0x0C0F1A3C(0), current pad (param 52) set, 0x0C0D1C64, 0x0C131B98 / 0x0C131B4C (literals); literal
+  0x0C08F4F4(0x0CC1CB6C), then bsr 0x0C08464C(pad); bsr 0x0C084634(channels) (channels missing) -> bsr 0x0C0846E0(n)
+  (steal) -> 0x0C0845AC(7) / 0x0C0845B8(); bsr allocate 0x0C084874(kind, pad, vel, channels); literals 0x0C09407C,
+  voice start 0x0C093FB8(voice, pad, vel); bsr 0x0C08492C; new slots -> list 3 (state 2); 0x0C095348(pad, 1).
+  Registers from 0x0C0849E2 on: r8 entry, r9 pad, r10 kind, r13 vel; no stack locals (prologue pr, macl, r13..r8).
+- Full house (0x0C0846E0): more channels needed than are playing -> refused (no note). Else from the oldest playing
+  slot, never the newest note, the first voice in the lowest velocity band (+20 & 0x60); the whole voice (both
+  channels) stopped (0x0C0940EC(voice, -, 1), list 7), repeated until there is room.
+- Pad matching: +12 is what "playing" (0x0C0842CC), stop (0x0C084400: every slot of the pad, 0x0C0940EC(voice, pad,
+  how) per voice, list 7, reset, "current voice" byte 0x0CCB7AAA cleared if it was that one, then 0x0C095348(pad, 0)),
+  release 0x0C084B48 (stop(pad, 1) if GATE on), the play mask 0x0C085074, 0x0C08464C and 0x0C08492C read. One-voice
+  stops exist: 0x0C084B9C / 0x0C084C9C(pad, voice, how) match +12 and +23 and free the slot directly (callers: the
+  fills, 0x0C08B290, 0x0C08F8D4 / 0x0C094FA4). Stream refill 0x0C0943AC: refill -1 -> 0x0C093DE4(REQOBJ, voice +22)
+  -> release of the whole pad. No interrupt code reading +12 found.
+- Two voices of one pad: the RAM head is only read; each feeder copies the pad's fields at its start (0x0C091208). The
+  card handle (head buffer +90152 -> feeder +60) is shared, and the forward classes seek only at the start
+  (0x0C0913A0) and at the loop wrap (0x0C0912C8); buffer 1's load (0x0C091464) and refills read on from the
+  handle's position, and Roland runs other voices' queued fills between the start's seek and read (0x0C094E78). So
+  two notes of a sample longer than its head would read each other's chunks. Chop mode never meets this: each slice
+  is a pad of its own with its own open of the file. Fix for POL sources only: seek to +68 + 24576 x (+12) right before
+  each read, through the forward feeders' read literal 0x0C091498 (loaded at 0x0C091314 / 0x0C0913C8 / 0x0C091476,
+  r8 = feeder at all three). Reverse classes seek before each read (0x0C091928; whether queued fills can run between
+  is still to check). All these reads run in the sample task. The voice start also writes the velocity into the
+  pad's head buffer +1 (readers not traced).
+- Time Modify: set up per voice at its start (0x0C0927D0(voice +4, pad)).
+- Voice start 0x0C0963AC, its five sites: 0x0C094046 in 0x0C093FB8 (fresh start, only from play_pad; return
+  address 0x0C094050); 0x0C0941D2 in 0x0C094130 (restart via 0x0C093E00 from 0x0C08AF00, MARK / point edits);
+  0x0C09430C in 0x0C0941F4 (loop restart via 0x0C093E48 from the sample task loop 0x0C0951EE); 0x0C0944E0 in
+  0x0C09440C and 0x0C094632 in 0x0C0944FC (restarts from file task commands, probably FWD / BWD: the voice is
+  0x0C08537C(current pad), the first one found, so with a chord only one note jumps; left as is).
+- HOLD: release-all through chr_playmask answering per key (bit n while key n owns a sounding note) releases latched
+  keys whose note ended and keeps the others; chr_holdclr not used for POL.
+- Space (v2.30 tree): ~260 B free in gaps of 24 B at most (test page areas 216, vtdata 28, os / wsp / helper 16; led, vt
+  code and the free area full). deadcode.py: no further unreferenced function; four candidates at
+  0x0C0F2FE0..0x0C0F3E5C (~950 B) share constant pools, untraced. Design A needs ~700-800 B: owner agreed to move
+  mute_st, pan_tab and chr_st into the heap RAM (not cleared at power-on: set up on the first tick past the UI guard).
+- Fill path: stub 20 + pan_fill 40 + vari_fill 140 + pad_ratio 12 + base_bpm 16 + chr_ratio 8 B of stack; a pitch per
+  voice is one table read in chr_ratio, no deeper call.
+- Design chosen: A (several voices on the source pad). A POL key starts through an entry that repeats play_pad's
+  prologue and jumps to 0x0C0849E2 (no stop of the pad's other voices; no parking around play_pad, whose voice start
+  can wait on the card); the same note again / a release stops one voice (Roland's per-slot stop steps for that voice
+  only); the pad's "stopped" notice 0x0C095348(pad, 0) (owner: only when the bank's last note ends) to be traced
+  (0x0C0BDCCC: MIDI out or the pad light?); vstart_stub tags a fresh start (return address 0x0C094050) with the
+  pending pitch and key, restarts keep their tag; MARK during a chord keeps the newest note's pitch (owner); the
+  seek before each read above; a stream-end release stops only its voice. Design B (the bank's pads as pads of the
+  source, chop mode's way) kept as the fallback if the seek fails on hardware.
+
+## Chromatic poly, test build A0 (SHA-256 85f7fc3ca4cdb2c2..., MD5 6271e509...; works on hardware)
+Space for the poly code, and nothing else: it must behave exactly as v2.30. Built with GCC 13.3.0 / binutils 2.42
+(macOS); 14,100 program bytes changed (v2.30: 14,184); all build checks passed; chop stage A builds too.
+- Moved into Roland's heap RAM (link.ld `chopram`, after chop_tab): vari_tab, vari_dirty_ms, vari_vs, vari_snap (444 B,
+  out of the free area at 0x0C080400) and pan_tab (128 B, out of muteb). pan_gl was there already. mute_st stays (it is
+  in chrg, which only holds data: moving it frees no code space). The whole range ram_lo .. ram_hi
+  (0x0CE33C54..0x0CE34494, 2,112 of 4,096 B) is garbage at power-on.
+- Power-on: chop_tick (tick_stub's target in both chop stages; build A has a small one of its own) now returns at once
+  until the first page is shown: before it only the existing `chop_st.need` note of Roland's PAD_INFO load runs, less
+  of our code than v2.30 ran before the update check. Its first tick past that clears the whole range with the loop
+  that used to clear chop_tab alone (RAM_CLEAR, 12 B more), sets chop_st.init and the new chr_st.ram (in chr_st's
+  padding), then mute_tick runs as before and, since vari_need_load is still 1 (or 2), loads VARISPD / CHROMA /
+  MUTEGRP / PAN.BIN in that same tick. Until chr_st.ram, chr_play (every pad start) returns 0, so no voice reads the
+  garbage; voices can't exist before it. mute_tick and every other function are unchanged.
+- Change from v2.30 to check: the settings files load on the first tick after the first page is shown (<= 100 ms
+  later than before; in practice inside Roland's own start-up loading of the pads); a pad or MIDI note in that window
+  is dropped. A TIME/BPM, pan or mute menu opened inside it would show garbage until the load.
+- Placement: chr_play +28 B stays in chrw (vari_xset moved to the free area for it); chop_tick +24 B in vt.
+- Space now: free area 396 B, muteb 152, chrw 36, pand 24, muted 20, chrf / chrm / mutea 16 each, smaller gaps:
+  744 B where code can go (348 in the test page areas + 396), plus 8 + 8 B data-only (chrg, chrk) and 4 B in vtdata.
+- Host tests: test_boot (new; 19 checks in B, 18 in A): garbage RAM at power-on; with no page shown no file read or
+  written, RAM untouched, pads and MIDI refused, no choke; Roland's PAD_INFO load before the UI; first tick with the UI
+  up: cleared, all four files loaded, no garbage left, nothing written; saving afterwards; empty card; UI up before the
+  card. test_chop's power-on check now expects the other tables' start-up load to wait for the UI too; test_chroma /
+  test_mute set chr_st.ram as a running unit has it. All other tests unchanged and passing.
+- To check on hardware (A0): power on with the usual card: speeds (incl. PTN), pan (mono and stereo), mute groups,
+  chromatic banks and a chopped bank all back as saved; change each, wait 2 s, power cycle: kept; play pads and MIDI
+  right after power-on (nothing odd, at most the very first press ignored); resampling, patterns, effects as v2.30;
+  power on without a card, insert one: settings load, pads play; card pulled and re-inserted while running; the
+  version screen still shows 2.30 (test build). If anything misbehaves: power off, the v2.30 file on a card, power on.
+- Hardware report (owner, 2026-11-21): A0 works.
