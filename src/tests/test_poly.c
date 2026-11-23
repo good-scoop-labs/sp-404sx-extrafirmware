@@ -57,6 +57,43 @@ static int seq, fills_ok = 1;
 static int feeder[12][32];                               /* +24 voice index, +28 pad */
 static unsigned attack[12];                              /* speed of each voice's first block */
 static int vstops[12], led[120], ledoffs[120], refused;
+/* Roland's player objects (voice object +8): +1 voice index, +12 the sample ended, +120 rendered blocks not yet played,
+   +125 the block the next queued fill renders, +82116 blocks in the ring (4; 5 while sampling). The voice start
+   0x0C0963AC renders blocks 1..2, then 3..4 (5) unless the sample ended; the queued fill 0x0C096F2C renders block +125.
+   Each block 4096 frames, made by the fill wrapper (pan_fill -> vari_fill) from a feeder whose source is a counter. */
+static unsigned char players[12][82128];
+#define P_I(v, o) (*(int *)(players[v] + (o)))
+static int nblocks = 4, srclen = 1 << 22, bq[4096], nbq, blkcur[12][8];
+static short blk[12][8][4096], blkR[4096];
+int pan_fill(void *obj, short *L, short *R, int *flag, int *frames, int (*orig)(void *, short *, short *, int *, int *));
+static int m_src(void *o, short *L, short *R, int *flag, int *frames) {   /* Roland's fill: the next frames of the source */
+  int *f = o, n = *frames, i;
+  for (i = 0; i < n && f[16 / 4] < srclen; i++) { L[i] = R[i] = (short)(f[16 / 4] * 7 + 3); f[16 / 4]++; }
+  if (i < n) { *frames = i; return 0; }
+  return 1;
+}
+static void m_block(int v, int b) {                      /* render block b of voice v */
+  int fl = 0, fr = 4096;
+  if (!pan_fill(feeder[v], blk[v][b], blkR, &fl, &fr, m_src)) P_I(v, 12) = 1;
+  blkcur[v][b] = feeder[v][16 / 4];
+}
+static void m_start(int v) {                             /* 0x0C0963AC */
+  P_I(v, 12) = 0; P_I(v, 120) = 0; players[v][125] = 0; P_I(v, 82116) = nblocks; players[v][1] = (unsigned char)v;
+  feeder[v][16 / 4] = 0; memset(blk[v], 0, sizeof blk[v]);
+  for (int b = 0; b < nblocks; b++) {
+    if (b >= 2 && P_I(v, 12) == 1) break;               /* blocks 3.. only while the sample goes on */
+    P_I(v, 120)++; m_block(v, b);
+  }
+  players[v][125] = 0;
+}
+static void m_bqueue(int v) { bq[nbq++] = v; }           /* 0x0C094B3C: a block fill for the voice, event 2048 */
+static void m_runq(void);
+static void m_runq(void) {                               /* the sample task's next pass: 0x0C094DF4 -> 0x0C096F2C */
+  for (int i = 0; i < nbq; i++) { int v = bq[i];
+    if (P_I(v, 12) == 1) continue;
+    int b = players[v][125]; m_block(v, b); P_I(v, 120)++; players[v][125] = (unsigned char)((b + 1) % P_I(v, 82116)); }
+  nbq = 0;
+}
 int chr_vstart(int ch, int pad, void *fd, unsigned ret);
 static unsigned chr_vratio(int pad, int v, unsigned r);
 unsigned pad_ratio(int pad);
@@ -98,6 +135,7 @@ static int m_tail(int kind, int pad, int vel) {          /* play_pad from 0x0C08
       if (v < 0) v = i; s[14] = (unsigned char)i; s[15] = 3; s[17] = 2; S_PAD(s) = (short)pad; s[20] = (unsigned char)vel; s[22] = (unsigned char)c; s[23] = (unsigned char)v; S_SEQ(s) = (short)seq; break; }
   feeder[v][24 / 4] = v; feeder[v][28 / 4] = pad; curv = (signed char)v;
   chr_vstart(ch, pad, feeder[v], 0x0C094050u);           /* voice start: vstart_stub's hook, then the first blocks */
+  m_start(v);
   attack[v] = chr_vratio(pad, v, pad_ratio(pad));
   m_led(pad, 1);
   return 1;
@@ -158,6 +196,7 @@ static void sample(int pad, int ch, int gate, int loop) {
 static int hold_on;
 static int hg(int id, int pad) { return id == 38 ? padinfo[pad * 32 + 19] : g(id, pad); }   /* R_GET(38 = GATE) */
 static void press(int pad) {
+  m_runq();                                              /* the sample task's next pass: queued block fills first */
   if (mock_holdst[pad] == 3) { mock_holdst[pad] = 0; chr_release(pad); return; }   /* a latched pad pressed: its release */
   if (chr_holdget(38, pad, hg) == 1) mock_holdst[pad] = hold_on ? 2 : 1;
   chr_request(REQOBJ, K_PANEL, pad, 100); }
@@ -175,7 +214,7 @@ static void set_oct(int knob) { open_menu(26); edit_ev(1, 2, knob); menu_done();
 
 int main(void) {
   chr_st.ram = 1;
-  for (int i = 0; i < 12; i++) { slots[i][14] = (unsigned char)i; S_PAD(slots[i]) = -1; }
+  for (int i = 0; i < 12; i++) { slots[i][14] = (unsigned char)i; S_PAD(slots[i]) = -1; *(unsigned char **)(voiceobj[i] + 8) = players[i]; }
   sample(26, 1, 1, 0); sample(50, 2, 1, 0); sample(70, 2, 1, 0); sample(13, 1, 1, 0);
   /* bank C, source C3 (pad 26, mono, GATE on): POL */
   open_menu(26); edit_ev(1, 1, 127); menu_done();
@@ -285,6 +324,19 @@ int main(void) {
     chr_rseek(fd); CHECK(seeks == 1 && seek_h == 77 && seek_off == 65536 + 3 * 24576, "a POL source's feeder: seek to its own next chunk before each read");
     set_mode(64); seeks = 0; chr_rseek(fd); CHECK(seeks == 0, "  a MON source's: no seek (stock)");
     fd[28 / 4] = 70; chr_rseek(fd); CHECK(seeks == 0, "  any other pad's: no seek"); }
+  /* ---- every start renders its blocks itself (Roland's start, as stock); only a POL key's start carries its key */
+  silence(); set_mode(127); set_oct(64); nbq = 0; press(28);
+  { int v = voice_at(26, 4);
+    CHECK(v >= 0 && P_I(v, 120) == 4 && nbq == 0 && chr_pv[v].key == 29, "a POL key's start: its 4 blocks inside it, nothing queued, its key on the voice");
+    short keep[4][4096]; memcpy(keep, blk[v], sizeof keep); int kc = feeder[v][16 / 4];
+    silence(); set_mode(64); press(28); int w = voice_at(26, 4);
+    CHECK(w >= 0 && !memcmp(keep, blk[w], sizeof keep) && feeder[w][16 / 4] == kc, "  the same 4 blocks as a MON bank's note, sample for sample"); }
+  silence(); set_mode(127); press(24); chr_play(2, 26, 100);
+  { int v = voice_at(26, 0); CHECK(v >= 0 && P_I(v, 120) == 4 && !chr_pv[v].key, "pattern playback of a POL source: no key on its voice"); }
+  silence(); press(24); press(31); chr_play(K_PANEL, 26, 100);
+  { int v = voice_at(26, 7); CHECK(v >= 0 && P_I(v, 120) == 4 && !chr_pv[v].key, "Roland's restart (MARK): no key on its voice"); }
+  silence(); set_mode(64);
+
   /* ---- two notes of one long sample share the pad's file handle (Roland's forward feeder methods, as traced: init
      0x0C0913A0 seeks to the card part and reads chunk 0, buffer 1's load 0x0C091464 and the refills 0x0C0912C8 read on
      from the handle's position, the refill wrapping to the start; other voices' fills can run between them). */

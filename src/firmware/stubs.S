@@ -401,9 +401,8 @@ chr_vfind:
         and     #15,r0
         mov     r0,r9             /* v */
         mov     r0,r8
-        shll    r8
-        add     r9,r8
-        add     r7,r8             /* &chr_pv[v] */
+        shll2   r8
+        add     r7,r8             /* &chr_pv[v] (4 B each) */
         mov.b   @r8,r0
         extu.b  r0,r0
         cmp/eq  r2,r0             /* t->pad == src + 1 */
@@ -531,7 +530,7 @@ ps_lits_end:
         .balign 2
 /* int chr_vstart(int ch r4, int pad r5, void *fd r6, u32 ret r7): a fresh start (ret 0x0C094050) of voice v (fd +24)
    takes chr_st's tag for its pad (pad + 1 at +38, pitch +39, key +40), the key moving off every other voice, or none;
-   then pan_channels(ch, pad), r4 / r5 untouched. */
+   then pan_channels(ch, pad), r4 / r5 untouched. chr_pv: 4 B per voice. */
 chr_vstart:
         mov.l   .Lfresh,r0
         cmp/eq  r0,r7
@@ -542,18 +541,17 @@ chr_vstart:
         bt      9f
         mov.l   .Lpv3,r7
         mov     r1,r2
-        shll    r2
-        add     r1,r2
-        add     r7,r2             /* t = &chr_pv[v] */
+        shll2   r2
+        add     r7,r2             /* t = &chr_pv[v] (4 B each) */
         mov     #0,r0
         mov.b   r0,@r2            /* t->pad = 0 */
         mov.l   .Lchrst,r3
         mov     #38,r0
         mov.b   @(r0,r3),r0
         extu.b  r0,r0
-        mov     r5,r1
-        add     #1,r1
-        cmp/eq  r1,r0             /* chr_st.tpad == pad + 1 */
+        mov     r5,r6
+        add     #1,r6
+        cmp/eq  r6,r0             /* chr_st.tpad == pad + 1 */
         bf      9f
         mov     #40,r0
         mov.b   @(r0,r3),r1
@@ -567,7 +565,7 @@ chr_vstart:
         mov.b   r0,@(2,r7)
 2:      dt      r6
         bf/s    1b
-        add     #3,r7
+        add     #4,r7
         mov     #39,r0
         mov.b   @(r0,r3),r0
         mov.b   r0,@(1,r2)        /* t->pitch */

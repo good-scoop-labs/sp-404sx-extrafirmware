@@ -148,7 +148,17 @@ EXTRA = (('midi', 0x0C0CDDDC, 0x0C0CDEE4, (0x0C12FD24, 0x0C12FD2C, 0x0C12FD34), 
          ('chopz', 0x0C0BDC4C, 0x0C0BDCA0, None, None),
          # chromatic poly: two more helpers called only from areas reclaimed already; see HELPER_BLOCKS
          ('polh', 0x0C0BD794, 0x0C0BD7C4, None, None),
-         ('polk', 0x0C0BF7EC, 0x0C0BF800, None, None))
+         ('polk', 0x0C0BF7EC, 0x0C0BF800, None, None),
+         # chromatic poly: the gaps between the kept pool words of a dead block (POOL_HOLE)
+         ('polx1', 0x0C0BD85C, 0x0C0BD988, None, None), ('polx2', 0x0C0BD9B8, 0x0C0BDA98, None, None))
+# Dead code whose literal pools live code still loads from (chromatic poly). The block 0x0C0BD85C..0x0C0BDA97 (helpers
+# that end right before chopy) is reached only by the bsr at 0x0C0BDAA0, in chopy (reclaimed); nothing points into it.
+# Code before it (0x0C0BD6DC.., 0x0C0BD7FC.., and polh) loads 12 words of one of its pools: those stay byte for byte;
+# the bytes around them are ours (polx1, polx2). The build checks all of it from the stock image, and the kept words
+# after patching.
+POOL_HOLE, POOL_HOLE_SRCS = (0x0C0BD85C, 0x0C0BDA98), (0x0C0BDAA0,)
+POOL_HOLE_KEEP = ((0x0C0BD988, 48),)
+HOLE_NAMES = ('polx1', 'polx2')
 # Helper blocks: (the only branches into the block, the span of test page methods they all come from (no constructor,
 # reached only through test vtables), the 4 bytes before the block or None for "after a pool word / rts / nop").
 # chrw: from CPageTestVer methods; 4 of them are inside chrl, which is replaced by our code. muted / mutee: from the
@@ -433,7 +443,7 @@ def build(official):
     assert WSPFN + len(wsp) <= WSPFN_END and HELPER_CODE + len(helper) <= HELPER_END
     assert DEV + len(dev) <= DEV_END and syms['base_bpm'] == DEV
     for n, lo, hi, slot, ret0 in EXTRA:
-        assert lo + len(extra[n]) <= hi and (extra[n] or not CHOP_FULL), f'{n} empty or too big'   # (chop build A: some unused)
+        assert lo + len(extra[n]) <= hi and (extra[n] or not CHOP_FULL or n in HOLE_NAMES), f'{n} empty or too big'   # (chop build A: some unused)
     assert syms['vari_path'] >= WSPFN and syms['reval_stub' if CHOP_FULL else 'pad_fp'] == HELPER_CODE and syms['resync'] >= OSFN
     vt, vtdata, vtd = extra.pop('vt'), extra.pop('vtdata'), syms['vtdata_start']
     assert vt and vtdata and VT + len(vt) <= vtd and vtd % 4 == 0 and vtd + len(vtdata) == syms['vtdata_end'] <= VT_END
@@ -462,7 +472,23 @@ def build(official):
     assert img[DEV_METHOD - BASE - 4:DEV_METHOD - BASE + 2] == bytes.fromhex('006b 0009 4f22'), 'method boundary'
     assert img[DEV_END - BASE:DEV_END - BASE + 8] == bytes.fromhex('e004 006b e000 006b'), 'next methods'
     ctor_loads = [a for vt in TEST_VTABLES for a, _ in const_loads_into_value(img, vt)]
+    # the pool-sharing block: only the listed branches reach it (from other reclaimed areas), nothing points into it,
+    # and the loads into it from outside land exactly on the kept words; the holes lie inside it, clear of them
+    hlo, hhi = POOL_HOLE
+    br = sorted(int(a, 16) for a, _ in branches_into(img, hlo, hhi))
+    other = [(l0, h0) for m, l0, h0, _, _ in EXTRA if m not in HOLE_NAMES]
+    assert br == sorted(POOL_HOLE_SRCS) and all(any(l0 <= a < h0 for l0, h0 in other) for a in br), f'branches into the pool block: {br}'
+    assert not [BASE + i for i in range(0, len(img) - 3, 2) if hlo <= struct.unpack('>I', img[i:i + 4])[0] < hhi
+                and not hlo <= BASE + i < hhi], 'pointers into the pool block'
+    kept = set()
+    for a, t in const_loads_into(img, hlo, hhi, [(hlo, hhi)]):
+        kept.update(range(t, t + (4 if img[a - BASE] >> 4 == 0xD else 2)))
+    assert kept == {x for k, n in POOL_HOLE_KEEP for x in range(k, k + n)}, f'pool block: loaded words {sorted(kept)}'
     for n, lo, hi, slot, ret0 in EXTRA:
+        if n in HOLE_NAMES:
+            assert hlo <= lo < hi <= hhi and not any(lo <= x < hi for x in kept) and lo % 4 == 0, f'{n} in the pool block'
+    for n, lo, hi, slot, ret0 in EXTRA:
+        if n in HOLE_NAMES: continue
         if slot is None:                                   # a helper block
             srcs, span, before, *lits = HELPER_BLOCKS[n]
             lits = lits[0] if lits else ()
@@ -721,6 +747,7 @@ def build(official):
         assert not left, f'pointers into {n}: {left}'
     for site, _, new_op, old_lit, new_lit in LIT_MOVES:
         assert new[new_lit - BASE:new_lit - BASE + 4] == img[old_lit - BASE:old_lit - BASE + 4]
+    assert all(new[x - BASE] == img[x - BASE] for x in kept), 'a kept pool word of the pool block changed'
 
     out, rewritten = sp404fw.splice(official, bytes(new))
     img2, tag2 = sp404fw.unpack(out)

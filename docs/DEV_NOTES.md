@@ -1348,3 +1348,56 @@ for byte.
 - Hardware report on B2 (owner, 2026-11-23): chords of the long sample at octave 0 and +1 better than B; everything else
   in the checklist fine; chords at octave +2 (4x .. 7.5x) on long samples still flam, and the owner needs them: a start
   at 4x renders about 80,000 source frames (head + buffer 0: 45,056 mono), so it reads 3..9 more chunks inside play_pad.
+
+## Chromatic poly, test build B3 (SHA-256 73a4e70543e6374f..., MD5 b689877c...; on hardware: deferral dropped)
+A POL key's voice start makes only its first 2 blocks; the rest is made right after, so a chord's notes start back to
+back even at octave +2 on long samples. 15,073 program bytes changed; all build checks passed; rebuilds byte for byte;
+`CHROMA_STAGE=A` and `CHOP_STAGE=A` build too.
+- Traced: the voice start 0x0C0963AC makes blocks 1..2 (L/R at player +126 / +8318, +16384 / +24576), registers the
+  voice with the hand-off (0x0C08EE9C), queues buffer 1's load / refills, then makes blocks 3..4 (+32768.., +49152..;
+  a 5th, +65536.., while sampling: 0x0C0901FC(sampler, 3), +82116 = 4 or 5) only while the sample hasn't ended (+12),
+  and leaves +125 (the block the next queued fill makes) at 0; +120 = blocks made and not yet played, +82068 + 4i a
+  block's frames, +82048 + 4i the feeder's position after it. The hand-off service 0x0C096914 takes a played block
+  off +120 and queues its refill, 0x0C094B3C(player +1): ring 0x0CCAF8F4 (256), event 2048; the sample task's drain
+  0x0C094DF4 runs 0x0C096F2C, which makes block +125 (unless +12), +120 += 1, +125 = next mod +82116. With no block
+  made in time the service plays silence for its 32 frames and the voice goes on (it ends one only at +82112). The
+  sample task's loop (0x0C0951E0) handles per pass: service (4), refills (32), buffer loads (4096), block fills
+  (2048), notes (16, all queued notes): a chord's keys all start before any of their queued blocks are made.
+- chr_pv gains defer (struct 4 B), chr_st tvoice (+41). chr_vstart (stubs.S) sets defer = 3 for a key's note (POL key
+  starts only: chr_play now tags the key only for them; pattern / MARK starts carry none). pan_fill: a voice with
+  defer counts its fills; the third (the start's block 3) returns 0 at once (sample ended, nothing made, defer = 0xFF),
+  so Roland's start stops after 2 blocks. chr_vfix (stubs.S; C reference in vari.c), after play_pad returns in
+  chr_play: if defer is 0xFF, player +12 = 0, +120 = 2, +125 = 2, and +82116 - 2 fills queued with 0x0C094B3C; defer =
+  0. A sample really ending within its first 2 blocks keeps its end (defer not used up).
+- Space: B3 needed ~100 B more than was left. New reclaim, owner's choice: the dead block 0x0C0BD85C..0x0C0BDA97
+  (helpers reached only by the bsr at 0x0C0BDAA0 in chopy) around the 12 words of one of its pools (0x0C0BD988..
+  0x0C0BD9B7) that code before it loads. build.py (POOL_HOLE): only that bsr branches in, nothing points in, the loads
+  from outside land exactly on those words (computed from the stock image, compared with the list), the gaps polx1
+  (0x0C0BD85C.., 300 B) and polx2 (0x0C0BD9B8.., 224 B) avoid them, and after patching they are unchanged. (A first
+  list of 15 words was wrong: 3 "loads" were a data table's bytes; the build's check caught it.) 432 B left (268 in vt).
+- Host tests: test_poly 54 checks (new: a POL key's start makes 2 blocks and queues 2; the queued fills make blocks 3
+  and 4 next, the ring wraps; deferred or not the four blocks are the same sample for sample at 0, +24, +35; 5 blocks
+  while sampling; a sample ending in block 2 keeps its end; other pads, pattern playback, MARK: 4 blocks, no key tag).
+- To check on hardware (B3): chords of 3..6 notes at octave +2 (+24 .. +35) on a long mono and a long stereo sample:
+  no flam; the same with a pattern and other pads playing; listen ~0.2 s into each note for a gap or click (a block made
+  too late); then B2's whole checklist (part 1 as v2.30, part 2 POL), the code moved again.
+- Hardware report on B3 (owner, 2026-11-23): still a flam on high notes; and from about the middle of octave +1 up, a note
+  repeats part of itself partway through. The streaming model with 2-block starts (942 cases) plays every note clean, so
+  the repeat is the block ring: the deferred blocks aren't made in time (each needs card reads: at octave +2 a chord of
+  long samples needs several times the card throughput the unit is built for, 12 voices at normal speed), and the hand-off
+  plays blocks still holding the previous note's audio. B2's early buffer-1 load (from 2.2x mono) adds one more read to
+  each start, matching where it begins. Deferring can't make the card faster: dropped (owner's choice).
+- After B3 (built as B4, below): the deferral removed (pan_fill, chr_vfix, chr_pv's defer, chr_st's tvoice); kept: the pool
+  block reclaim (POOL_HOLE) and that only a POL key's own start tags its key (pattern playback and Roland's restarts carry
+  none); chr_pv stays 4 B per voice (a spare byte; stubs.S indexes by 4). Free code space: 656 B.
+- Next (owner's plan): build C (MIDI polyphony, reverse streaming), then a RAM cache: in a POL bank, the source's sample
+  continued into the bank's other 11 head buffers (~1 MB: ~9 s mono, ~4.5 s stereo at normal speed), the feeders' card
+  reads of that range served from RAM (rd_stub), so POL notes need no card reads at all there.
+
+## Chromatic poly, test build B4 (SHA-256 cded8d4daaf913cb..., MD5 ca18d023...; works on hardware)
+B2's behaviour, plus: the pool block reclaim (POOL_HOLE; first use on the unit) and the key-tag fix, code placed anew.
+14,834 program bytes changed; all build checks passed; rebuilds byte for byte. Host tests: all pass (test_poly 46 checks).
+- To check on hardware (B4): B2's checklist, part 1 (everything as v2.30) and part 2 (POL); chords at octave 0 and +1 as
+  good as B2; octave +2 on long samples flams as in B2 (expected; the RAM cache comes after C); a pattern playing a POL
+  source, then a key of it pressed and released (the pattern's note isn't the key's to stop).
+- Hardware report on B4 (owner, 2026-11-23): everything seems good.

@@ -85,13 +85,14 @@ struct chr { unsigned char key[10], mkey[10], cur[10], pend, mb, mpad, mk, want,
              volatile int dirty; char txt[4]; };
 struct chr chr_st SECT(".chrdata");
 /* POL banks (mode bit 3; test build B): every key its own voice of the source. Per Roland voice: the source pad + 1
-   it was started on (0: none, or another pad's), its pitch (semitones + 64) and the key pad + 1 that started it (0:
-   none). Set at each fresh voice start (chr_vstart), kept by restarts; in the heap RAM, cleared at power-on. */
+   it was started on (0: none, or another pad's), its pitch (semitones + 64), the key pad + 1 that started it (0:
+   none; only a POL key's own start has one). Set at each fresh voice start (chr_vstart), kept by restarts; in the heap
+   RAM, cleared at power-on. 4 B each (spare byte: stubs.S indexes by 4). */
 #ifndef CHR_POL
 #define CHR_POL 1                 /* 0: test build A, POL plays as MON */
 #endif
 #define POL(b) (CHR_POL && (chr_tab.b[b].mode & 8))
-struct pvoice { unsigned char pad, pitch, key; };
+struct pvoice { unsigned char pad, pitch, key, spare; };
 struct pvoice chr_pv[MAXV] SECT(".vbss");
 #define S0       64               /* semitone offset in pend / cur */
 #define S_MAX    35               /* highest semitone (just under 8x) */
@@ -620,7 +621,7 @@ CHR(stop) static void chr_stop(int pad) {
 int chr_vfind(int src, int pitch, int key);
 void chr_vstop(int pad, int v, int how);
 _Static_assert(__builtin_offsetof(struct chr, tpad) == 38 && __builtin_offsetof(struct chr, tpitch) == 39 &&
-               __builtin_offsetof(struct chr, tkey) == 40 && sizeof(struct pvoice) == 3, "stubs.S: chr_st / chr_pv layout");
+               __builtin_offsetof(struct chr, tkey) == 40 && sizeof(struct pvoice) == 4, "stubs.S: chr_st / chr_pv layout");
 #else
 /* The voice of source pad src playing now (a slot of Roland's playing list with the pad) whose note is `pitch`
    (key 0), or that key pad + 1 `key` started; -1: none. */
@@ -694,7 +695,7 @@ CHR(play) int chr_play(int kind, int pad, int vel) {
         } else if (kind != K_PANEL || !chr_ok()) chr_st.cur[b] = 0;   /* pattern, other pages: its own pitch */
         /* else a panel-kind start with no key on a chromatic page: Roland restarting the source itself (e.g. MARK
            replays it from the new mark), so it keeps the note it is playing (POL: the newest one) */
-        chr_st.tpad = (unsigned char)(pad + 1); chr_st.tpitch = chr_st.cur[b]; chr_st.tkey = chr_st.key[b];
+        chr_st.tpad = (unsigned char)(pad + 1); chr_st.tpitch = chr_st.cur[b]; chr_st.tkey = pol ? chr_st.key[b] : 0;
     }
     mute_choke(pad);
     return (pol ? R_PLAYNS : R_PLAYPAD)(kind, pad, vel);
