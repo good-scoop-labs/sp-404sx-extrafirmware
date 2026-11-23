@@ -8,7 +8,8 @@
    - Chromatic mode, per bank: SHIFT + TIME/BPM opens a chromatic menu (TIME/BPM blinks) for the last pad played
      and makes it its bank's source: the bank's 12 pads play it at 0..+11 semitones + 12 x octave, MIDI notes on
      the bank's own channel play it with note 60 = its own pitch (silent above B6). Menu: CTRL 1 MIDI channel
-     (free ones only), CTRL 2 OFF / MON / POL (saved; POL plays as MON for now), CTRL 3 octave -2..+2. Any number of banks at once. Keys work on the play
+     (free ones only), CTRL 2 OFF / MON (one note at a time) / POL (every key and MIDI note its own voice: chords; a
+     note is its pitch, owned by its latest trigger), CTRL 3 octave -2..+2. Any number of banks at once. Keys work on the play
      page, the TIME/BPM page and while resampling (RDY / REC); elsewhere the pads play as stock. Saved in
      CHROMA.BIN; a bank turns off when its source sample changes.
    - Mute groups (SHIFT + MARK menu, CTRL 1), pan (SHIFT + START/END/LEVEL menu, CTRL 3), and chop mode (the
@@ -86,13 +87,15 @@ struct chr { unsigned char key[10], mkey[10], cur[10], pend, mb, mpad, mk, want,
 struct chr chr_st SECT(".chrdata");
 /* POL banks (mode bit 3; test build B): every key its own voice of the source. Per Roland voice: the source pad + 1
    it was started on (0: none, or another pad's), its pitch (semitones + 64), the key pad + 1 that started it (0:
-   none; only a POL key's own start has one). Set at each fresh voice start (chr_vstart), kept by restarts; in the heap
-   RAM, cleared at power-on. 4 B each (spare byte: stubs.S indexes by 4). */
+   none; only a POL key's own start has one; KEY_MIDI: a MIDI note's). A note is its pitch, owned by its latest trigger.
+   Set at each fresh voice start (chr_vstart), kept by restarts; in the heap RAM, cleared at power-on. 4 B each (spare
+   byte: stubs.S indexes by 4). */
 #ifndef CHR_POL
 #define CHR_POL 1                 /* 0: test build A, POL plays as MON */
 #endif
 #define POL(b) (CHR_POL && (chr_tab.b[b].mode & 8))
 struct pvoice { unsigned char pad, pitch, key, spare; };
+#define KEY_MIDI 0x80             /* chr_pv key / chr_st.key: a MIDI note (pads + 1 are 1..120) */
 struct pvoice chr_pv[MAXV] SECT(".vbss");
 #define S0       64               /* semitone offset in pend / cur */
 #define S_MAX    35               /* highest semitone (just under 8x) */
@@ -109,6 +112,13 @@ static const char chr_pol_s[] SECT(".rodata.chr") = "POL";
 static int chr_menu(struct page *p);
 static int chr_padkey(struct event *e);
 static void chr_stop(int pad);
+#ifdef POL_ASM                                      /* POL's voice slot glue (stubs.S / the C reference below) */
+int chr_vfind(int src, int pitch, int key);
+void chr_vstop(int pad, int v, int how);
+#else
+static int chr_vfind(int src, int pitch, int key);
+static void chr_vstop(int pad, int v, int how);
+#endif
 static unsigned char pad_fp(int pad);
 
 /* ------------------------------------------------------------------ mute groups (state) */
@@ -568,20 +578,25 @@ CHR(request) int chr_request(void *q, int kind, int pad, int vel) {
    every event first lets an armed sampler start (a note starts the resample at RDY). */
 typedef int (*notefn)(unsigned char *ev);
 CHR(note) int chr_note(unsigned char *ev, notefn orig) {
-    int b, note = ev[0], vel = ev[3], src;
+    int b, note = ev[0], vel = ev[3], src, v, k;
     if (ev[1] != K_MIDI || note > 127) return orig(ev);
     for (b = 0; b < 10; b++)
         if (chr_tab.b[b].src && chr_tab.b[b].ch == ev[2]) break;
     if (b == 10) return orig(ev);
     R_SMPKICK();
     src = chr_tab.b[b].src - 1;
+    v = POL(b) ? chr_vfind(src, note - 60 + S0, 0) : -1;   /* POL: the note sounding at this pitch */
+    k = v >= 0 ? chr_pv[v].key : 0;
     if (vel == 0 || vel == 255) {
-        if (chr_st.mkey[b] == note + 1) { chr_st.mkey[b] = 0; R_RELPAD(src); }
+        if (POL(b)) {                               /* its own note, if MIDI still owns it; GATE on, as a release */
+            if (k == KEY_MIDI && PAD_E(src)[19]) chr_vstop(src, v, 1);
+        } else if (chr_st.mkey[b] == note + 1) { chr_st.mkey[b] = 0; R_RELPAD(src); }
         return 0;
     }
     if (note - 60 > S_MAX) return 0;
+    if (k && k < KEY_MIDI && HOLDST[k - 1] == 3) HOLDST[k - 1] = 0;   /* it takes a latched key's note: the latch goes */
     chr_st.mkey[b] = (unsigned char)(note + 1);
-    chr_st.key[b] = 0;
+    chr_st.key[b] = KEY_MIDI;
     chr_st.pend = (unsigned char)(note - 60 + S0);
     chr_st.show = 1;
     R_PLAYREQ(REQOBJ, K_MIDI, src, vel);
@@ -671,7 +686,7 @@ CHR(holdclr) static void chr_holdclr(int b) {
     volatile int *h = HOLDST + 12 * b, *e = h + 12;
     do if (*h == 3) *h = 0; while (++h < e);
 }
-/* A key of a POL bank (panel; MIDI comes in build C) gets a voice of its own, the bank's other notes keep playing:
+/* A key or a MIDI note of a POL bank gets a voice of its own, the bank's other notes keep playing:
    Roland's play_pad without its stop of the pad's voices (playns_stub). The note already sounding (same pitch)
    restarts, or on a loop source (GATE off, LOOP on) only stops, as a pad pressed twice. Every start of a source leaves
    the tag for its voice (chr_vstart): the note's pitch (cur: in a POL bank the newest note), the key. */
@@ -681,7 +696,7 @@ CHR(play) int chr_play(int kind, int pad, int vel) {
     b = chr_srcbank(pad);
     if (b >= 0) {
         if ((p = chr_st.pend) != 0) {
-            if (POL(b) && kind == K_PANEL) {
+            if (POL(b)) {                           /* a key or a MIDI note of a POL bank */
                 pol = 1;
                 if ((v = chr_vfind(pad, p, 0)) >= 0) {
                     chr_vstop(pad, v, 0);
@@ -1036,8 +1051,8 @@ CHR(vstart) int chr_vstart(int ch, int pad, void *fd, u32 ret) {
     if (ret == VS_FRESH && (unsigned)v < MAXV) {
         t = &chr_pv[v];
         t->pad = 0;
-        if (chr_st.tpad == pad + 1) {               /* the key moves to this note (its release stops this one) */
-            for (w = chr_pv; w < chr_pv + MAXV; w++) if (w->key == chr_st.tkey) w->key = 0;
+        if (chr_st.tpad == pad + 1) {               /* a key moves to this note (its release stops this one) */
+            if (chr_st.tkey < KEY_MIDI) for (w = chr_pv; w < chr_pv + MAXV; w++) if (w->key == chr_st.tkey) w->key = 0;
             t->pad = chr_st.tpad; t->pitch = chr_st.tpitch; t->key = chr_st.tkey; chr_st.tpad = 0;
         }
     }

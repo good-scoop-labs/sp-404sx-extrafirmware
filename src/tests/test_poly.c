@@ -208,6 +208,8 @@ static void release_all(void) {                          /* 0x0C0F1E94: latched 
 static int nvoices(int pad) { int n = 0; for (int i = 0; i < 12; i++) if (slots[i][15] == 3 && S_PAD(slots[i]) == pad && !slots[i][22]) n++; return n; }
 static int voice_at(int pad, double semis) { for (int v = 0; v < 12; v++) if (slots[v][15] == 3 && S_PAD(slots[v]) == pad && !slots[v][22] && near(chr_vratio(pad, v, pad_ratio(pad)), semis)) return v; return -1; }
 static int sounding(int pad, double semis) { return voice_at(pad, semis) >= 0; }
+static int orig_notes; static int orig_note(unsigned char *ev) { orig_notes++; return 0; }   /* Roland's note handler */
+static void midi(int ch, int n, int vel) { unsigned char ev[4] = { (unsigned char)n, 3, (unsigned char)ch, (unsigned char)vel }; m_runq(); chr_note(ev, orig_note); }
 static void silence(void) { for (int i = 0; i < 12; i++) { slots[i][15] = 0; slots[i][17] = 0; S_PAD(slots[i]) = -1; } memset(mock_holdst, 0, sizeof mock_holdst); memset(led, 0, sizeof led); }
 static void set_mode(int mon_pol) { open_menu(26); edit_ev(1, 1, mon_pol); menu_done(); }   /* CTRL 2: 64 MON, 127 POL */
 static void set_oct(int knob) { open_menu(26); edit_ev(1, 2, knob); menu_done(); }
@@ -314,11 +316,61 @@ int main(void) {
   chr_request(REQOBJ, K_PANEL, 50, 100); CHECK(nvoices(26) == 0 && nvoices(50) == 1, "another pad of the group: chokes all of them");
   press(24); CHECK(nvoices(50) == 0 && nvoices(26) == 1, "a note starting: chokes the group's other pads");
   mute_st.g[26] = mute_st.g[50] = 0; silence();
-  /* ---- MIDI in a POL bank (build B): as MON */
-  chr_tab.b[2].ch = 5; press(24); press(28);
-  { unsigned char ev[4] = { 67, 3, 5, 100 }; chr_note(ev, 0); }
-  CHECK(nvoices(26) == 1 && sounding(26, 7), "MIDI on a POL bank's channel (build B): one note, as MON");
-  silence();
+  /* ---- MIDI in a POL bank (build C): every note its own voice; a note is its pitch, the latest trigger owns it */
+  chr_tab.b[2].ch = 5; silence(); set_mode(127); set_oct(64);
+  midi(5, 60, 100); midi(5, 64, 90); midi(5, 67, 80);
+  CHECK(nvoices(26) == 3 && sounding(26, 0) && sounding(26, 4) && sounding(26, 7), "a MIDI chord: three voices, each at its pitch");
+  { int v = voice_at(26, 4); CHECK(v >= 0 && near(attack[v], 4) && slots[v][20] == 90, "  each from its first block, at its own velocity"); }
+  midi(5, 64, 0); CHECK(nvoices(26) == 2 && !sounding(26, 4) && sounding(26, 0) && sounding(26, 7), "note-off (GATE on): only that note stops");
+  midi(5, 67, 0); midi(5, 60, 0); CHECK(nvoices(26) == 0 && led[26] == 0, "note-offs in another order: each its own; the LED off with the last");
+  midi(5, 64, 0); CHECK(nvoices(26) == 0, "a note-off for a note already gone: nothing");
+  midi(5, 72, 100); midi(5, 60, 100); { int v = voice_at(26, 12); m_stopvoice(v, 1); m_vfree(7); m_vfree2(); }
+  midi(5, 72, 0); CHECK(nvoices(26) == 1 && sounding(26, 0), "  (its voice ended on its own meanwhile: nothing else stops)");
+  midi(5, 60, 0);
+  midi(5, 62, 100); { int v = voice_at(26, 2), st = vstops[v]; midi(5, 62, 100);
+    CHECK(nvoices(26) == 1 && sounding(26, 2) && vstops[v] == st + 1, "the same MIDI note again: it restarts"); }
+  midi(5, 62, 0);
+  sample(26, 1, 0, 1); silence();                        /* loop source: GATE off, LOOP on */
+  midi(5, 60, 100); midi(5, 64, 100); midi(5, 64, 100);
+  CHECK(nvoices(26) == 1 && sounding(26, 0), "loop source: the same MIDI note again stops only its note");
+  midi(5, 60, 0); CHECK(nvoices(26) == 1, "GATE off: note-offs stop nothing");
+  sample(26, 1, 1, 0); silence();
+  /* pads and MIDI on the same pitch: the latest trigger owns the note */
+  press(28); midi(5, 64, 100);
+  CHECK(nvoices(26) == 1 && sounding(26, 4), "a key's note, then MIDI at its pitch: one note, restarted");
+  release(28); CHECK(sounding(26, 4), "  the key's release: nothing (MIDI owns it now)");
+  midi(5, 64, 0); CHECK(!sounding(26, 4), "  the note-off stops it");
+  midi(5, 64, 100); press(28);
+  CHECK(nvoices(26) == 1 && sounding(26, 4), "a MIDI note, then the key at its pitch: one note, restarted");
+  midi(5, 64, 0); CHECK(sounding(26, 4), "  the note-off: nothing (the key owns it now)");
+  release(28); CHECK(!sounding(26, 4), "  the key's release stops it");
+  press(24); midi(5, 67, 100); press(33); midi(5, 72, 100);
+  CHECK(nvoices(26) == 4 && sounding(26, 0) && sounding(26, 7) && sounding(26, 9) && sounding(26, 12), "pads and MIDI together: a chord of both");
+  release(24); midi(5, 72, 0);
+  CHECK(nvoices(26) == 2 && sounding(26, 7) && sounding(26, 9), "  each release / note-off stops its own note only");
+  release(33); midi(5, 67, 0); CHECK(nvoices(26) == 0, "  and the rest theirs"); silence();
+  /* HOLD: MIDI ignores it; a MIDI note on a latched key's note takes it and the latch goes */
+  hold_on = 1; press(28); release(28); press(31); release(31);
+  CHECK(mock_holdst[28] == 3 && mock_holdst[31] == 3 && nvoices(26) == 2, "(keys 28, 31 latched)");
+  midi(5, 64, 100);
+  CHECK(mock_holdst[28] == 0 && mock_holdst[31] == 3 && nvoices(26) == 2 && sounding(26, 4), "a MIDI note on a latched key's note: restarted, that latch released");
+  press(28); CHECK(nvoices(26) == 2 && mock_holdst[28] == 2, "  the key's next press: its own note again (not taken as its release)");
+  release(28); midi(5, 76, 100); midi(5, 76, 0);
+  CHECK(!sounding(26, 16), "MIDI notes don't latch (note-off stops them with HOLD on)");
+  release_all(); CHECK(mock_holdst[28] == 3 && mock_holdst[31] == 3, "  release-all keeps the latched keys whose notes sound");
+  hold_on = 0; silence();
+  /* range, channels, full house, MON */
+  midi(5, 96, 100); CHECK(nvoices(26) == 0, "above B6: silent, as before");
+  midi(5, 95, 100); CHECK(sounding(26, 35), "  B6: +35"); midi(5, 95, 0);
+  { int o = orig_notes; midi(6, 60, 100); CHECK(orig_notes == o + 1 && nvoices(26) == 0, "another channel: Roland's"); }
+  for (int k = 0; k < 12; k++) midi(5, 48 + k, 100);
+  CHECK(nvoices(26) == 12, "12 MIDI notes: all 12 channels");
+  midi(5, 72, 100); CHECK(nvoices(26) == 12 && sounding(26, 12) && !sounding(26, -12), "  a 13th: Roland steals the oldest");
+  silence(); set_mode(64);
+  midi(5, 60, 100); midi(5, 64, 100);
+  CHECK(nvoices(26) == 1 && sounding(26, 4), "a MON bank's MIDI: one note at a time, as v2.30");
+  midi(5, 60, 0); CHECK(sounding(26, 4), "  a note-off of another note: nothing"); midi(5, 64, 0); CHECK(nvoices(26) == 0, "  its own: released");
+  silence(); set_mode(127);
   /* ---- card reads of a POL source seek first */
   { int fd[32] = { 0 }; fd[28 / 4] = 26; fd[60 / 4] = 77; fd[68 / 4] = 65536; fd[12 / 4] = 3; seeks = 0;
     chr_rseek(fd); CHECK(seeks == 1 && seek_h == 77 && seek_off == 65536 + 3 * 24576, "a POL source's feeder: seek to its own next chunk before each read");

@@ -529,7 +529,8 @@ ps_lits_end:
         .section .text.polstart,"ax"
         .balign 2
 /* int chr_vstart(int ch r4, int pad r5, void *fd r6, u32 ret r7): a fresh start (ret 0x0C094050) of voice v (fd +24)
-   takes chr_st's tag for its pad (pad + 1 at +38, pitch +39, key +40), the key moving off every other voice, or none;
+   takes chr_st's tag for its pad (pad + 1 at +38, pitch +39, key +40), a key (not a MIDI note's 0x80) moving off every
+   other voice, or none;
    then pan_channels(ch, pad), r4 / r5 untouched. chr_pv: 4 B per voice. */
 chr_vstart:
         mov.l   .Lfresh,r0
@@ -556,6 +557,9 @@ chr_vstart:
         mov     #40,r0
         mov.b   @(r0,r3),r1
         extu.b  r1,r1             /* tkey */
+        mov     r1,r0
+        tst     #0x80,r0          /* a MIDI note's (KEY_MIDI): no key to move */
+        bf      4f
         mov     #12,r6
 1:      mov.b   @(2,r7),r0
         extu.b  r0,r0
@@ -566,7 +570,7 @@ chr_vstart:
 2:      dt      r6
         bf/s    1b
         add     #4,r7
-        mov     #39,r0
+4:      mov     #39,r0
         mov.b   @(r0,r3),r0
         mov.b   r0,@(1,r2)        /* t->pitch */
         mov     r1,r0

@@ -1401,3 +1401,29 @@ B2's behaviour, plus: the pool block reclaim (POOL_HOLE; first use on the unit) 
   good as B2; octave +2 on long samples flams as in B2 (expected; the RAM cache comes after C); a pattern playing a POL
   source, then a key of it pressed and released (the pattern's note isn't the key's to stop).
 - Hardware report on B4 (owner, 2026-11-23): everything seems good.
+
+## Chromatic poly, test build C (SHA-256 59d67c0a020d7902..., MD5 b493e5bd...; works on hardware, two issues)
+MIDI polyphony in POL banks. On B4. 14,996 program bytes changed; all build checks passed; rebuilds byte for byte.
+Owner's rules: a note is its pitch; its latest trigger (a pad key or MIDI) owns it; a note-off / release stops only a note
+it owns, with GATE on; a note-off for a note already gone does nothing; MIDI ignores HOLD, and a MIDI note on a latched
+key's note takes it and the latch goes; each note its own velocity. Reverse long samples wait for the RAM cache.
+- chr_note, POL bank: note-on: if the note sounding at that pitch is a key's (chr_pv key 1..120) latched one (HOLDST 3),
+  that latch is cleared; chr_st.key[b] = KEY_MIDI (0x80; MON's releases compare pad + 1, so nothing changes there); then
+  the play request as before, and chr_play's POL path (now for every kind with a pending pitch) starts its own voice,
+  restarts the same pitch, or stops it on a loop source. Note-off: the voice at that pitch (chr_vfind) is stopped
+  (chr_vstop, how 1) only if its key is KEY_MIDI and the source's GATE is on. MON banks: unchanged (mkey, R_RELPAD).
+- chr_vstart (stubs.S and the C reference): a MIDI note's start doesn't move a key off other voices (several MIDI notes
+  share KEY_MIDI); a key's start still does. chr_playmask / chr_release look only at keys 1..120.
+- Space: chr_note +140 B; repacked; 512 B left.
+- Host tests: test_poly 75 checks (new: MIDI chords with pitch and velocity per note, note-offs in any order, a note-off
+  for a note gone or ended, the same note again, loop source, GATE off, latest trigger owning a note both ways, a chord of
+  pads and MIDI, a latched key's note taken by MIDI and its latch gone, MIDI not latching, release-all, B6, other
+  channels, 12 MIDI notes and a 13th, a MON bank's MIDI as before).
+- To check on hardware (C): MIDI chords on a POL bank's channel at several octaves; note-offs in any order (GATE on), and
+  GATE off; the same note held twice; a loop source; pads and MIDI on the same pitch (the latest owns it: its release
+  stops it, the other's does nothing); HOLD-latched keys with MIDI on top (a MIDI note at a latched key's pitch releases
+  that latch); 12 notes then a 13th; a MON bank's MIDI exactly as before; resampling started by a MIDI note at RDY; B4's
+  checklist part 1.
+- Hardware report on C (owner, 2026-11-23): the checklist all good. Found: (1) in chromatic mode SUB PAD replays the
+  source at its own pitch, not the chromatic note last played; (2) in a POL bank with GATE on, with 7 or 8 notes sounding
+  their releases take longer and longer to stop the notes.
