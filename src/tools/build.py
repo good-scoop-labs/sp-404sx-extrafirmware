@@ -94,12 +94,12 @@ VERSION_TEXT = ((0x0C0F1142, 0x7030, 0x7029),   # add #48,r0 -> add #41,r0 (ones
 # More test page methods with no literal pool used from outside, no branch in, one vtable pointer:
 # (section, start, end, vtable slot, the same page's `return 0` method). An area made of a page's consecutive
 # methods lists all their vtable slots (each method's own; every one is pointed at `return 0`).
-EXTRA = (('midi', 0x0C0CDDDC, 0x0C0CDEBC, 0x0C12FD24, 0x0C0CE074),     # CPageTestMidi method 2
+EXTRA = (('midi', 0x0C0CDDDC, 0x0C0CDEE4, (0x0C12FD24, 0x0C12FD2C, 0x0C12FD34), 0x0C0CE074),   # CPageTestMidi methods 2..4
          ('led',  0x0C0CD768, 0x0C0CD8FC, (0x0C12F97C, 0x0C12F984, 0x0C12F98C, 0x0C12F994, 0x0C12F99C, 0x0C12F9A4),
           0x0C0CD900),                                                  # CPageTestLED methods 0..5
          # chromatic mode: more methods of the factory test pages (unreachable since test mode is off)
          ('chra', 0x0C0CEE04, 0x0C0CEF44, (0x0C130144, 0x0C13014C), 0x0C0CEF48),   # CPageTestVer methods 4..5
-         ('chrb', 0x0C0CD4D0, 0x0C0CD55C, 0x0C12F89C, 0x0C0CD740),     # CPageTestExtract method 2
+         ('chrb', 0x0C0CD4D0, 0x0C0CD56C, (0x0C12F89C, 0x0C12F8A4, 0x0C12F8AC), 0x0C0CD740),   # CPageTestExtract methods 2..4
          ('chrd', 0x0C0CE0A0, 0x0C0CE3A0, (0x0C12FE0C, 0x0C12FE14, 0x0C12FE1C, 0x0C12FE24, 0x0C12FE2C, 0x0C12FE34),
           0x0C0CE3A4),                                                  # CPageTestMute methods 0..5
          ('chrf', 0x0C0CD17C, 0x0C0CD2C8, (0x0C12F6BC, 0x0C12F6C4, 0x0C12F6CC, 0x0C12F6D4, 0x0C12F6DC, 0x0C12F6E4,
@@ -123,7 +123,7 @@ EXTRA = (('midi', 0x0C0CDDDC, 0x0C0CDEBC, 0x0C12FD24, 0x0C0CE074),     # CPageTe
          ('muteb', 0x0C0CE768, 0x0C0CE834, (0x0C13004C, 0x0C130054, 0x0C13005C, 0x0C130064, 0x0C13006C, 0x0C130074),
           0x0C0CE834),                                                  # CPageTestSw methods 1..6
          # first methods that start right after a literal pool word instead of a nop / rts
-         ('chrs', 0x0C0CD474, 0x0C0CD4BC, 0x0C12F88C, 0x0C0CD740),     # CPageTestExtract method 0
+         ('chrs', 0x0C0CD474, 0x0C0CD4D0, (0x0C12F88C, 0x0C12F894), 0x0C0CD740),   # CPageTestExtract methods 0..1
          ('chru', 0x0C0CDC20, 0x0C0CDD24, (0x0C12FC20, 0x0C12FC28, 0x0C12FC30, 0x0C12FC38, 0x0C12FC40, 0x0C12FC48,
           0x0C12FC50), 0x0C0CDD24),                                     # CPageTestMicInt methods 0..6
          ('chrv', 0x0C0CD974, 0x0C0CDA6C, (0x0C12FA58, 0x0C12FA60, 0x0C12FA68, 0x0C12FA70, 0x0C12FA78, 0x0C12FA80,
@@ -143,19 +143,22 @@ EXTRA = (('midi', 0x0C0CDDDC, 0x0C0CDEBC, 0x0C12FD24, 0x0C0CE074),     # CPageTe
          ('chopm', 0x0C0CDD88, 0x0C0CDDDC, (0x0C12FD14, 0x0C12FD1C), 0x0C0CE074),    # CPageTestMidi methods 0..1
          # chromatic menu: three helpers called only from chrx / chry / midi code (through literals), then three more
          # called only by bsr from chopz's helpers; see HELPER_BLOCKS
-         ('chopy', 0x0C0BDAA8, 0x0C0BDBC8, None, None),
+         ('chopy', 0x0C0BDA98, 0x0C0BDBC8, None, None),
          # pan's glide: two more helpers called only from chrx / chry code (through literals); see HELPER_BLOCKS
-         ('chopz', 0x0C0BDC4C, 0x0C0BDCA0, None, None))
+         ('chopz', 0x0C0BDC4C, 0x0C0BDCA0, None, None),
+         # chromatic poly: two more helpers called only from areas reclaimed already; see HELPER_BLOCKS
+         ('polh', 0x0C0BD794, 0x0C0BD7C4, None, None),
+         ('polk', 0x0C0BF7EC, 0x0C0BF800, None, None))
 # Helper blocks: (the only branches into the block, the span of test page methods they all come from (no constructor,
 # reached only through test vtables), the 4 bytes before the block or None for "after a pool word / rts / nop").
 # chrw: from CPageTestVer methods; 4 of them are inside chrl, which is replaced by our code. muted / mutee: from the
 # methods that are mutea / chrp + muteb. pand: from CPageTestDevice method 5 (dev), 0x0C0CF3B0 twice, 0x0C0CF3CC ten times.
 HELPER_BLOCKS = {'chrw': ((0x0C0CEC9E, 0x0C0CECA8, 0x0C0CECB4, 0x0C0CECB8, 0x0C0CED4C, 0x0C0CEE4C), (0x0C0CEC38, 0x0C0CEF48),
                           bytes.fromhex('0c0b f920')),
-                 'muted': ((0x0C0CF290, 0x0C0CF2A0, 0x0C0CF2CC), (0x0C0CF1BC, 0x0C0CF304), None),
-                 'mutee': ((0x0C0CE75C, 0x0C0CE826), (0x0C0CE720, 0x0C0CE834), None),
-                 'pand': ((0x0C0CF5C8, 0x0C0CF626, 0x0C0CF644, 0x0C0CF662, 0x0C0CF6AE, 0x0C0CF6D2, 0x0C0CF6F6, 0x0C0CF71A,
-                           0x0C0CF73E, 0x0C0CF762, 0x0C0CF786, 0x0C0CF7A6), (DEV_METHOD, DEV_END), None),
+                 'muted': ((0x0C0CF1C8, 0x0C0CF290, 0x0C0CF2A0, 0x0C0CF2CC), (0x0C0CF1BC, 0x0C0CF304), None),
+                 'mutee': ((0x0C0CE75C, 0x0C0CE80C, 0x0C0CE826), (0x0C0CE720, 0x0C0CE834), None),
+                 'pand': ((0x0C0CF550, 0x0C0CF5C8, 0x0C0CF626, 0x0C0CF644, 0x0C0CF662, 0x0C0CF6AE, 0x0C0CF6D2, 0x0C0CF6F6,
+                           0x0C0CF71A, 0x0C0CF73E, 0x0C0CF762, 0x0C0CF786, 0x0C0CF7A6), (0x0C0CF49C, DEV_END), None),
                  # chopw: no branch in; called through the literals 0x0C0CF614 (-> 0x0C0C0298, loaded at 0x0C0CF530 in
                  # chrm and 0x0C0CF5B6) and 0x0C0CF61C (-> 0x0C0C01CC, loaded at 0x0C0CF584), both in method 5's head
                  'chopw': ((), (0x0C0CF49C, DEV_END), None, (0x0C0CF614, 0x0C0CF61C)),
@@ -163,10 +166,16 @@ HELPER_BLOCKS = {'chrw': ((0x0C0CEC9E, 0x0C0CECA8, 0x0C0CECB4, 0x0C0CECB8, 0x0C0
                  # chry (0x0C0CDFF4 / 0x0C0CDFF8 / 0x0C0CE044, loaded at 0x0C0CDF64 / 0x0C0CDF38 and 0x0C0CDE40 in midi),
                  # and the three after them (0x0C0BDAF8 / 0x0C0BDB38 / 0x0C0BDB78), called only by the bsr's at
                  # 0x0C0BDC52 / 0x0C0BDC5C / 0x0C0BDC66, in chopz
-                 'chopy': ((0x0C0BDC52, 0x0C0BDC5C, 0x0C0BDC66), None, None, (0x0C0CD6E0, 0x0C0CDFF4, 0x0C0CDFF8, 0x0C0CE044)),
+                 # (chromatic poly: and the one before them, 0x0C0BDA98, called only through the literal 0x0C0CE004 of
+                 # CPageTestMidi method 3, loaded at 0x0C0CDECC: midi)
+                 'chopy': ((0x0C0BDC52, 0x0C0BDC5C, 0x0C0BDC66), None, None, (0x0C0CD6E0, 0x0C0CDFF4, 0x0C0CDFF8, 0x0C0CE004, 0x0C0CE044)),
                  # chopz: literals in chrx (0x0C0CD6D8, loaded at 0x0C0CD672) and chry (0x0C0CDFE8 / 0x0C0CDFEC, loaded
                  # at 0x0C0CDF96 / 0x0C0CDF72)
-                 'chopz': ((), None, None, (0x0C0CD6D8, 0x0C0CDFE8, 0x0C0CDFEC))}
+                 'chopz': ((), None, None, (0x0C0CD6D8, 0x0C0CDFE8, 0x0C0CDFEC)),
+                 # polh: called only by the bsr at 0x0C0BDBA4 (chopy); polk: only through the literal 0x0C0CE7A4 (muteb),
+                 # loaded at 0x0C0CE5D6 (mutee)
+                 'polh': ((0x0C0BDBA4,), None, None),
+                 'polk': ((), None, None, (0x0C0CE7A4,))}
 # A 4th item: the only words that may point into the block, literals inside the callers' span loaded only from it.
 # Span None: the callers are in areas reclaimed already; each such word, every load of it, and each branch into the
 # block lies inside one.
@@ -225,6 +234,16 @@ VSTART_LITS = {0x0C0942A4: (0x0C094046, 0x0C0941D2), 0x0C0945C0: (0x0C09430C, 0x
 # test page code that is already known dead (the areas above).
 VT, VT_END = 0x0C12F6B0, 0x0C1303BC
 CHOP_FULL = os.environ.get('CHOP_STAGE', 'B').upper() != 'A'   # A: the menu only (no hooks, pad_fp stays in the helper)
+# Chromatic poly. CHROMA_STAGE=A: test build A (POL shown and saved, plays as MON: no read hook); default B: POL banks
+# play every key on its own voice. Both: the voice slot glue by hand (POL_ASM, stubs.S).
+CHR_POL = os.environ.get('CHROMA_STAGE', 'B').upper() != 'A'
+# The forward feeders' card read 0x0C0D2A80(handle, buffer, bytes) through their own literal, loaded at three sites
+# (refill 0x0C0912C8, first load 0x0C0913A0, buffer 1's load 0x0C091464), r8 = the feeder at each: -> rd_stub (B)
+RD_PTR, RD_FN, RD_LOADS = 0x0C091498, 0x0C0D2A80, (0x0C091314, 0x0C0913C8, 0x0C091476)
+# play_pad 0x0C084974: playns_stub repeats its prologue (these bytes) and goes on at 0x0C0849E2, after its stop of the
+# pad's voices, with r8 = the pad's PAD_INFO entry, r9 pad, r10 kind, r13 vel; nothing on the stack but the prologue's
+PLAY_PROLOGUE = bytes.fromhex('4f22 4f12 2fd6 2fc6 2fb6 2fa6 2f96 6d63 6a43 6953 2f86')
+PLAY_ON, PLAY_ON_CODE = 0x0C0849E2, bytes.fromhex('000b e001 e206 32a0')   # (rts; mov #1,r0 before it) mov #6,r2; cmp/eq r10,r2
 # Roland's head buffer close 0x0C08A880 resets the PAD_INFO entry of the buffer's pad through its own literal, loaded
 # at its two calls (jsr/n @r3; jsr @r3)
 RESET_PTR, RESET_FN, RESET_LOADS = 0x0C08AAE0, 0x0C089BFC, (0x0C08A89A, 0x0C08A8B6)
@@ -254,6 +273,11 @@ HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, lite
 CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
 CHR_DATA = ('chrk', 'chrg')                      # areas holding only chromatic tables, texts and state (no code)
 CF = '-m4-nofpu -mb -Os -ffreestanding -fno-pic -fno-builtin -nostdlib -fno-asynchronous-unwind-tables -fno-jump-tables'.split()
+# Size flags (chromatic poly build B: the code space ran out): no tail calls (each one copied a whole epilogue), no
+# loop-invariant motion / loop header copying / code hoisting / if-conversion. They change only how the code is laid
+# out. vari.c builds its audio path (fills, resampler, pan) without them (#pragma GCC optimize), as before.
+SIZE_FLAGS = '-fno-optimize-sibling-calls -fno-move-loop-invariants -fno-tree-ch -fno-code-hoisting -fno-if-conversion'.split()
+CF += SIZE_FLAGS
 
 DENY = {'pref', 'movca.l', 'ocbi', 'ocbp', 'ocbwb', 'ldtlb', 'icbi', 'prefi', 'synco', 'movli.l', 'movco.l',
         'fschg', 'frchg', 'fsca', 'fsrra', 'ftrv', 'fipr', 'clrs', 'sets', 'movua.l'}
@@ -268,10 +292,10 @@ def run(cmd, **kw):
 
 def compile_all():
     run(['python3', 'gen_ratio.py'])
-    stage = f'-DCHOP_FULL={int(CHOP_FULL)}'
+    stage = f'-DCHOP_FULL={int(CHOP_FULL)} -DCHR_POL={int(CHR_POL)} -DPOL_ASM'.split()
     for c in ('vari.c', 'ratio.c'):
-        run(['sh4-linux-gnu-gcc', *CF, stage, '-c', c, '-o', c[:-2] + '.o'])
-    run(['sh4-linux-gnu-gcc', '-mb', stage, '-c', 'stubs.S', '-o', 'stubs.o'])
+        run(['sh4-linux-gnu-gcc', *CF, *stage, '-c', c, '-o', c[:-2] + '.o'])
+    run(['sh4-linux-gnu-gcc', '-mb', *stage, '-c', 'stubs.S', '-o', 'stubs.o'])
     run(['sh4-linux-gnu-ld', '-EB', '--no-warn-rwx-segments', '-z', 'noexecstack', '-T', 'link.ld',
          '-Map', 'vari.map', '-o', 'vari.elf', 'stubs.o', 'vari.o', 'ratio.o'])
     run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.entry', 'vari.elf', 'cave.bin'])
@@ -310,6 +334,9 @@ def check_instructions(dis, syms, cave_len):
             (syms['chr_lits'], syms['chr_lits_end']),                        # chromatic stub literals
             (syms['chr_lits2'], syms['chr_lits2_end']),
             (syms['pan_lits'], syms['pan_lits_end']),                        # pan stub literals
+            (syms['pol_lits'], syms['pol_lits_end']),                        # chromatic poly stub literals
+            (syms['pf_lits'], syms['pf_lits_end']), (syms['ps_lits'], syms['ps_lits_end']),
+            (syms['pv_lits'], syms['pv_lits_end']),
             (syms['mute_path'], syms['mute_path'] + 34), (syms['pan_path'], syms['pan_path'] + 30),   # paths
             (syms['vari_need_load'], CAVE + cave_len),                     # .cavedata
             (WSPFN, WSPFN_END)]                                            # ratio table + path
@@ -344,7 +371,8 @@ def literal_pools(img):
     return _POOLS[key]
 
 def branches_into(img, lo, hi):
-    """Branches (bra/bsr/bt/bf) from code outside [lo, hi) to inside it, ignoring literal-pool words."""
+    """Branches (bra/bsr/bt/bf) from code outside [lo, hi) to inside it (lo included: a call to an area's first
+    function counts), ignoring literal-pool words."""
     hits, pools = [], literal_pools(img)
     for i in range(0x800, len(img) - 1, 2):
         a = BASE + i
@@ -356,7 +384,7 @@ def branches_into(img, lo, hi):
             d = op & 0xFF; d -= 0x100 if d & 0x80 else 0; t = a + 4 + 2 * d
         else:
             continue
-        if lo < t < hi: hits.append((hex(a), hex(t)))
+        if lo <= t < hi: hits.append((hex(a), hex(t)))
     return hits
 
 def const_loads_into(img, lo, hi, skip):
@@ -405,7 +433,7 @@ def build(official):
     assert WSPFN + len(wsp) <= WSPFN_END and HELPER_CODE + len(helper) <= HELPER_END
     assert DEV + len(dev) <= DEV_END and syms['base_bpm'] == DEV
     for n, lo, hi, slot, ret0 in EXTRA:
-        assert lo + len(extra[n]) <= hi and extra[n], f'{n} empty or too big'
+        assert lo + len(extra[n]) <= hi and (extra[n] or not CHOP_FULL), f'{n} empty or too big'   # (chop build A: some unused)
     assert syms['vari_path'] >= WSPFN and syms['reval_stub' if CHOP_FULL else 'pad_fp'] == HELPER_CODE and syms['resync'] >= OSFN
     vt, vtdata, vtd = extra.pop('vt'), extra.pop('vtdata'), syms['vtdata_start']
     assert vt and vtdata and VT + len(vt) <= vtd and vtd % 4 == 0 and vtd + len(vtdata) == syms['vtdata_end'] <= VT_END
@@ -518,7 +546,7 @@ def build(official):
             img[CMD_LOAD - BASE + 2:CMD_LOAD - BASE + 4] == bytes.fromhex('434b'), 'MARK command handler literal'
         assert [BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == CMD_FN] == [CMD_PTR] \
             and not branches_into(img, CMD_FN - 2, CMD_FN + 2), 'the MARK command handler is referenced from elsewhere'
-        assert img[REVAL_SITE - BASE:REVAL_SITE - BASE + 4] == REVAL_OLD and not branches_into(img, REVAL_SITE, REVAL_SITE + 4) \
+        assert img[REVAL_SITE - BASE:REVAL_SITE - BASE + 4] == REVAL_OLD and not branches_into(img, REVAL_SITE + 2, REVAL_SITE + 4) \
             and sorted(int(a, 16) for a, _ in branches_into(img, REVAL_FN - 2, REVAL_FN + 2)) == [REVAL_SITE, 0x0C08A4E0] \
             and not [i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == REVAL_FN], 'PAD_INFO table check call'
     assert img[TEST_GATE - BASE - 2:TEST_GATE - BASE + 6] == TEST_GATE_OLD, 'test-mode gate not found'
@@ -553,6 +581,13 @@ def build(official):
                  (NOTE_PTR, NOTE_FN), (PEN_SLOT, PEN_FN), (PREF_SLOT, PREF_FN), (PANE_SLOT, PANE_FN), (PANR_SLOT, PANR_FN)):
         assert [i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == f] == [p - BASE], \
             f'{f:#x} is referenced from more than {p:#x}'
+    # chromatic poly: the feeders' read literal, loaded only at its three sites; play_pad's prologue and where
+    # playns_stub goes on
+    assert u32(img, RD_PTR) == RD_FN and sorted(a for a, _ in const_loads_into(img, RD_PTR, RD_PTR + 4, [])) == sorted(RD_LOADS), \
+        'feeder read literal'
+    assert all(img[a - BASE] >> 4 == 0xD for a in RD_LOADS), 'feeder read loads'
+    assert img[PLAY_FN - BASE:PLAY_FN - BASE + len(PLAY_PROLOGUE)] == PLAY_PROLOGUE, 'play_pad prologue'
+    assert img[PLAY_ON - BASE - 4:PLAY_ON - BASE + 4] == PLAY_ON_CODE, 'play_pad: where playns_stub goes on'
     # the voice start: reached only through its three literals, each loaded only at its call sites
     vlits = [BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == VSTART_FN]
     assert sorted(vlits) == sorted(VSTART_LITS), 'voice start literals'
@@ -638,6 +673,7 @@ def build(official):
     put32(new, PANE_SLOT, PANE_FN, syms['pan_enter_stub'])
     put32(new, PANR_SLOT, PANR_FN, syms['pan_refresh_stub'])
     for lit in VSTART_LITS: put32(new, lit, VSTART_FN, syms['vstart_stub'])
+    if CHR_POL: put32(new, RD_PTR, RD_FN, syms['rd_stub'])
     for lit in DUMP_LITS:
         put32(new, lit, DUMP, dump_ok)
     put32(new, VT_SLOT, VT_OLD, ev_stub)
@@ -652,7 +688,7 @@ def build(official):
                                                                *((lo, lo + len(extra[n])) for n, lo, *_ in EXTRA)))]
         assert not left, f'{target:#x} still referenced at {left}'
     o = DISP - BASE
-    assert new[o:o + 12] == DISP_OLD and not branches_into(img, DISP, DISP + 12)
+    assert new[o:o + 12] == DISP_OLD and not branches_into(img, DISP + 2, DISP + 12)   # (calls to DISP itself are fine)
     assert not const_loads_into(img, DISP, DISP + 12, []), 'constant loads into the display trampoline'
     assert not const_loads_into(img, CAVE, CAVE_END, []), 'constant loads into the free area'
     new[o:o + 12] = movl_pc(DISP, DISP + 8, 0) + jmp(0) + nop() + nop() + long(disp_stub)
@@ -670,7 +706,7 @@ def build(official):
             and not any(lo - BASE <= i < hi - BASE for lo, hi in ours)]
     assert not left, f'pointers into the reused test page method: {left}'
     hooks = {REQ_PTR: syms['req_stub'], PLAY_PTR: syms['play_stub'], REL_PTR: syms['rel_stub'], PEV_SLOT: syms['pev_stub'], NOTE_PTR: syms['note_stub'], GATE_PTR: syms['gate_stub'], GATE2_PTR: syms['gate2_stub'], HOLD_PTR: syms['hold_stub'], HOLD2_PTR: syms['hold_stub'], PMASK_PTR: syms['chr_playmask'], XCOPY_PTR: syms['xcopy_stub'], XEXCH_PTR: syms['xexch_stub'], PEN_SLOT: syms['pen_stub'], PREF_SLOT: syms['pref_stub'], PANE_SLOT: syms['pan_enter_stub'], PANR_SLOT: syms['pan_refresh_stub'],
-             **{lit: syms['vstart_stub'] for lit in VSTART_LITS},
+             **{lit: syms['vstart_stub'] for lit in VSTART_LITS}, **({RD_PTR: syms['rd_stub']} if CHR_POL else {}),
              **{lit: stub for lit, (_, stub) in chop_hooks.items()}}   # planned entries
     # the vtable block: outside our areas only stock words (checked above: constructors' literals and literals of
     # dead test page code) and our hooks point into it
@@ -704,6 +740,7 @@ def build(official):
                {a - BASE + 1 for a, _, _ in VERSION_TEXT} |
                set(range(VT - BASE, VT - BASE + len(vt))) | set(range(vtd - BASE, vtd - BASE + len(vtdata))) |
                {a - BASE + k for a in chop_hooks for k in range(4)} |
+               ({RD_PTR - BASE + k for k in range(4)} if CHR_POL else set()) |
                set(range(HEAP_LO - BASE, HEAP_LO - BASE + 4)) |
                ({REVAL_SITE - BASE, REVAL_SITE - BASE + 1} if CHOP_FULL else set()))
     assert set(diff) <= allowed, [hex(BASE + d) for d in diff if d not in allowed]

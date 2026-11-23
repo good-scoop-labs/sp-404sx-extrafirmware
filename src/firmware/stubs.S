@@ -283,9 +283,9 @@ pan_refresh_stub:
         lds.l   @r15+,pr
         rts
         nop
-/* ---- pan: voice start (Roland's 0x0C0963AC through its three literals): player r4, channels r5, pad r6, feeder r7,
-   one more argument on the stack. r5 = pan_channels(r5, r6) (a panned mono pad: 2), everything else as it came, then
-   Roland's start. */
+/* ---- voice start (Roland's 0x0C0963AC through its three literals): player r4, channels r5, pad r6, feeder r7,
+   one more argument on the stack. r5 = chr_vstart(r5, r6, r7, return address): chromatic poly's tag for a fresh start,
+   then pan's channels (a panned mono pad: 2); everything else as it came, then Roland's start. */
         .balign 2
 vstart_stub:
         sts.l   pr,@-r15
@@ -295,9 +295,12 @@ vstart_stub:
         mov.l   r6,@-r15
         mov.l   r7,@-r15
         mov     r5,r4
+        mov     r6,r5
+        mov     r7,r6
+        sts     pr,r7             /* where Roland called the start from (0x0C094050: play_pad's fresh start) */
         mov.l   .Lc_pan_ch,r0
         jsr     @r0
-        mov     r6,r5
+        nop
         mov     r0,r5
         mov.l   @r15+,r7
         mov.l   @r15+,r6
@@ -313,10 +316,281 @@ pan_lits:
 .Lc_pan_led:        .long pan_led
 .Lpan_enter_orig:   .long 0x0C0CBF58
 .Lpan_refresh_orig: .long 0x0C0CC0D8
-.Lc_pan_ch:         .long pan_channels
+.Lc_pan_ch:         .long chr_vstart
 .Lvstart_orig:      .long 0x0C0963AC
 pan_lits_end:
         .global pan_enter_stub, pan_refresh_stub, vstart_stub, pan_lits, pan_lits_end
+
+/* ---- chromatic poly (POL banks). playns_stub(kind, pad, vel), called from chr_pplay: Roland's play_pad 0x0C084974
+   without its first part (stop the pad's playing voices; a loop pad pressed again only stops): the same prologue,
+   r8 = the pad's PAD_INFO entry, r9 pad, r10 kind, r13 vel as there, then on at 0x0C0849E2, whose epilogue pops this
+   frame. rd_stub: the forward feeders' card read (their literal 0x0C091498, Roland's 0x0C0D2A80(handle, buffer,
+   bytes), r8 = the feeder at all three loads): chr_rseek(feeder) first. */
+        .section .text.polstubs,"ax"
+        .balign 2
+playns_stub:
+        sts.l   pr,@-r15
+        sts.l   macl,@-r15
+        mov.l   r13,@-r15
+        mov.l   r12,@-r15
+        mov.l   r11,@-r15
+        mov.l   r10,@-r15
+        mov.l   r9,@-r15
+        mov     r6,r13
+        mov     r4,r10
+        mov     r5,r9
+        mov.l   r8,@-r15
+        mov.l   .Lpadptr,r8
+        mov     r9,r0
+        shll2   r0
+        mov.l   @(r0,r8),r8
+        mov.l   .Lplay_on,r0
+        jmp     @r0
+        nop
+rd_stub:
+        sts.l   pr,@-r15
+        sts.l   mach,@-r15
+        sts.l   macl,@-r15
+        mov.l   r4,@-r15
+        mov.l   r5,@-r15
+        mov.l   r6,@-r15
+        mov.l   .Lc_rseek,r0
+        jsr     @r0
+        mov     r8,r4
+        mov.l   @r15+,r6
+        mov.l   @r15+,r5
+        mov.l   @r15+,r4
+        lds.l   @r15+,macl
+        lds.l   @r15+,mach
+        lds.l   @r15+,pr
+        mov.l   .Lrd_orig,r0
+        jmp     @r0
+        nop
+        .balign 4
+pol_lits:
+.Lpadptr:       .long 0x0C17B14C
+.Lplay_on:      .long 0x0C0849E2
+.Lc_rseek:      .long chr_rseek
+.Lrd_orig:      .long 0x0C0D2A80
+pol_lits_end:
+        .global playns_stub, rd_stub, pol_lits, pol_lits_end
+
+#ifdef POL_ASM
+/* ---- chromatic poly: chr_vfind, chr_vstop, chr_vstart by hand, following their C versions in vari.c (the host tests
+   run those). Called from C: r4..r7 arguments, r0 result, r8..r14 and pr kept, r1..r7, mach, macl free. */
+        .section .text.polfind,"ax"
+        .balign 2
+/* int chr_vfind(int src r4, int pitch r5, int key r6): the voice of src playing now whose tag is src + 1 and pitch
+   (key 0) or key; -1: none. Slots: +12 pad (s16), +15 list (3 playing), +23 voice; chr_pv: 3 B per voice. */
+chr_vfind:
+        mov.l   r8,@-r15
+        mov.l   r9,@-r15
+        mov.l   .Lslots,r1
+        mov.l   .Lpv,r7
+        mov     #12,r3
+        mov     r4,r2
+        add     #1,r2             /* src + 1 */
+1:      mov.b   @(15,r1),r0
+        cmp/eq  #3,r0
+        bf      2f
+        mov.w   @(12,r1),r0
+        cmp/eq  r4,r0
+        bf      2f
+        mov     #23,r0
+        mov.b   @(r0,r1),r0
+        and     #15,r0
+        mov     r0,r9             /* v */
+        mov     r0,r8
+        shll    r8
+        add     r9,r8
+        add     r7,r8             /* &chr_pv[v] */
+        mov.b   @r8,r0
+        extu.b  r0,r0
+        cmp/eq  r2,r0             /* t->pad == src + 1 */
+        bf      2f
+        tst     r6,r6
+        bt      3f
+        mov.b   @(2,r8),r0        /* by key */
+        extu.b  r0,r0
+        cmp/eq  r6,r0
+        bt      4f
+        bra     2f
+        nop
+3:      mov.b   @(1,r8),r0        /* by pitch */
+        extu.b  r0,r0
+        cmp/eq  r5,r0
+        bt      4f
+2:      dt      r3
+        bf/s    1b
+        add     #32,r1
+        mov     #-1,r9
+4:      mov     r9,r0
+        mov.l   @r15+,r9
+        rts
+        mov.l   @r15+,r8
+        .balign 4
+pf_lits:
+.Lslots:        .long 0x0CCB7B14
+.Lpv:           .long chr_pv
+pf_lits_end:
+        .section .text.polstop,"ax"
+        .balign 2
+/* void chr_vstop(int pad r4, int v r5, int how r6): Roland's per-slot stop steps for voice v of pad, the stopping
+   lists' upkeep, and the pad's LED off only if nothing of it plays any more. */
+chr_vstop:
+        mov.l   r8,@-r15
+        mov.l   r9,@-r15
+        mov.l   r10,@-r15
+        mov.l   r11,@-r15
+        mov.l   r12,@-r15
+        sts.l   pr,@-r15
+        mov     r4,r9             /* pad */
+        mov     r5,r10            /* v */
+        mov     r6,r11            /* how */
+        mov.l   .Lslots2,r8
+        mov     #12,r12
+1:      mov.b   @(15,r8),r0
+        cmp/eq  #3,r0
+        bf      2f
+        mov.w   @(12,r8),r0
+        cmp/eq  r9,r0
+        bf      2f
+        mov     #23,r0
+        mov.b   @(r0,r8),r0
+        cmp/eq  r10,r0
+        bf      2f
+        mov     #22,r0
+        mov.b   @(r0,r8),r0
+        tst     r0,r0
+        bf      5f                /* a voice's second channel: no voice object stop */
+        mov     r10,r4
+        shll2   r4
+        shll    r4                /* 8 v */
+        mov     r4,r0
+        shll    r4                /* 16 v */
+        add     r0,r4             /* 24 v */
+        mov.l   .Lvoices,r0
+        add     r0,r4
+        mov     r9,r5
+        mov.l   .Lvstop_r,r0
+        jsr     @r0
+        mov     r11,r6
+5:      mov.l   .Llmove,r0
+        mov     r8,r4
+        jsr     @r0
+        mov     #7,r5
+        mov.l   .Lsreset,r0
+        jsr     @r0
+        mov     r8,r4
+        mov.l   .Lcurv,r1
+        mov.b   @r1,r2
+        mov.b   @(14,r8),r0
+        cmp/eq  r2,r0
+        bf      2f
+        mov     #-1,r0
+        mov.b   r0,@r1
+2:      dt      r12
+        bf/s    1b
+        add     #32,r8
+        mov.l   .Lvfree,r0
+        jsr     @r0
+        mov     #7,r4
+        mov.l   .Lvfree2,r0
+        jsr     @r0
+        nop
+        mov.l   .Lplaying,r0
+        jsr     @r0
+        mov     r9,r4
+        tst     r0,r0
+        bf      6f
+        mov     r9,r4
+        mov.l   .Lpadled,r0
+        jsr     @r0
+        mov     #0,r5
+6:      lds.l   @r15+,pr
+        mov.l   @r15+,r12
+        mov.l   @r15+,r11
+        mov.l   @r15+,r10
+        mov.l   @r15+,r9
+        rts
+        mov.l   @r15+,r8
+        .balign 4
+ps_lits:
+.Lslots2:       .long 0x0CCB7B14
+.Lvoices:       .long 0x0CCAE0C8
+.Lvstop_r:      .long 0x0C0940EC
+.Llmove:        .long 0x0C0843CC
+.Lsreset:       .long 0x0C0843E8
+.Lcurv:         .long 0x0CCB7AAA
+.Lvfree:        .long 0x0C0845AC
+.Lvfree2:       .long 0x0C0845B8
+.Lplaying:      .long 0x0C0842CC
+.Lpadled:       .long 0x0C095348
+ps_lits_end:
+        .section .text.polstart,"ax"
+        .balign 2
+/* int chr_vstart(int ch r4, int pad r5, void *fd r6, u32 ret r7): a fresh start (ret 0x0C094050) of voice v (fd +24)
+   takes chr_st's tag for its pad (pad + 1 at +38, pitch +39, key +40), the key moving off every other voice, or none;
+   then pan_channels(ch, pad), r4 / r5 untouched. */
+chr_vstart:
+        mov.l   .Lfresh,r0
+        cmp/eq  r0,r7
+        bf      9f
+        mov.l   @(24,r6),r1       /* v */
+        mov     #12,r0
+        cmp/hs  r0,r1
+        bt      9f
+        mov.l   .Lpv3,r7
+        mov     r1,r2
+        shll    r2
+        add     r1,r2
+        add     r7,r2             /* t = &chr_pv[v] */
+        mov     #0,r0
+        mov.b   r0,@r2            /* t->pad = 0 */
+        mov.l   .Lchrst,r3
+        mov     #38,r0
+        mov.b   @(r0,r3),r0
+        extu.b  r0,r0
+        mov     r5,r1
+        add     #1,r1
+        cmp/eq  r1,r0             /* chr_st.tpad == pad + 1 */
+        bf      9f
+        mov     #40,r0
+        mov.b   @(r0,r3),r1
+        extu.b  r1,r1             /* tkey */
+        mov     #12,r6
+1:      mov.b   @(2,r7),r0
+        extu.b  r0,r0
+        cmp/eq  r1,r0
+        bf      2f
+        mov     #0,r0
+        mov.b   r0,@(2,r7)
+2:      dt      r6
+        bf/s    1b
+        add     #3,r7
+        mov     #39,r0
+        mov.b   @(r0,r3),r0
+        mov.b   r0,@(1,r2)        /* t->pitch */
+        mov     r1,r0
+        mov.b   r0,@(2,r2)        /* t->key */
+        mov     r5,r0
+        add     #1,r0
+        mov.b   r0,@r2            /* t->pad */
+        mov     #38,r0
+        mov     #0,r1
+        mov.b   r1,@(r0,r3)       /* chr_st.tpad = 0 */
+9:      mov.l   .Lpanch,r0
+        jmp     @r0
+        nop
+        .balign 4
+pv_lits:
+.Lfresh:        .long 0x0C094050
+.Lpv3:          .long chr_pv
+.Lchrst:        .long chr_st
+.Lpanch:        .long pan_channels
+pv_lits_end:
+        .global chr_vfind, chr_vstop, chr_vstart, pf_lits, pf_lits_end, ps_lits, ps_lits_end, pv_lits, pv_lits_end
+#endif
 
 #if CHOP_FULL
 /* ---- chop mode (placed in the factory test pages' vtable area). Roland's original function is passed as the next

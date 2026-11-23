@@ -79,9 +79,20 @@ struct ctab chr_tab SECT(".chrdata");
 /* Running state (not saved): per bank the key pad + 1 / MIDI note + 1 that sounds (for releases) and the
    pitch the source's voice plays (semitones + 64, 0 = its own pitch); the pitch of the start in progress; the
    menu (bank, source pad, last knob, open request); C.ON redraw request; ram: the tables in Roland's heap RAM are
-   cleared (chop_tick); unsaved-change timer; display text. */
-struct chr { unsigned char key[10], mkey[10], cur[10], pend, mb, mpad, mk, want, show, menu, ram; volatile int dirty; char txt[4]; };
+   cleared (chop_tick); the tag for the source's next fresh voice start (pad + 1, pitch, key pad + 1; vstart: chr_pv);
+   unsaved-change timer; display text. In a POL bank cur is the newest note's pitch. */
+struct chr { unsigned char key[10], mkey[10], cur[10], pend, mb, mpad, mk, want, show, menu, ram, tpad, tpitch, tkey;
+             volatile int dirty; char txt[4]; };
 struct chr chr_st SECT(".chrdata");
+/* POL banks (mode bit 3; test build B): every key its own voice of the source. Per Roland voice: the source pad + 1
+   it was started on (0: none, or another pad's), its pitch (semitones + 64) and the key pad + 1 that started it (0:
+   none). Set at each fresh voice start (chr_vstart), kept by restarts; in the heap RAM, cleared at power-on. */
+#ifndef CHR_POL
+#define CHR_POL 1                 /* 0: test build A, POL plays as MON */
+#endif
+#define POL(b) (CHR_POL && (chr_tab.b[b].mode & 8))
+struct pvoice { unsigned char pad, pitch, key; };
+struct pvoice chr_pv[MAXV] SECT(".vbss");
 #define S0       64               /* semitone offset in pend / cur */
 #define S_MAX    35               /* highest semitone (just under 8x) */
 #define MODE_CHR 9                /* TIME/BPM page: chromatic menu */
@@ -96,6 +107,7 @@ static const char chr_mon_s[] SECT(".rodata.chr") = "MON";
 static const char chr_pol_s[] SECT(".rodata.chr") = "POL";
 static int chr_menu(struct page *p);
 static int chr_padkey(struct event *e);
+static void chr_stop(int pad);
 static unsigned char pad_fp(int pad);
 
 /* ------------------------------------------------------------------ mute groups (state) */
@@ -283,6 +295,36 @@ MIDI int vari_event(struct page *p, struct event *e) {
 #define HOLDST    ((volatile int *)0x0CE327DC)                        /* HOLD state per pressed pad, 3 = latched    */
 #define R_PMASK   ((unsigned (*)(int bank))0x0C085074)                /* bit n: pad n of the bank has a voice playing */
 #endif
+/* POL banks: Roland's voice slots and the per-slot steps of its stop 0x0C084400 (DEV_NOTES "Chromatic poly") */
+#ifndef R_VSTOP
+#define R_VSTOP   ((void (*)(void *voice, int pad, int how))0x0C0940EC) /* stop a voice object                      */
+#define R_LMOVE   ((void (*)(void *slot, int list))0x0C0843CC)          /* move a slot to a list (7: stopping)      */
+#define R_SRESET  ((void (*)(void *slot))0x0C0843E8)                    /* slot: no pad                             */
+#define R_PADLED  ((void (*)(int pad, int on))0x0C095348)               /* pad LED; off also ends MARK's pad        */
+#define R_SEEK    ((int  (*)(int fd, int off, int a, int whence))0x0C0D2DD4)
+#define SLOTS     ((unsigned char *)0x0CCB7B14)                       /* 12 x 32 B: +12 pad (s16), +14 index, +15
+                                                                         list (3 playing), +22 channel, +23 voice */
+#define CURV      ((volatile signed char *)0x0CCB7AAA)                /* Roland's current voice                   */
+#endif
+#ifndef R_PLAYNS
+extern int playns_stub(int kind, int pad, int vel);                    /* play_pad without its stop (stubs.S)      */
+#define R_PLAYNS  playns_stub
+#endif
+/* A pad's PAD_INFO entry as Roland reaches it, through its pointer table: the pad's own entry in the table, or a
+   slice's while its bank is chopped (chop.c). Host tests without a pointer table: the table's entry. */
+#ifndef PADPTR
+#define PADPTR     ((unsigned char **)0x0C17B14C)       /* Roland: pad -> its PAD_INFO entry (chop.c uses it too) */
+#endif
+#ifndef PAD_E
+#ifdef PADINFO
+#define PAD_E(pad) (PADINFO + (pad) * 32)
+#else
+#define PAD_E(pad) ((const unsigned char *)PADPTR[pad])
+#endif
+#endif
+#ifndef VOICES
+#define VOICES   ((const unsigned char *)0x0CCAE0C8)   /* Roland's voice objects, 24 B each: +8 player (+4 channels) */
+#endif
 #define VT_PLAY  0x0C12E044u   /* CPagePlay vtable     */
 #define VT_EDIT  0x0C12F3F8u   /* CPageSmplEdit (TIME/BPM page) vtable */
 #define VT_RESMP 0x0C12F270u   /* CPageReSmpling vtable; page +8 = state: 1..2 choosing the destination pad
@@ -382,7 +424,9 @@ CHR(knob) static void chr_knob(int id, int v) {
     if (id == 0) {                                  /* the bank's channel, among the free ones; on / off stays */
         if ((n = chr_free(b, -1)) != 0) c->ch = (unsigned char)chr_free(b, (v * n) >> 7);
     } else if (id == 1) {                           /* OFF in the left third (as chop mode's CTRL 2), MON, POL */
-        c->mode = (unsigned char)((c->mode & 7) | (v >= 85 ? 8 : 0));   /* POL: bit 3 (test build A: plays as MON) */
+        n = (c->mode & 7) | (v >= 85 ? 8 : 0);      /* POL: bit 3 */
+        if (CHR_POL && c->src && ((v < 43 ? 0 : n) ^ c->mode) & 8) chr_stop(c->src - 1);   /* MON <-> POL, POL off */
+        c->mode = (unsigned char)n;
         if (v < 43) chr_off(c);
         else if (!c->src && (n = chr_used(c->ch, b) ? chr_free(b, 0) : c->ch) >= 0) {
             c->ch = (unsigned char)n;               /* on again: CTRL 1's channel, or the first free one if taken */
@@ -569,9 +613,54 @@ CHR(stop) static void chr_stop(int pad) {
    no voice playing. A key never has a voice of its own (the source plays it, and is all that plays in a chromatic
    bank), so while the bank plays, its pads all count as playing; the only key still latched is the one sounding
    (chr_holdclr). */
+/* ---- POL banks: the source's voices, one per note (Roland's slots; DEV_NOTES "Chromatic poly") */
+/* chr_vfind, chr_vstop, chr_vstart: in stubs.S by hand on the unit (POL_ASM: GCC's code for them didn't fit); these C
+   versions are the reference the host tests run, and the hand-written ones follow them line for line. */
+#ifdef POL_ASM
+int chr_vfind(int src, int pitch, int key);
+void chr_vstop(int pad, int v, int how);
+_Static_assert(__builtin_offsetof(struct chr, tpad) == 38 && __builtin_offsetof(struct chr, tpitch) == 39 &&
+               __builtin_offsetof(struct chr, tkey) == 40 && sizeof(struct pvoice) == 3, "stubs.S: chr_st / chr_pv layout");
+#else
+/* The voice of source pad src playing now (a slot of Roland's playing list with the pad) whose note is `pitch`
+   (key 0), or that key pad + 1 `key` started; -1: none. */
+CHR(vfind) static int chr_vfind(int src, int pitch, int key) {
+    const unsigned char *s = SLOTS, *e = s + 32 * MAXV;
+    const struct pvoice *t;
+    for (; s < e; s += 32) {
+        if (s[15] != 3 || *(const s16 *)(s + 12) != src) continue;
+        t = &chr_pv[s[23] & 15];
+        if (t->pad == src + 1 && (key ? t->key == key : t->pitch == pitch)) return s[23];
+    }
+    return -1;
+}
+/* Stop voice v of pad: Roland's stop (0x0C084400) for that voice only (its per-slot steps, then the stopping lists'
+   upkeep); the pad's LED (and MARK's pad) only goes off with its last voice. */
+CHR(vstop) static void chr_vstop(int pad, int v, int how) {
+    unsigned char *s = SLOTS, *e = s + 32 * MAXV;
+    for (; s < e; s += 32)
+        if (s[15] == 3 && *(s16 *)(s + 12) == pad && s[23] == v) {
+            if (!s[22]) R_VSTOP((void *)(VOICES + 24 * v), pad, how);
+            R_LMOVE(s, 7);
+            R_SRESET(s);
+            if (*CURV == (signed char)s[14]) *CURV = -1;
+        }
+    R_VFREE(7);
+    R_VFREE2();
+    if (!R_PLAYING(pad)) R_PADLED(pad, 0);
+}
+#endif
+/* HOLD release-all 0x0C0F1E94 (replaces its pointer to R_PMASK): it lets go of every latched (or held) pad that has
+   no voice playing. MON: a key never has a voice of its own (the source plays it, and is all that plays in a
+   chromatic bank), so while the bank plays, its pads all count as playing; the only key still latched is the one
+   sounding (chr_holdclr). POL: a key counts while a note it started sounds. */
 CHR(playmask) unsigned chr_playmask(int b) {
     unsigned m = R_PMASK(b);
-    if (m && chr_tab.b[b].src) m = 0xFFF;
+    int src = chr_tab.b[b].src - 1, k;
+    if (m && src >= 0) {
+        m = 0xFFF;
+        if (POL(b)) for (m = 0, k = 0; k < 12; k++) if (chr_vfind(src, 0, 12 * b + k + 1) >= 0) m |= 1u << k;
+    }
     return m;
 }
 /* HOLD keeps a state per pressed pad, but a chromatic bank has one voice: when a key or MIDI note takes it, keys of
@@ -581,38 +670,59 @@ CHR(holdclr) static void chr_holdclr(int b) {
     volatile int *h = HOLDST + 12 * b, *e = h + 12;
     do if (*h == 3) *h = 0; while (++h < e);
 }
+/* A key of a POL bank (panel; MIDI comes in build C) gets a voice of its own, the bank's other notes keep playing:
+   Roland's play_pad without its stop of the pad's voices (playns_stub). The note already sounding (same pitch)
+   restarts, or on a loop source (GATE off, LOOP on) only stops, as a pad pressed twice. Every start of a source leaves
+   the tag for its voice (chr_vstart): the note's pitch (cur: in a POL bank the newest note), the key. */
 CHR(play) int chr_play(int kind, int pad, int vel) {
-    int b;
+    int b, p, v, pol = 0;
     if (!chr_st.ram) return 0;                      /* before the first tick past the UI guard: no voice starts */
     b = chr_srcbank(pad);
     if (b >= 0) {
-        if (chr_st.pend) {
-            chr_holdclr(b);
-            if (chr_st.pend != chr_st.cur[b] && R_PLAYING(pad)) chr_stop(pad);
-            chr_st.cur[b] = chr_st.pend;
+        if ((p = chr_st.pend) != 0) {
+            if (POL(b) && kind == K_PANEL) {
+                pol = 1;
+                if ((v = chr_vfind(pad, p, 0)) >= 0) {
+                    chr_vstop(pad, v, 0);
+                    if (!PAD_E(pad)[19] && PAD_E(pad)[18] == 1) return 1;
+                }
+            } else {
+                chr_holdclr(b);
+                if (p != chr_st.cur[b] && R_PLAYING(pad)) chr_stop(pad);
+            }
+            chr_st.cur[b] = (unsigned char)p;
         } else if (kind != K_PANEL || !chr_ok()) chr_st.cur[b] = 0;   /* pattern, other pages: its own pitch */
         /* else a panel-kind start with no key on a chromatic page: Roland restarting the source itself (e.g. MARK
-           replays it from the new mark), so it keeps the note it is playing */
+           replays it from the new mark), so it keeps the note it is playing (POL: the newest one) */
+        chr_st.tpad = (unsigned char)(pad + 1); chr_st.tpitch = chr_st.cur[b]; chr_st.tkey = chr_st.key[b];
     }
     mute_choke(pad);
-    return R_PLAYPAD(kind, pad, vel);
+    return (pol ? R_PLAYNS : R_PLAYPAD)(kind, pad, vel);
 }
 /* Every pad release (replaces the pointer to Roland's 0x0C084B48). Releasing the key that sounds releases the
    source (Roland's gate handling); releasing any other key of a chromatic bank does nothing. */
 CHR(release) void chr_release(int pad) {
-    int b = chr_keyof(pad);
+    int b = chr_keyof(pad), src, v;
     if (b >= 0) {
+        src = chr_tab.b[b].src - 1;
+        if (POL(b)) {                               /* the key's own note, as Roland's release: only with GATE on */
+            if ((v = chr_vfind(src, 0, pad + 1)) >= 0 && PAD_E(src)[19]) chr_vstop(src, v, 1);
+            return;
+        }
         if (chr_st.key[b] != pad + 1) return;
-        pad = chr_tab.b[b].src - 1;
+        pad = src;
     }
     R_RELPAD(pad);
 }
-/* Audio: speed of a source's voice = the pad's speed x 2^(semitones/12) (octaves as exact shifts), at most just
-   under 8x; exactly r for its own pitch and every other pad. Any stored byte gives a safe speed. */
-CHR(ratio) static u32 chr_ratio(int pad, u32 r) {
+/* Audio: speed of a source's voice v = the pad's speed x 2^(semitones/12) (octaves as exact shifts), at most just
+   under 8x; exactly r for its own pitch and every other pad. MON: the bank's note; POL: voice v's own (a voice not
+   tagged for this pad: its own pitch). Any stored byte gives a safe speed. */
+#define chr_ratio(pad, r) chr_vratio(pad, -1, r)
+CHR(ratio) static u32 chr_vratio(int pad, int v, u32 r) {
     int b = chr_srcbank(pad), k, o = 0;
     if (b < 0) return r;
     k = chr_st.cur[b];
+    if (POL(b)) k = (unsigned)v < MAXV && chr_pv[v].pad == pad + 1 ? chr_pv[v].pitch : 0;
     if (!k || k > S0 + S_MAX) return r;
     k -= S0;                                                    /* semitones: -64..+35 */
     while (k < 0) { k += 12; o--; }
@@ -739,6 +849,10 @@ PAN(led) int pan_led(struct page *p, pgfn orig) {
     return r;
 }
 
+/* The audio path (every voice's fill, each block): built with GCC's plain -Os, as hardware-tested; everything else in
+   this file with build.py's size flags (SIZE_FLAGS), which only change how the code is laid out. */
+#pragma GCC push_options
+#pragma GCC optimize ("optimize-sibling-calls", "move-loop-invariants", "tree-ch", "code-hoisting", "if-conversion")
 /* ------------------------------------------------------------------ audio */
 typedef int (*fillfn)(void *obj, s16 *L, s16 *R, int *flag, int *frames);
 
@@ -794,6 +908,12 @@ static int frames_needed(u32 ph, int m, u32 r) {        /* floor(ph + (m-1)*r): 
 #endif
 #define O_CHUNKS 8     /* feeder: card chunks after the head (refills only exist above 2)                    */
 #define O_LOAD1  48    /* feeder (forward): second buffer's first load still to be queued and run            */
+/* The start renders at most 5 blocks of 4096 frames from the RAM head (64 KB) and buffer 0 (24 KB): 45,056 frames mono,
+   22,528 stereo. Only a note fast enough to get past them in its start loads buffer 1 itself at its first fill;
+   slower ones leave that load to Roland's queue, run right after the start, as for a pad at normal speed (each card
+   read inside a start delays the next note: chords of a long sample flammed). With 8 frames to spare. */
+#define EARLY_MN ((u32)((45056 - 8) * 65536ULL / 20480))
+#define EARLY_ST ((u32)((22528 - 8) * 65536ULL / 20480))
 /* After a fill call: refill the buffer it finished. No flag: a faster note starts, and can reach the second buffer
    before Roland's queued load of it runs; load it now with a refill instead, as Roland does for pads it streams
    synchronously (cleared, the start doesn't queue the load). */
@@ -826,7 +946,7 @@ int vari_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn orig) {
     if (vi < 0 || vi >= MAXV || pad < 0 || pad >= 120 || F <= 0)
         return orig(obj, L, R, flag, frames);
     struct vstate *s = &vari_vs[vi];
-    u32 r = chr_ratio(pad, pad_ratio(pad));
+    u32 r = chr_vratio(pad, vi, pad_ratio(pad));
     if (r == UNITY) {                                    /* normal speed: exactly stock */
         s->nxt = 0;
         return orig(obj, L, R, flag, frames);
@@ -834,8 +954,8 @@ int vari_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn orig) {
     if (OBJ_I(obj, O_CURSOR) + 1 != s->nxt) {          /* new note, loop restart, or speed just enabled */
         s->aL = s->aR = s->bL = s->bR = 0;
         s->ph = 2 * UNITY;                               /* consume 2 frames before the first output */
-        if (r > UNITY && OBJ_I(obj, O_CHUNKS) > 2)
-            stream_refill(obj, 0);                       /* faster: the second buffer, now */
+        if (r > (PAD_E(pad)[22] == 2 ? EARLY_ST : EARLY_MN) && OBJ_I(obj, O_CHUNKS) > 2)
+            stream_refill(obj, 0);                       /* fast enough to reach it in the start: buffer 1, now */
     }
     int o = 0, ended = 0, bad = -1;
     s16 tL[8], tR[8];
@@ -888,23 +1008,8 @@ int vari_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn orig) {
    frame across the block, from where they were to where the pad's pan is now (pan_gl, a step of 1/PAN_GLIDE of the
    way per frame: the whole way over a whole block; a block cut short by the sample's end stops part way); a new note
    starts on its pad's pan. */
-/* A pad's PAD_INFO entry as Roland reaches it, through its pointer table: the pad's own entry in the table, or a
-   slice's while its bank is chopped (chop.c). Host tests without a pointer table: the table's entry. */
-#ifndef PADPTR
-#define PADPTR     ((unsigned char **)0x0C17B14C)       /* Roland: pad -> its PAD_INFO entry (chop.c uses it too) */
-#endif
-#ifndef PAD_E
-#ifdef PADINFO
-#define PAD_E(pad) (PADINFO + (pad) * 32)
-#else
-#define PAD_E(pad) ((const unsigned char *)PADPTR[pad])
-#endif
-#endif
 #ifndef PADINFO
 #define PADINFO  ((const unsigned char *)0x0C179344)
-#endif
-#ifndef VOICES
-#define VOICES   ((const unsigned char *)0x0CCAE0C8)   /* Roland's voice objects, 24 B each: +8 player (+4 channels) */
 #endif
 #ifndef MONO_TRIM
 #define MONO_TRIM 32768           /* a panned mono pad's near side, Q15: 32768 = unity, 23170 = -3 dB */
@@ -918,6 +1023,35 @@ int pan_gl[MAXV][3] SECT(".panram");
 /* Voice start (vstart_stub, Roland's 0x0C0963AC with r5 = the pad's channels): the channels to start it with. */
 PAN(vch) int pan_channels(int ch, int pad) {
     return ch == 1 && (unsigned)pad < 120 && pan_tab.v[pad] ? 2 : ch;
+}
+/* Every voice start (vstart_stub: channels, pad, feeder, Roland's return address), before its first blocks are made: a
+   fresh start (from play_pad, 0x0C093FB8) takes the tag chr_play left for its pad (the note's pitch, its key) or none;
+   restarts (loops, MARK's point edits, FWD / BWD) keep the voice's tag. Then pan's channel count. */
+#define VS_FRESH 0x0C094050u
+#ifndef POL_ASM
+CHR(vstart) int chr_vstart(int ch, int pad, void *fd, u32 ret) {
+    int v = OBJ_I(fd, O_VOICE);
+    struct pvoice *t, *w;
+    if (ret == VS_FRESH && (unsigned)v < MAXV) {
+        t = &chr_pv[v];
+        t->pad = 0;
+        if (chr_st.tpad == pad + 1) {               /* the key moves to this note (its release stops this one) */
+            for (w = chr_pv; w < chr_pv + MAXV; w++) if (w->key == chr_st.tkey) w->key = 0;
+            t->pad = chr_st.tpad; t->pitch = chr_st.tpitch; t->key = chr_st.tkey; chr_st.tpad = 0;
+        }
+    }
+    return pan_channels(ch, pad);
+}
+#endif
+/* Forward feeders' card read (rd_stub, through their literal 0x0C091498; r8 = the feeder): two voices of one pad share
+   its file handle, and Roland reads on from the handle's position, so a POL source's feeder first seeks to its own next
+   chunk (+68 card part start, +12 chunks read, 24 KB each). Every other pad: Roland's read as it was. */
+#define O_HANDLE 60
+#define O_CARD   68
+#define O_CREAD  12
+CHR(rseek) void chr_rseek(void *fd) {
+    int b = chr_srcbank(OBJ_I(fd, O_PAD));
+    if (b >= 0 && POL(b)) R_SEEK(OBJ_I(fd, O_HANDLE), OBJ_I(fd, O_CARD) + 24576 * OBJ_I(fd, O_CREAD), 0, 0);
 }
 PAN(fill) int pan_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn orig) {
     int c = OBJ_I(obj, O_CURSOR), r = vari_fill(obj, L, R, flag, frames, orig), pad = OBJ_I(obj, O_PAD),
@@ -950,6 +1084,8 @@ PAN(fill) int pan_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn
     return r;
 }
 
+#pragma GCC pop_options
+
 /* ------------------------------------------------------------------ persistence */
 #ifndef R_OPEN
 #define R_LOCK   ((void (*)(int))0x0C0EE838)
@@ -969,6 +1105,8 @@ static const char vari_path[] __attribute__((section(".rodata.wsp"))) = "/ROLAND
 
 /* 1-byte fingerprint of the sample on a pad: data end (= length), channels, format. 0 = empty pad. Read from
    Roland's table itself: a chopped bank's pads keep their own samples there (chop.c). */
+#pragma GCC push_options                            /* without the size flags: smaller here (chop build A: the helper) */
+#pragma GCC optimize ("optimize-sibling-calls", "move-loop-invariants", "tree-ch", "code-hoisting", "if-conversion")
 #if !defined(CHOP_FULL) || CHOP_FULL
 CHOP(padfp)                                         /* the dead filename helper now holds reval_stub (stubs.S) */
 #else
@@ -982,6 +1120,7 @@ static unsigned char pad_fp(int pad) {
     h &= 0xFF;
     return h ? (unsigned char)h : 1;
 }
+#pragma GCC pop_options
 
 /* Bring the table in line with PAD_INFO: a pad whose sample fingerprint changed takes the speed of the
    pad that held that sample before (copy, exchange), otherwise resets to normal. Returns 1 if anything changed. */
