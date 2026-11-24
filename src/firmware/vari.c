@@ -81,9 +81,10 @@ struct ctab chr_tab SECT(".chrdata");
    pitch the source's voice plays (semitones + 64, 0 = its own pitch); the pitch of the start in progress; the
    menu (bank, source pad, last knob, open request); C.ON redraw request; ram: the tables in Roland's heap RAM are
    cleared (chop_tick); the tag for the source's next fresh voice start (pad + 1, pitch, key pad + 1; vstart: chr_pv);
-   unsaved-change timer; display text. In a POL bank cur is the newest note's pitch. */
-struct chr { unsigned char key[10], mkey[10], cur[10], pend, mb, mpad, mk, want, show, menu, ram, tpad, tpitch, tkey;
-             volatile int dirty; char txt[4]; };
+   sub: SUB PAD's event is on its way through Roland's note handler (chr_note); unsaved-change timer; display text. In a
+   POL bank cur is the newest note's pitch. */
+struct chr { unsigned char key[10], mkey[10], cur[10], pend, mb, mpad, mk, want, show, menu, ram, tpad, tpitch, tkey,
+             sub; volatile int dirty; char txt[4]; };
 struct chr chr_st SECT(".chrdata");
 /* POL banks (mode bit 3; test build B): every key its own voice of the source. Per Roland voice: the source pad + 1
    it was started on (0: none, or another pad's), its pitch (semitones + 64), the key pad + 1 that started it (0:
@@ -96,6 +97,10 @@ struct chr chr_st SECT(".chrdata");
 #define POL(b) (CHR_POL && (chr_tab.b[b].mode & 8))
 struct pvoice { unsigned char pad, pitch, key, spare; };
 #define KEY_MIDI 0x80             /* chr_pv key / chr_st.key: a MIDI note (pads + 1 are 1..120) */
+#define KEY_SUB  0x81             /*   ... SUB PAD's note */
+#define BTN_SUBNOTE 45            /* SUB PAD: Roland's note handler takes panel note 45 as "the last pad again" */
+/* Per bank the pitch of the last note played from its pads (SUB PAD replays it); 0: none yet. Heap RAM, cleared. */
+unsigned char chr_lastp[10] SECT(".vbss");
 struct pvoice chr_pv[MAXV] SECT(".vbss");
 #define S0       64               /* semitone offset in pend / cur */
 #define S_MAX    35               /* highest semitone (just under 8x) */
@@ -553,7 +558,7 @@ CHR(pagerefres) int chr_page_refresh(void *page, pgfn orig) {
 CHR(keydown) static int chr_keydown(int b, int pad) {
     chr_st.key[b] = (unsigned char)(pad + 1);
     chr_st.mkey[b] = 0;
-    chr_st.pend = (unsigned char)(pad - 12 * b + 12 * ((chr_tab.b[b].mode & 7) - 2) + S0);
+    chr_st.pend = chr_lastp[b] = (unsigned char)(pad - 12 * b + 12 * ((chr_tab.b[b].mode & 7) - 2) + S0);
     chr_st.show = 1;
     return chr_tab.b[b].src - 1;
 }
@@ -568,7 +573,16 @@ CHR(request) int chr_request(void *q, int kind, int pad, int vel) {
         if (b < 0 && chop_shut(pad)) return 0;      /* chop mode: only the slices play, as only a chromatic bank's keys */
 #endif
     }
-    if (b >= 0) pad = chr_keydown(b, pad);
+    if (b >= 0) {
+        /* SUB PAD: Roland plays its last pad again, which for a chromatic key is the source: the pitch last played from
+           the bank's pads instead, as SUB PAD's own note (MON: the key's, so its release releases it) */
+        if (chr_st.sub && chr_tab.b[b].src == pad + 1 && chr_lastp[b]) {
+            chr_st.pend = chr_lastp[b];
+            chr_st.key[b] = POL(b) ? KEY_SUB : (unsigned char)(pad + 1);
+            chr_st.mkey[b] = 0;
+            chr_st.show = 1;
+        } else pad = chr_keydown(b, pad);
+    }
     r = R_PLAYREQ(q, kind, pad, vel);
     chr_st.pend = 0;
     return r;
@@ -579,6 +593,11 @@ CHR(request) int chr_request(void *q, int kind, int pad, int vel) {
 typedef int (*notefn)(unsigned char *ev);
 CHR(note) int chr_note(unsigned char *ev, notefn orig) {
     int b, note = ev[0], vel = ev[3], src, v, k;
+    if (ev[1] == K_PANEL && note == BTN_SUBNOTE) {  /* SUB PAD (and its release): Roland's; chr_request / chr_release
+                                                       know it is SUB PAD */
+        chr_st.sub = 1; k = orig(ev); chr_st.sub = 0;
+        return k;
+    }
     if (ev[1] != K_MIDI || note > 127) return orig(ev);
     for (b = 0; b < 10; b++)
         if (chr_tab.b[b].src && chr_tab.b[b].ch == ev[2]) break;
@@ -722,7 +741,7 @@ CHR(release) void chr_release(int pad) {
     if (b >= 0) {
         src = chr_tab.b[b].src - 1;
         if (POL(b)) {                               /* the key's own note, as Roland's release: only with GATE on */
-            if ((v = chr_vfind(src, 0, pad + 1)) >= 0 && PAD_E(src)[19]) chr_vstop(src, v, 1);
+            if ((v = chr_vfind(src, 0, chr_st.sub ? KEY_SUB : pad + 1)) >= 0 && PAD_E(src)[19]) chr_vstop(src, v, 1);
             return;
         }
         if (chr_st.key[b] != pad + 1) return;

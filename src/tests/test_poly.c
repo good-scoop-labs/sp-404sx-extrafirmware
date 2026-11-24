@@ -127,6 +127,7 @@ static int steal(int n) {                                /* 0x0C0846E0: the olde
     m_stopvoice(v, 1); n -= k; }
   return 1;
 }
+static int lastpad = -1;                                 /* Roland's last pad 0x0C131B4C: play_pad's panel starts */
 static int m_tail(int kind, int pad, int vel) {          /* play_pad from 0x0C0849E2 on */
   const unsigned char *e = padinfo + pad * 32; int ch = e[22], lack = ch - nfree(), v = -1;
   if (lack > 0 && !steal(lack)) { refused++; return 0; }
@@ -138,6 +139,7 @@ static int m_tail(int kind, int pad, int vel) {          /* play_pad from 0x0C08
   m_start(v);
   attack[v] = chr_vratio(pad, v, pad_ratio(pad));
   m_led(pad, 1);
+  if (kind == 6) lastpad = pad;
   return 1;
 }
 static int m_playpad(int kind, int pad, int vel) {       /* play_pad 0x0C084974 */
@@ -208,7 +210,12 @@ static void release_all(void) {                          /* 0x0C0F1E94: latched 
 static int nvoices(int pad) { int n = 0; for (int i = 0; i < 12; i++) if (slots[i][15] == 3 && S_PAD(slots[i]) == pad && !slots[i][22]) n++; return n; }
 static int voice_at(int pad, double semis) { for (int v = 0; v < 12; v++) if (slots[v][15] == 3 && S_PAD(slots[v]) == pad && !slots[v][22] && near(chr_vratio(pad, v, pad_ratio(pad)), semis)) return v; return -1; }
 static int sounding(int pad, double semis) { return voice_at(pad, semis) >= 0; }
-static int orig_notes; static int orig_note(unsigned char *ev) { orig_notes++; return 0; }   /* Roland's note handler */
+static int orig_notes; static int orig_note(unsigned char *ev) {   /* Roland's note handler 0x0C089330 */
+  orig_notes++;
+  if (ev[1] == 6 && ev[0] == 45 && lastpad >= 0) {     /* SUB PAD: the last pad again (0x0C0892AC), its release */
+    if (ev[3] == 255) chr_release(lastpad); else chr_request(REQOBJ, K_PANEL, lastpad, ev[3]); }
+  return 0; }
+static void subpad(int on) { unsigned char ev[4] = { 45, 6, 0, (unsigned char)(on ? 100 : 255) }; m_runq(); chr_note(ev, orig_note); }
 static void midi(int ch, int n, int vel) { unsigned char ev[4] = { (unsigned char)n, 3, (unsigned char)ch, (unsigned char)vel }; m_runq(); chr_note(ev, orig_note); }
 static void silence(void) { for (int i = 0; i < 12; i++) { slots[i][15] = 0; slots[i][17] = 0; S_PAD(slots[i]) = -1; } memset(mock_holdst, 0, sizeof mock_holdst); memset(led, 0, sizeof led); }
 static void set_mode(int mon_pol) { open_menu(26); edit_ev(1, 1, mon_pol); menu_done(); }   /* CTRL 2: 64 MON, 127 POL */
@@ -376,6 +383,37 @@ int main(void) {
     chr_rseek(fd); CHECK(seeks == 1 && seek_h == 77 && seek_off == 65536 + 3 * 24576, "a POL source's feeder: seek to its own next chunk before each read");
     set_mode(64); seeks = 0; chr_rseek(fd); CHECK(seeks == 0, "  a MON source's: no seek (stock)");
     fd[28 / 4] = 70; chr_rseek(fd); CHECK(seeks == 0, "  any other pad's: no seek"); }
+  /* ---- SUB PAD (test build D): the exact pitch last played from the pads; MIDI doesn't count */
+  silence(); set_mode(127); set_oct(64); chr_tab.b[2].ch = 5; memset(chr_lastp, 0, sizeof chr_lastp);
+  lastpad = 26;                                          /* (the source: Roland's last pad after any key) */
+  subpad(1); CHECK(sounding(26, 2) && nvoices(26) == 1, "SUB PAD before any key: the source as stock (its own key's pitch)");
+  subpad(0); silence();
+  press(28); release(28); subpad(1);
+  CHECK(nvoices(26) == 1 && sounding(26, 4), "SUB PAD in a POL bank: the last key's pitch (+4)");
+  subpad(0); CHECK(nvoices(26) == 0, "  its release (GATE on) stops it");
+  press(29); release(29); set_oct(90); subpad(1);
+  CHECK(sounding(26, 5) && !sounding(26, 17), "  after CTRL 3 moved: still the pitch played (+5), not the key's new one");
+  subpad(0); set_oct(64);
+  press(31); release(31); midi(5, 64, 100); midi(5, 64, 0); subpad(1);
+  CHECK(nvoices(26) == 1 && sounding(26, 7), "  a MIDI note since: SUB PAD still the last pad's pitch (+7)");
+  press(31); subpad(0); CHECK(sounding(26, 7), "  the key took the note over: SUB PAD's release does nothing");
+  release(31); CHECK(nvoices(26) == 0, "  the key's release stops it");
+  press(24); subpad(1); CHECK(nvoices(26) == 1 && sounding(26, 0), "  SUB PAD on the key's note: one note (restarted)");
+  release(24); CHECK(sounding(26, 0), "  now SUB PAD's: the key's release does nothing");
+  subpad(0); CHECK(nvoices(26) == 0, "  SUB PAD's release stops it");
+  press(33); press(28); release(28); subpad(1);
+  CHECK(nvoices(26) == 2 && sounding(26, 4) && sounding(26, 9), "  with a key held (+9): a chord with the last key's pitch (+4)");
+  subpad(0); release(33); silence();
+  sample(26, 1, 0, 0); press(28); release(28); subpad(1); subpad(0);
+  CHECK(sounding(26, 4), "  GATE off: SUB PAD's release stops nothing"); sample(26, 1, 1, 0); silence();
+  set_mode(64); press(28); release(28); subpad(1);
+  CHECK(nvoices(26) == 1 && sounding(26, 4), "SUB PAD in a MON bank: the last key's pitch");
+  subpad(0); CHECK(nvoices(26) == 0, "  its release releases it (GATE on)");
+  silence(); chr_request(REQOBJ, K_PANEL, 70, 100); subpad(0); silence(); subpad(1);
+  { int w = -1; for (int i = 0; i < 12; i++) if (slots[i][15] == 3 && S_PAD(slots[i]) == 70 && !slots[i][22]) w = slots[i][23];
+    CHECK(w >= 0 && attack[w] == pad_ratio(70) && nvoices(26) == 0, "SUB PAD after a pad of a normal bank: that pad, as stock"); }
+  subpad(0); silence(); set_mode(127);
+
   /* ---- every start renders its blocks itself (Roland's start, as stock); only a POL key's start carries its key */
   silence(); set_mode(127); set_oct(64); nbq = 0; press(28);
   { int v = voice_at(26, 4);

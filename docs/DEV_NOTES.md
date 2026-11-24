@@ -1427,3 +1427,21 @@ key's note takes it and the latch goes; each note its own velocity. Reverse long
 - Hardware report on C (owner, 2026-11-23): the checklist all good. Found: (1) in chromatic mode SUB PAD replays the
   source at its own pitch, not the chromatic note last played; (2) in a POL bank with GATE on, with 7 or 8 notes sounding
   their releases take longer and longer to stop the notes.
+
+## Chromatic poly, test build D (SHA-256 93a0470b2b9c631b..., MD5 181c6ca7...; works on hardware)
+SUB PAD replays the pitch last played from the pads. On C. 15,148 program bytes changed; all build checks passed.
+- Traced: SUB PAD is panel note 45 in Roland's note handler 0x0C089330: press: pad = 0x0C0842C4() (Roland's last pad
+  0x0C131B4C, written only by play_pad for panel starts, read only there), kept in 0x0C131BA0, then the play request
+  0x0C0892AC (our chr_request); release (velocity 255): the release of that pad (chr_release). A chromatic key starts
+  the source, so the last pad is the source, and SUB PAD played the source's own key. MIDI never changes it (stock).
+- chr_lastp[10] (heap RAM, cleared): per bank the pitch of its last pad note (chr_keydown). chr_note marks SUB PAD's
+  event (chr_st.sub, a padding byte) around Roland's handler. chr_request: SUB PAD on a chromatic source with a last
+  pitch plays that pitch, its owner SUB PAD (KEY_SUB 0x81) in POL, the key replayed in MON. chr_release: SUB PAD's
+  release stops the SUB PAD-owned note in POL (GATE on). No pad played yet / other banks: stock.
+- Space: link.ld: chr_note -> vt, chr_request and chr_page_refresh -> chry, chop_show -> vt; 344 B left.
+- Host tests: test_poly 90 checks (new: SUB PAD before any key, after a key and its release, after CTRL 3 moved, after
+  MIDI, ownership both ways with a key, in a chord, GATE off, a MON bank, a normal bank's pad).
+- To check on hardware (D): POL: a key, then SUB PAD: its pitch; CTRL 3 turned, SUB PAD: still the pitch played; a MIDI
+  note, SUB PAD: the last pad pitch; SUB PAD's release stops its note (GATE on) unless a key / MIDI took it over; a MON
+  bank the same, one note; a normal bank: stock; C's checklist part 1.
+- Hardware report on D (owner, 2026-11-23): everything looks good.

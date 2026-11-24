@@ -71,7 +71,7 @@ SECTIONS {
   .chru : { *(.text.chrstubs) *(.text.chopplan) . = ALIGN(4); } > chru
   .chrv : { *(.text.chopxop) . = ALIGN(4); } > chrv
   .chrx : { *(.text.chrcheck) *(.text.chopconfirm) *(.text.chopcount) *(.text.panled) . = ALIGN(4); } > chrx
-  .chry : { *(.text.chrnote) . = ALIGN(4); } > chry
+  .chry : { *(.text.chrrequest) *(.text.chrpagerefres) . = ALIGN(4); } > chry
   .chrw : { *(.text.chrstubs2) *(.text.choptick) *(.text.mutetick) . = ALIGN(4); } > chrw
   .chrg : { *(.rodata.chr) . = ALIGN(4); *(.mutedata) . = ALIGN(4); } > chrg
   .mutea : { *(.text.panev) . = ALIGN(4); } > mutea
@@ -81,7 +81,7 @@ SECTIONS {
   .pand : { *(.text.chrmenuev) *(.text.chrpadkey) *(.text.chrsave) . = ALIGN(4); } > pand
   .chopv : { *(.text.chrxop) . = ALIGN(4); } > chopv
   .chopm : { *(.text.panshow) . = ALIGN(4); } > chopm
-  .chopy : { *(.text.chopshow) *(.text.chrrelease) . = ALIGN(4); } > chopy
+  .chopy : { *(.text.chrrelease) . = ALIGN(4); } > chopy
   .chopz : { *(.text.choppadfp) . = ALIGN(4); } > chopz
   .chopw : { *(.text.midi) . = ALIGN(4); } > chopw     /* (chop build A: chop_live in vt) */
   .polh : { *(.text.chopreset) . = ALIGN(4); } > polh
@@ -89,7 +89,7 @@ SECTIONS {
   .polq : { . = ALIGN(4); } > polq
   .polx1 : { *(.text.chropen) *(.text.chrmenu) . = ALIGN(4); } > polx1
   .polx2 : { *(.text.chrratio) *(.text.chopsum) . = ALIGN(4); } > polx2
-  .vt : { *(.text.chop*) *(.text.chopvalid) *(.text.chrload) *(.text.polstart) *(.text.chrpagerefres) *(.text.chrrequest) *(.text.choptabs) *(.text.chrpageevent) *(.text.choppoint) *(.text.chrtick) *(.text.chopstubs) *(.text.mutechoke) *(.text.polstubs) *(.text.chopat) *(.text.chopshut) *(.text.chrrseek) *(.text.chrcancel) *(.text.mutesave) *(.text.chrkeyof) *(.text.chrkeydown) *(.text.chopkept) *(.text.panpos) *(.text.chrfree) *(.text.chopslot) *(.text.chrpage) *(.text.chopmine) *(.text.mutedue) *(.text.chopknob) *(.text.chrsrcbank) *(.text.panopen) *(.text.chrxset) *(.text.chrpageenter) *(.text.muteclose) *(.text.choperase) *(.text.chopcpath) *(.text.chrholdclr) *(.text.panvch) *(.text.chroff) . = ALIGN(4); } > vt
+  .vt : { *(.text.chop*) *(.text.chrnote) *(.text.chopvalid) *(.text.chrload) *(.text.polstart) *(.text.choptabs) *(.text.chrpageevent) *(.text.choppoint) *(.text.chrtick) *(.text.chopstubs) *(.text.mutechoke) *(.text.polstubs) *(.text.chopat) *(.text.chopshut) *(.text.chrrseek) *(.text.chrcancel) *(.text.mutesave) *(.text.chrkeyof) *(.text.chrkeydown) *(.text.chopkept) *(.text.panpos) *(.text.chrfree) *(.text.chopslot) *(.text.chrpage) *(.text.chopmine) *(.text.mutedue) *(.text.chopknob) *(.text.chrsrcbank) *(.text.panopen) *(.text.chrxset) *(.text.chrpageenter) *(.text.muteclose) *(.text.choperase) *(.text.chopcpath) *(.text.chrholdclr) *(.text.panvch) *(.text.chroff) . = ALIGN(4); } > vt
   .vtdata : { vtdata_start = .; *(.rodata.chop) . = ALIGN(4); *(.chopdata) . = ALIGN(4); vtdata_end = .; } > vt
   .chrk : { *(.chrdata) . = ALIGN(4); } > chrk
   /* all cleared by the first tick past the UI guard (ram_lo .. ram_hi): chop mode's slots, speeds, resampler state,
