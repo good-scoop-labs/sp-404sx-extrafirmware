@@ -33,7 +33,8 @@ SP-404SX's own updater copies it to flash. EXTRAfirmware adds code to that image
 | Forward feeders' card read literal (`0x0C091498`) | Chromatic poly: a `POL` source's voice seeks to its own next chunk before each read (its notes share the pad's file handle) |
 | `play_pad` at `0x0C084974` / `0x0C0849E2` (called and jumped into, not patched) | Chromatic poly: a `POL` key starts its voice without stopping the source's other voices |
 | CPageTestMidi methods 3–4, CPageTestExtract methods 1 and 3–4, dead helpers `0x0C0BDA98`, `0x0C0BD794`, `0x0C0BF7EC` | Chromatic poly: code space |
-| Dead block `0x0C0BD85C`–`0x0C0BDA97` around 12 pool words live code still loads (kept byte for byte; `POOL_HOLE` in build.py) | Chromatic poly: code space |
+| Dead block `0x0C0BD85C`–`0x0C0BDA97` around 12 pool words live code still loads (kept byte for byte; `POOL_HOLES` in build.py) | Chromatic poly: code space |
+| Factory test mode's flash tests `0x0C0EFA3C`–`0x0C0EFF3F` around 3 pool words the function before them loads (kept byte for byte; `POOL_HOLES`) | Chromatic poly: code space (the POL cache) |
 | Roland's block-fill queue `0x0C094B3C` (called, not patched) | Chromatic poly: a `POL` key's voice start makes 2 blocks, the rest is queued |
 | Roland's heap start word (`0x0C138F50`, raised by 4 KB) | RAM for the three chop slots, the speed and pan tables, the per-voice resampler and pan state (cleared on the first tick after the first page is shown; no pad starts before it) |
 | Head buffer close's reset literal, delete's erase literals, MARK command literal, the PAD_INFO save's call to its table check | Chop mode: Roland kept off the hidden pads; our work run in Roland's sample task |

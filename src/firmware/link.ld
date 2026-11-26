@@ -42,6 +42,9 @@ MEMORY {
   /* the gaps between the kept pool words of the dead block 0x0C0BD85C..0x0C0BDA97 (POOL_HOLE in build.py) */
   polx1 (rx) : ORIGIN = 0x0C0BD85C, LENGTH = 0x12C
   polx2 (rx) : ORIGIN = 0x0C0BD9B8, LENGTH = 0xE0
+  /* the factory test mode's flash tests, around the 3 pool words the function before them loads (POOL_HOLES) */
+  polf1 (rx) : ORIGIN = 0x0C0EFA3C, LENGTH = 0x5C
+  polf2 (rx) : ORIGIN = 0x0C0EFAA4, LENGTH = 0x49C
   chopz (rx) : ORIGIN = 0x0C0BDC4C, LENGTH = 0x54   /* helpers called only from chrx / chry code */
   /* chop mode: the vtables, type information and texts of the 14 factory test pages (see VT in src/tools/build.py) */
   vt (rwx)   : ORIGIN = 0x0C12F6B0, LENGTH = 0xD0C
@@ -56,11 +59,11 @@ SECTIONS {
   .wsp : { *(.rodata.wsp) . = ALIGN(4); } > wsp
   .helper : { *(.text.helper) *(.text.choplive) . = ALIGN(4); } > helper
   .midi : { *(.text.chrshow) *(.text.chopopen) . = ALIGN(4); } > midi
-  .led : { *(.text.chrknob) *(.text.chopisopen) . = ALIGN(4); } > led
+  .led : { *(.text.chrknob) . = ALIGN(4); } > led
   .dev : { *(.text.dev) . = ALIGN(4); } > dev
   .chra : { *(.text.panfill) . = ALIGN(4); } > chra
   .chrb : { *(.text.muteload) . = ALIGN(4); } > chrb
-  .chrd : { *(.text.chopev) *(.text.choppend) *(.text.fp) . = ALIGN(4); } > chrd
+  .chrd : { *(.text.chopev) *(.text.choppend) . = ALIGN(4); } > chrd
   .chrf : { *(.text.panstubs) *(.text.polstop) *(.text.chrstop) . = ALIGN(4); } > chrf
   .chri : { *(.text.chopplace) . = ALIGN(4); } > chri
   .chrl : { *(.text.mutefile) . = ALIGN(4); } > chrl
@@ -69,10 +72,10 @@ SECTIONS {
   .chrq : { *(.text.mutenum) . = ALIGN(4); } > chrq
   .chrs : { *(.text.chrused) . = ALIGN(4); } > chrs
   .chru : { *(.text.chrstubs) *(.text.chopplan) . = ALIGN(4); } > chru
-  .chrv : { *(.text.chopxop) . = ALIGN(4); } > chrv
+  .chrv : { *(.text.chrrelease) *(.text.choperase) . = ALIGN(4); } > chrv
   .chrx : { *(.text.chrcheck) *(.text.chopconfirm) *(.text.chopcount) *(.text.panled) . = ALIGN(4); } > chrx
   .chry : { *(.text.chrrequest) *(.text.chrpagerefres) . = ALIGN(4); } > chry
-  .chrw : { *(.text.chrstubs2) *(.text.choptick) *(.text.mutetick) . = ALIGN(4); } > chrw
+  .chrw : { *(.text.choptick) *(.text.mutetick) . = ALIGN(4); } > chrw
   .chrg : { *(.rodata.chr) . = ALIGN(4); *(.mutedata) . = ALIGN(4); } > chrg
   .mutea : { *(.text.panev) . = ALIGN(4); } > mutea
   .muteb : { *(.text.chopload) . = ALIGN(4); } > muteb
@@ -81,14 +84,17 @@ SECTIONS {
   .pand : { *(.text.chrmenuev) *(.text.chrpadkey) *(.text.chrsave) . = ALIGN(4); } > pand
   .chopv : { *(.text.chrxop) . = ALIGN(4); } > chopv
   .chopm : { *(.text.panshow) . = ALIGN(4); } > chopm
-  .chopy : { *(.text.chrrelease) . = ALIGN(4); } > chopy
+  .chopy : { *(.text.chrstubs2) . = ALIGN(4); } > chopy
   .chopz : { *(.text.choppadfp) . = ALIGN(4); } > chopz
   .chopw : { *(.text.midi) . = ALIGN(4); } > chopw     /* (chop build A: chop_live in vt) */
-  .polh : { *(.text.chopreset) . = ALIGN(4); } > polh
+  .polh : { *(.text.chopisopen) . = ALIGN(4); } > polh
   .polk : { *(.text.chrbankof) . = ALIGN(4); } > polk
   .polq : { . = ALIGN(4); } > polq
   .polx1 : { *(.text.chropen) *(.text.chrmenu) . = ALIGN(4); } > polx1
   .polx2 : { *(.text.chrratio) *(.text.chopsum) . = ALIGN(4); } > polx2
+  .polf1 : { *(.text.fp) . = ALIGN(4); } > polf1
+  .polf2 : { *(.text.choppolstep) *(.text.choppolset) *(.text.choppolpiece) *(.text.choppolkept) *(.text.chopxop)
+             *(.text.chopreset) . = ALIGN(4); } > polf2
   .vt : { *(.text.chop*) *(.text.chrnote) *(.text.chopvalid) *(.text.chrload) *(.text.polstart) *(.text.choptabs) *(.text.chrpageevent) *(.text.choppoint) *(.text.chrtick) *(.text.chopstubs) *(.text.mutechoke) *(.text.polstubs) *(.text.chopat) *(.text.chopshut) *(.text.chrrseek) *(.text.chrcancel) *(.text.mutesave) *(.text.chrkeyof) *(.text.chrkeydown) *(.text.chopkept) *(.text.panpos) *(.text.chrfree) *(.text.chopslot) *(.text.chrpage) *(.text.chopmine) *(.text.mutedue) *(.text.chopknob) *(.text.chrsrcbank) *(.text.panopen) *(.text.chrxset) *(.text.chrpageenter) *(.text.muteclose) *(.text.choperase) *(.text.chopcpath) *(.text.chrholdclr) *(.text.panvch) *(.text.chroff) . = ALIGN(4); } > vt
   .vtdata : { vtdata_start = .; *(.rodata.chop) . = ALIGN(4); *(.chopdata) . = ALIGN(4); vtdata_end = .; } > vt
   .chrk : { *(.chrdata) . = ALIGN(4); } > chrk

@@ -150,15 +150,21 @@ EXTRA = (('midi', 0x0C0CDDDC, 0x0C0CDEE4, (0x0C12FD24, 0x0C12FD2C, 0x0C12FD34), 
          ('polh', 0x0C0BD794, 0x0C0BD7C4, None, None),
          ('polk', 0x0C0BF7EC, 0x0C0BF800, None, None),
          # chromatic poly: the gaps between the kept pool words of a dead block (POOL_HOLE)
-         ('polx1', 0x0C0BD85C, 0x0C0BD988, None, None), ('polx2', 0x0C0BD9B8, 0x0C0BDA98, None, None))
-# Dead code whose literal pools live code still loads from (chromatic poly). The block 0x0C0BD85C..0x0C0BDA97 (helpers
-# that end right before chopy) is reached only by the bsr at 0x0C0BDAA0, in chopy (reclaimed); nothing points into it.
-# Code before it (0x0C0BD6DC.., 0x0C0BD7FC.., and polh) loads 12 words of one of its pools: those stay byte for byte;
-# the bytes around them are ours (polx1, polx2). The build checks all of it from the stock image, and the kept words
-# after patching.
-POOL_HOLE, POOL_HOLE_SRCS = (0x0C0BD85C, 0x0C0BDA98), (0x0C0BDAA0,)
-POOL_HOLE_KEEP = ((0x0C0BD988, 48),)
-HOLE_NAMES = ('polx1', 'polx2')
+         ('polx1', 0x0C0BD85C, 0x0C0BD988, None, None), ('polx2', 0x0C0BD9B8, 0x0C0BDA98, None, None),
+         ('polf1', 0x0C0EFA3C, 0x0C0EFA98, None, None), ('polf2', 0x0C0EFAA4, 0x0C0EFF40, None, None))
+# Dead code whose literal pools live code still loads from (chromatic poly). Per block: its span, the only branches into
+# it (from other reclaimed areas), the only words that point into it (each loaded only from other reclaimed areas), the
+# pool words that code outside it loads (they stay byte for byte, checked again after patching like every byte outside
+# the planned areas), and the areas in the gaps between them.
+# - 0x0C0BD85C..0x0C0BDA97: helpers that end right before chopy, reached only by the bsr at 0x0C0BDAA0 (chopy); code
+#   before it (0x0C0BD6DC.., 0x0C0BD7FC.., and polh) loads 12 words of one of its pools.
+# - 0x0C0EFA3C..0x0C0EFF3F: the factory test mode's two flash tests (0x0C0EFA3C, 0x0C0EFC50) and flash checksum
+#   (0x0C0EFE80) with its two helpers, reached only through the literals 0x0C0C040C / 0x0C0C0410 / 0x0C0C0414, which
+#   only chopw's code loads (CPageTestDevice's helpers); the function before it (0x0C0EF9C8..) loads 3 words of its
+#   first pool.
+POOL_HOLES = (((0x0C0BD85C, 0x0C0BDA98), (0x0C0BDAA0,), (), ((0x0C0BD988, 48),), ('polx1', 'polx2')),
+              ((0x0C0EFA3C, 0x0C0EFF40), (), (0x0C0C040C, 0x0C0C0410, 0x0C0C0414), ((0x0C0EFA98, 12),), ('polf1', 'polf2')))
+HOLE_NAMES = tuple(n for *_, names in POOL_HOLES for n in names)
 # Helper blocks: (the only branches into the block, the span of test page methods they all come from (no constructor,
 # reached only through test vtables), the 4 bytes before the block or None for "after a pool word / rts / nop").
 # chrw: from CPageTestVer methods; 4 of them are inside chrl, which is replaced by our code. muted / mutee: from the
@@ -472,21 +478,27 @@ def build(official):
     assert img[DEV_METHOD - BASE - 4:DEV_METHOD - BASE + 2] == bytes.fromhex('006b 0009 4f22'), 'method boundary'
     assert img[DEV_END - BASE:DEV_END - BASE + 8] == bytes.fromhex('e004 006b e000 006b'), 'next methods'
     ctor_loads = [a for vt in TEST_VTABLES for a, _ in const_loads_into_value(img, vt)]
-    # the pool-sharing block: only the listed branches reach it (from other reclaimed areas), nothing points into it,
-    # and the loads into it from outside land exactly on the kept words; the holes lie inside it, clear of them
-    hlo, hhi = POOL_HOLE
-    br = sorted(int(a, 16) for a, _ in branches_into(img, hlo, hhi))
+    # the pool-sharing blocks: only the listed branches reach each (from other reclaimed areas), only the listed words
+    # point into it (each loaded only from other reclaimed areas), and the loads into it from outside land exactly on
+    # the kept words; its areas lie inside it, clear of them
     other = [(l0, h0) for m, l0, h0, _, _ in EXTRA if m not in HOLE_NAMES]
-    assert br == sorted(POOL_HOLE_SRCS) and all(any(l0 <= a < h0 for l0, h0 in other) for a in br), f'branches into the pool block: {br}'
-    assert not [BASE + i for i in range(0, len(img) - 3, 2) if hlo <= struct.unpack('>I', img[i:i + 4])[0] < hhi
-                and not hlo <= BASE + i < hhi], 'pointers into the pool block'
-    kept = set()
-    for a, t in const_loads_into(img, hlo, hhi, [(hlo, hhi)]):
-        kept.update(range(t, t + (4 if img[a - BASE] >> 4 == 0xD else 2)))
-    assert kept == {x for k, n in POOL_HOLE_KEEP for x in range(k, k + n)}, f'pool block: loaded words {sorted(kept)}'
-    for n, lo, hi, slot, ret0 in EXTRA:
-        if n in HOLE_NAMES:
-            assert hlo <= lo < hi <= hhi and not any(lo <= x < hi for x in kept) and lo % 4 == 0, f'{n} in the pool block'
+    inother = lambda a: any(l0 <= a < h0 for l0, h0 in other)
+    for (hlo, hhi), srcs, ptrs, keep, names in POOL_HOLES:
+        br = sorted(int(a, 16) for a, _ in branches_into(img, hlo, hhi))
+        assert br == sorted(srcs) and all(inother(a) for a in br), f'branches into the pool block {hlo:#x}: {br}'
+        pt = [BASE + i for i in range(0, len(img) - 3, 2) if hlo <= struct.unpack('>I', img[i:i + 4])[0] < hhi
+              and not hlo <= BASE + i < hhi]
+        assert pt == sorted(ptrs), f'pointers into the pool block {hlo:#x}: {[hex(p) for p in pt]}'
+        for p in ptrs:
+            ld = const_loads_into(img, p, p + 4, [])
+            assert ld and all(inother(a) and t == p for a, t in ld), f'loads of the pointer {p:#x}: {ld}'
+        kept = set()
+        for a, t in const_loads_into(img, hlo, hhi, [(hlo, hhi)]):
+            kept.update(range(t, t + (4 if img[a - BASE] >> 4 == 0xD else 2)))
+        assert kept == {x for k, n in keep for x in range(k, k + n)}, f'pool block {hlo:#x}: loaded words {sorted(kept)}'
+        for n, lo, hi, slot, ret0 in EXTRA:
+            if n in names:
+                assert hlo <= lo < hi <= hhi and not any(lo <= x < hi for x in kept) and lo % 4 == 0, f'{n} in the pool block'
     for n, lo, hi, slot, ret0 in EXTRA:
         if n in HOLE_NAMES: continue
         if slot is None:                                   # a helper block
@@ -740,14 +752,18 @@ def build(official):
             if VT <= v < VT_END and not any(a - BASE <= i < b - BASE for a, b in ours)
             and new[i:i + 4] != img[i:i + 4] and hooks.get(BASE + i) != v]
     assert not left, f'pointers into the vtable block: {left}'
+    # (a pool block's listed pointer words stay as stock: their only loaders were in areas now ours, checked above)
+    hole_ptrs = {p for _, _, ptrs, _, _ in POOL_HOLES for p in ptrs}
     for n, lo, hi, slot, ret0 in EXTRA:
         left = [hex(BASE + i) for i in range(0, len(new) - 3, 4) if lo <= struct.unpack('>I', new[i:i + 4])[0] < hi
                 and not any(a - BASE <= i < b - BASE for a, b in ours)
-                and hooks.get(BASE + i) != struct.unpack('>I', new[i:i + 4])[0]]
+                and hooks.get(BASE + i) != struct.unpack('>I', new[i:i + 4])[0]
+                and not (BASE + i in hole_ptrs and new[i:i + 4] == img[i:i + 4])]
         assert not left, f'pointers into {n}: {left}'
     for site, _, new_op, old_lit, new_lit in LIT_MOVES:
         assert new[new_lit - BASE:new_lit - BASE + 4] == img[old_lit - BASE:old_lit - BASE + 4]
-    assert all(new[x - BASE] == img[x - BASE] for x in kept), 'a kept pool word of the pool block changed'
+    assert all(new[x - BASE] == img[x - BASE] for _, _, _, keep, _ in POOL_HOLES for k, m in keep for x in range(k, k + m)), \
+        'a kept pool word of a pool block changed'
 
     out, rewritten = sp404fw.splice(official, bytes(new))
     img2, tag2 = sp404fw.unpack(out)

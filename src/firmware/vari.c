@@ -94,7 +94,7 @@ struct chr chr_st SECT(".chrdata");
 #ifndef CHR_POL
 #define CHR_POL 1                 /* 0: test build A, POL plays as MON */
 #endif
-#define POL(b) (CHR_POL && (chr_tab.b[b].mode & 8))
+#define POL(k) (CHR_POL && (chr_tab.b[k].mode & 8))
 struct pvoice { unsigned char pad, pitch, key, spare; };
 #define KEY_MIDI 0x80             /* chr_pv key / chr_st.key: a MIDI note (pads + 1 are 1..120) */
 #define KEY_SUB  0x81             /*   ... SUB PAD's note */
@@ -102,6 +102,12 @@ struct pvoice { unsigned char pad, pitch, key, spare; };
 /* Per bank the pitch of the last note played from its pads (SUB PAD replays it); 0: none yet. Heap RAM, cleared. */
 unsigned char chr_lastp[10] SECT(".vbss");
 struct pvoice chr_pv[MAXV] SECT(".vbss");
+/* A POL bank's cache (chop.c, test build E1): the source's card pieces in the bank's other 11 head buffers. Per bank:
+   pieces filled, how many to fill, the source pad + 1 whose bank it took, taken (the 11 pads unloaded); what was
+   cached: the source's file handle, its head's end in the file, its number of card pieces. Heap RAM, cleared. */
+struct pcache { unsigned char n, lim, src, taken; int fd; u32 base, cnt; };
+struct pcache pol_c[10] SECT(".vbss");
+static int chop_find(int b);
 #define S0       64               /* semitone offset in pend / cur */
 #define S_MAX    35               /* highest semitone (just under 8x) */
 #define MODE_CHR 9                /* TIME/BPM page: chromatic menu */
@@ -440,7 +446,7 @@ CHR(knob) static void chr_knob(int id, int v) {
     if (id == 0) {                                  /* the bank's channel, among the free ones; on / off stays */
         if ((n = chr_free(b, -1)) != 0) c->ch = (unsigned char)chr_free(b, (v * n) >> 7);
     } else if (id == 1) {                           /* OFF in the left third (as chop mode's CTRL 2), MON, POL */
-        n = (c->mode & 7) | (v >= 85 ? 8 : 0);      /* POL: bit 3 */
+        n = (c->mode & 7) | (v >= 85 && chop_find(b) < 0 ? 8 : 0);   /* POL: bit 3; a chopped bank: MON */
         if (CHR_POL && c->src && ((v < 43 ? 0 : n) ^ c->mode) & 8) chr_stop(c->src - 1);   /* MON <-> POL, POL off */
         c->mode = (unsigned char)n;
         if (v < 43) chr_off(c);

@@ -1445,3 +1445,54 @@ SUB PAD replays the pitch last played from the pads. On C. 15,148 program bytes 
   note, SUB PAD: the last pad pitch; SUB PAD's release stops its note (GATE on) unless a key / MIDI took it over; a MON
   bank the same, one note; a normal bank: stock; C's checklist part 1.
 - Hardware report on D (owner, 2026-11-23): everything looks good.
+
+## Chromatic poly, test build E1 (SHA-256 31bf2fde3313ec73..., MD5 6decb2fe...; works on hardware)
+The POL cache's takeover, notes still reading the card. On D. 16,067 program bytes changed; all build checks passed;
+rebuilds byte for byte; `CHROMA_STAGE=A` and `CHOP_STAGE=A` build too.
+- Traced (stock image): the forward feeders read with 0x0C0D2A80(handle, dest, size) into their two 24 KB buffers at
+  feeder +88 / +24664, after a seek 0x0C0D2DD4(handle, offset, 0, 0) (to +68 at the start and at a loop's wrap); piece k
+  of the card part is at file offset +68 + 24576 k, and a short read is an error. Feeder start 0x0C091208 copies from
+  the head buffer: +60 handle = +90152, +68 head end = +90144, +8 pieces = +90164 (+90132.. Roland's fields). Head
+  buffer data: 64 KB head at +4 (+65540 length, +65544 offset), 24 KB tail at +65548 (+90124 / +90128). Reverse
+  feeders read through 0x0C0D2AD8 -> 0x0C0E476C -> the driver's 0x0C0D845C (backwards from the file position, it
+  seems: 512 B then 24,064 B per piece); not traced further (E3). Roland's memcpy 0x0C0F4004 (fill_head uses it).
+- Design (owner's choices): a POL bank (chromatic, POL, not chopped, source loaded with card pieces) takes its other 11
+  pads: chop mode's unload (stopped, both handles closed, entry and file untouched), not queued for loading. Then one
+  pad per step: one seek and 3 reads of 24 KB on the source's handle, pieces 3j..3j+2 on pad j of the bank (the source
+  skipped; j = (k * 43) >> 7 = k / 3 for k < 33) at +4 / +24580 / +65548. At most 33 pieces (811,008 B: ~9.2 s mono,
+  ~4.6 s stereo after the 64 KB head), fewer if the source has fewer. pol_c[10] (heap RAM, cleared): pieces filled,
+  to fill, source pad + 1, taken, and the source's handle / head end / pieces the pieces were read with.
+- Steps: chop mode's step command (the tick posts it while chop mode or a cache has work; the sample task runs one
+  step per command, chop mode's work first). pol_step(1) per bank: taken and no longer wanted (POL off, chromatic off,
+  chopped, source unloaded or another one): give the pads back (chop's unload again, now queued: Roland's load, one per
+  step); taken but Roland loaded one of the 11 (sampling into an empty pad, a card load): take them anew; the source's
+  handle / head end / pieces changed (points edited, another sample): start over; a failed read: stop there. The tick
+  only asks (pol_step(0) changes nothing; it runs in another task).
+- Roland kept off the 11 pads while taken: no entry reset by number (chop_reset), delete refused (chop_erase), copy /
+  exchange refused either way (chop_xop). Chop mode and POL exclude each other: the chop menu offers nothing on a POL
+  bank (chop_pend), CTRL 2's POL zone on a chopped bank sets MON (chr_knob), and a bank both (an older CHROMA.BIN) gets
+  no cache. Known: a reverse note of the source can glitch while the cache fills (our reads move the shared file
+  position; E3).
+- Space: the new code is 936 B (pol_step 476, pol_set 140, pol_piece 84, pol_kept 64; the rest in existing functions).
+  New reclaim, owner's OK: the factory test mode's flash tests 0x0C0EFA3C..0x0C0EFF3F (0x0C0EFA3C and 0x0C0EFC50, the
+  flash checksum 0x0C0EFE80 and its helpers 0x0C0EFE3C / 0x0C0EFE60), reached only through the literals 0x0C0C040C /
+  0x0C0C0410 / 0x0C0C0414, loaded only at 0x0C0C01F8 / 0x0C0C020C / 0x0C0C0220 (chopw, CPageTestDevice's helpers, ours);
+  no branch, computed call, mova or other word reaches it. The function before it loads 3 words of its first pool
+  (0x0C0EFA98..0x0C0EFAA3): kept. Areas polf1 (92 B) and polf2 (1,180 B). build.py: POOL_HOLES, a list (each block: its
+  branches, its pointer words with their loaders, its kept words); after patching the pointer words are allowed as
+  stock, and every block's kept words are checked. Repacked; 680 B left.
+- Host tests: test_chop's model gains sample files with contents (shared position per file), seek, and the head end /
+  piece count fields; 37 new checks (takeover, every piece's bytes and place, Roland's fields and the source's buffer
+  untouched, guards, the chop menu and CTRL 2, start over on an edit, a pad reloaded by Roland, a card load, power-on,
+  POL off / chromatic off giving the pads back, a short source, a failed read, chop and POL excluding each other).
+- To check on hardware (E1): POL on a bank with a long sample: about a second later the bank's other pads are silent
+  (patterns of them too) and POL plays as in D (still from the card); POL to MON: about a second later all 11 pads play
+  their own samples with their own settings (level, points, speed, mute group, pan); the same after chromatic off;
+  power off and on with a POL bank: POL works, other banks normal; delete / copy / exchange on one of the 11: refused;
+  sample into an empty pad of the POL bank: nothing breaks, the new sample plays after POL off; the chop menu on a POL
+  bank: REC doesn't blink; CTRL 2 to POL on a chopped bank: MON; start / end of the source edited while POL: plays
+  right; D's checklist part 1 (the code moved).
+- Hardware report on E1 (owner, 2026-11-26): everything works. Delete / copy / exchange on one of the 11 pads are
+  refused silently: Roland's screens run through and report done, the sample stays (confusing). Traced Roland's delete
+  0x0C0954A0: close the buffer (Roland's close), delete both files, reset the entry (its own literal 0x0C095624 ->
+  0x0C089BFC, not hooked); it never writes the buffer's data. Proposed: allow delete / copy / exchange there.
