@@ -325,7 +325,8 @@ pan_lits_end:
    without its first part (stop the pad's playing voices; a loop pad pressed again only stops): the same prologue,
    r8 = the pad's PAD_INFO entry, r9 pad, r10 kind, r13 vel as there, then on at 0x0C0849E2, whose epilogue pops this
    frame. rd_stub: the forward feeders' card read (their literal 0x0C091498, Roland's 0x0C0D2A80(handle, buffer,
-   bytes), r8 = the feeder at all three loads): chr_rseek(feeder) first. */
+   bytes), r8 = the feeder at all three loads): chr_rread(handle, buffer, bytes, feeder), which serves a POL source's
+   piece from its bank's cache or seeks and calls Roland's read; mach / macl kept for Roland's callers. */
         .section .text.polstubs,"ax"
         .balign 2
 playns_stub:
@@ -351,27 +352,19 @@ rd_stub:
         sts.l   pr,@-r15
         sts.l   mach,@-r15
         sts.l   macl,@-r15
-        mov.l   r4,@-r15
-        mov.l   r5,@-r15
-        mov.l   r6,@-r15
-        mov.l   .Lc_rseek,r0
+        mov.l   .Lc_rread,r0
         jsr     @r0
-        mov     r8,r4
-        mov.l   @r15+,r6
-        mov.l   @r15+,r5
-        mov.l   @r15+,r4
+        mov     r8,r7
         lds.l   @r15+,macl
         lds.l   @r15+,mach
         lds.l   @r15+,pr
-        mov.l   .Lrd_orig,r0
-        jmp     @r0
+        rts
         nop
         .balign 4
 pol_lits:
 .Lpadptr:       .long 0x0C17B14C
 .Lplay_on:      .long 0x0C0849E2
-.Lc_rseek:      .long chr_rseek
-.Lrd_orig:      .long 0x0C0D2A80
+.Lc_rread:      .long chr_rread
 pol_lits_end:
         .global playns_stub, rd_stub, pol_lits, pol_lits_end
 

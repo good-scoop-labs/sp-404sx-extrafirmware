@@ -411,10 +411,16 @@ CHOP(load) static void chop_load_pad(int pad) {
 #define POL_MAX 33
 #define PIECE   24576
 static const int pol_off[3] SECT(".rodata.chop") = { 4, 24580, 65548 };
-/* Where piece k of bank b's cache is: pad k / 3 of the bank ((k * 43) >> 7 for k < 33), skipping the source. */
+/* Where piece k of bank b's cache is: pad k / 3 of the bank ((k * 43) >> 7 for k < 33), skipping the source. 0 while
+   Roland has that pad loaded (it may have written the buffer: sampling, a copy, a card load), until the step takes it
+   back and refills. */
+#ifndef R_MEMCPY
+#define R_MEMCPY ((void *(*)(void *d, const void *s, int n))0x0C0F4004)   /* Roland's memcpy */
+#endif
 CHOP(polpiece) unsigned char *pol_piece(int b, int k) {
     int j = (k * 43) >> 7;
-    return HEADBUF(b * 12 + j + (j >= pol_c[b].src - 1 - b * 12)) + pol_off[k - 3 * j];
+    unsigned char *h = HEADBUF(b * 12 + j + (j >= pol_c[b].src - 1 - b * 12));
+    return *(const int *)(h + HB_FILE) >= 0 ? 0 : h + pol_off[k - 3 * j];
 }
 /* One of a POL bank's 11 pads whose buffers hold its cache. */
 CHOP(polkept) static int pol_kept(int pad) {
@@ -473,17 +479,36 @@ CHOP(polstep) static int pol_step(int act) {
             if (!act) return 1;
             k = c->n;
             R_SEEK(fd, base + PIECE * k, 0, 0);
-            for (p = 0; p < 3 && k < c->lim; p++, k++)
-                if (R_READ(fd, pol_piece(b, k), PIECE) != PIECE) { c->lim = (unsigned char)k; break; }
+            for (p = 0; p < 3 && k < c->lim; p++, k++) {
+                unsigned char *d = pol_piece(b, k);
+                if (!d || R_READ(fd, d, PIECE) != PIECE) { c->lim = (unsigned char)k; break; }
+            }
             c->n = (unsigned char)k;
             return 1;
         }
     }
     return 0;
 }
+/* The forward feeders' card read (rd_stub -> chr_rread), a POL source's note: its next piece (feeder +12) copied from
+   the cache instead, if it is filled and read with the note's own file handle and head end (a note started before
+   the source's points were edited keeps reading the old points' data, the cache only until it starts over), and its
+   pad isn't Roland's again. 1: served. */
+CHOP(polserve) int pol_serve(int b, void *f, void *dst) {
+    const struct pcache *c = &pol_c[b];
+    int k = OBJ_I(f, O_CREAD);
+    unsigned char *s;
+    if (!c->taken || k >= c->n || OBJ_I(f, O_HANDLE) != c->fd || (u32)OBJ_I(f, O_CARD) != c->base) return 0;
+    if (!(s = pol_piece(b, k))) return 0;
+    R_MEMCPY(dst, s, PIECE);
+    return 1;
+}
+/* Roland's copy / exchange of a pad of a bank with a cache (either side): its cache emptied first (Roland loads the
+   pads it touched afterwards; the steps take them back and fill it again). */
+#define pol_drop(pad) do { if ((unsigned)(pad) < 120) pol_c[chr_bankof(pad)].n = 0; } while (0)
 #else
 #define pol_kept(pad) 0
 #define pol_step(act) 0
+#define pol_drop(pad) do { } while (0)
 #endif
 /* Roland's MARK command handler (cmd_stub): our argument = one step of our work, anything else is Roland's. Chop
    mode's work first, then the POL caches'. */
@@ -521,7 +546,7 @@ CHOP(kept) static int chop_kept(int pad, int src) {
 /* Roland's delete (erase_stub: both delete commands) erases the file named after the pad: not for a slice's pad
    (the hidden pad's file) nor the source's (the slices play it). */
 CHOP(erase) void chop_erase(int pad, padfn orig) {
-    if (chop_kept(pad, 1) || pol_kept(pad)) return;   /* (nor a POL bank's cache pads: their buffers hold its cache) */
+    if (chop_kept(pad, 1)) return;
     orig(pad);
 }
 /* Roland's copy worker names its files after the pads (0x0C0953FC, called through the worker's own literal:
@@ -545,7 +570,8 @@ CHOP(cpath) int chop_cpath(char *buf, int pad, pathfn orig) {
    first (the tick does that only every 100 ms), so chop_set doesn't undo a change made since. */
 CHOP(xop) int chop_xop(int (*fn)(void), int exch) {
     int a = R_GET(60, -1), b = R_GET(61, -1), s, k, r = 1;
-    if (chop_kept(b, 1) || (exch && chop_kept(a, 1)) || pol_kept(a) || pol_kept(b)) return 1;  /* POL: either way */
+    if (chop_kept(b, 1) || (exch && chop_kept(a, 1))) return 1;
+    pol_drop(a); pol_drop(b);
     if (!chop_kept(a, 1)) return vari_xop(fn, exch);
     s = chop_at(a);
     chop_tabs(0, chop_tab.s[s].cur, chop_tab.s[s].bank * 12, chop_tab.s[s].n);

@@ -1496,3 +1496,39 @@ rebuilds byte for byte; `CHROMA_STAGE=A` and `CHOP_STAGE=A` build too.
   refused silently: Roland's screens run through and report done, the sample stays (confusing). Traced Roland's delete
   0x0C0954A0: close the buffer (Roland's close), delete both files, reset the entry (its own literal 0x0C095624 ->
   0x0C089BFC, not hooked); it never writes the buffer's data. Proposed: allow delete / copy / exchange there.
+
+## Chromatic poly, test build E2 (SHA-256 a4a00b745f3836eb..., MD5 787b2a5b...; works on hardware, one older issue)
+A POL source's forward card reads served from its bank's cache; delete / copy / exchange on the 11 pads allowed. On
+E1. 16,305 program bytes changed; all build checks passed; rebuilds byte for byte; `CHROMA_STAGE=A` and
+`CHOP_STAGE=A` build too.
+- rd_stub (the forward feeders' read literal 0x0C091498, three loads, r8 = feeder) calls chr_rread(handle, buffer,
+  bytes, feeder) and returns its result (mach / macl kept: Roland's code keeps them across calls). chr_rread: a POL
+  source's note: pol_serve, else chr_rseek (its own seek) and Roland's read 0x0C0D2A80; any other pad: Roland's read,
+  as stock. pol_serve copies piece +12 with Roland's memcpy 0x0C0F4004(dst, src, n) (16 B per pass when aligned; all
+  ours are) if the bank's cache is taken, the piece is filled, the note's handle (+60) and head end (+68) are the
+  cache's, and the piece's pad is still closed (pol_piece returns 0 while Roland has it loaded: sampling, a copy, a
+  card load; the fill stops there too). A note started before a point edit keeps its old points' data until the cache
+  starts over, then reads the card; one started after reads the card until the new pieces are filled.
+- Delete on the 11 pads: Roland's (its erase 0x0C0954A0 closes the buffer, deletes the files and resets the entry by
+  its own call; it never writes the buffer's data; the cache stays). Copy / exchange with one of them, either side:
+  Roland's, the bank's cache emptied first (pol_drop, same task); Roland loads the pads afterwards and the steps take
+  them back and refill. No entry reset for the 11 pads still (chop_reset).
+- Space: chr_rread 112 B (chopy), pol_serve 100 B (chrw); 436 B left.
+- Host tests: test_chop, E2 checks with a model feeder (pieces from RAM byte for byte with no card read, the rest from
+  the card at their offsets, other head end / handle, MON and other pads as stock, a point edit before / after a note,
+  a pad loaded by Roland, delete, copy onto one of the 11 and its sample after POL off); E1's refusal checks now the
+  new rules.
+- To check on hardware (E2): chords of 3..6 notes at octave +2 (+24 .. +35) on a long mono and a long stereo sample
+  (up to ~9 s mono / ~4.5 s stereo): no flam, no repeats, no clicks; fast chords of 7..8 notes in GATE mode: starts and
+  stops on time; a note played right after POL is switched on (the cache still filling): as in D; a sample longer than
+  the cache: plays to its end; loop on; delete / copy / exchange on one of the 11 pads: they work, POL still plays,
+  the pads have the right samples after POL off; E1's checklist.
+- Hardware report on E2 (owner, 2026-12-01): everything in the checklist good. One issue, the same on D: 6 POL notes
+  at octave +2 with GATE on keep sounding after their keys are released. A short stereo sample (head only, LOOP on):
+  they stop about a second late; 5 notes: slightly sooner; a long mono sample: they play to the sample's end, released
+  inside the cached part or after it; audio clean throughout. So not the card and not the 12 voice slots: load. The
+  sample task's loop (0x0C095206) handles per pass the block fills (event 2048: 0x0C094DF4, which loops until its
+  queue 0x0C137930 is empty; each fill 0x0C096F2C through the literal 0x0C09511C, loaded only at 0x0C094E18) before
+  the notes (event 16); at 4x .. 7.5x six notes cost as much as 25 .. 45 voices, the queue doesn't empty, and the
+  releases wait. Proposed: leave that loop after each POL voice's block (from the main loop's call only), with the
+  event raised again (0x0C0EE780(1, 2048), as the queue's poster 0x0C094B3C does), so notes get their turn.

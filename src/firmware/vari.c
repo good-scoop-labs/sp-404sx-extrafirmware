@@ -1139,6 +1139,19 @@ PAN(fill) int pan_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn
 #define R_CARDOK ((int  (*)(void))0x0C0EF484)
 #define PADINFO  ((const unsigned char *)0x0C179344)
 #endif
+/* rd_stub: the forward feeders' card read (Roland's 0x0C0D2A80(handle, buffer, bytes), f = the feeder). A POL
+   source's note: its piece from the bank's cache if it holds it (chop.c, test build E2), else its own seek first. */
+#if !defined(CHOP_FULL) || CHOP_FULL
+int pol_serve(int b, void *f, void *dst);
+#else
+#define pol_serve(b, f, dst) 0
+#endif
+CHR(rread) int chr_rread(int fd, void *dst, int n, void *f) {
+    int b = chr_srcbank(OBJ_I(f, O_PAD));
+    if (b >= 0 && POL(b) && pol_serve(b, f, dst)) return n;
+    chr_rseek(f);
+    return R_READ(fd, dst, n);
+}
 #ifndef PERSIST
 #define PERSIST __attribute__((section(".text.persist")))
 #endif

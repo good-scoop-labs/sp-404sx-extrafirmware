@@ -75,7 +75,7 @@ SECTIONS {
   .chrv : { *(.text.chrrelease) *(.text.choperase) . = ALIGN(4); } > chrv
   .chrx : { *(.text.chrcheck) *(.text.chopconfirm) *(.text.chopcount) *(.text.panled) . = ALIGN(4); } > chrx
   .chry : { *(.text.chrrequest) *(.text.chrpagerefres) . = ALIGN(4); } > chry
-  .chrw : { *(.text.choptick) *(.text.mutetick) . = ALIGN(4); } > chrw
+  .chrw : { *(.text.choptick) *(.text.mutetick) *(.text.choppolserve) . = ALIGN(4); } > chrw
   .chrg : { *(.rodata.chr) . = ALIGN(4); *(.mutedata) . = ALIGN(4); } > chrg
   .mutea : { *(.text.panev) . = ALIGN(4); } > mutea
   .muteb : { *(.text.chopload) . = ALIGN(4); } > muteb
@@ -84,7 +84,7 @@ SECTIONS {
   .pand : { *(.text.chrmenuev) *(.text.chrpadkey) *(.text.chrsave) . = ALIGN(4); } > pand
   .chopv : { *(.text.chrxop) . = ALIGN(4); } > chopv
   .chopm : { *(.text.panshow) . = ALIGN(4); } > chopm
-  .chopy : { *(.text.chrstubs2) . = ALIGN(4); } > chopy
+  .chopy : { *(.text.chrstubs2) *(.text.chrrread) . = ALIGN(4); } > chopy
   .chopz : { *(.text.choppadfp) . = ALIGN(4); } > chopz
   .chopw : { *(.text.midi) . = ALIGN(4); } > chopw     /* (chop build A: chop_live in vt) */
   .polh : { *(.text.chopisopen) . = ALIGN(4); } > polh
