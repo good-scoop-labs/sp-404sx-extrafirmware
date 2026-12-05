@@ -30,6 +30,7 @@
 #include "feat/chroma.h"
 #include "feat/mute.h"
 #include "feat/pan.h"
+#include "core/ui.c"
 #include "feat/vari.c"
 #include "feat/chroma.c"
 #include "feat/mute.c"

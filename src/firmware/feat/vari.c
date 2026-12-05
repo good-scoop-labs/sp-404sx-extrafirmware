@@ -25,10 +25,6 @@ __attribute__((noinline)) static int base_bpm(int pad) {
     }
     return orig;
 }
-static int cur_pad(void) {
-    int pad = R_GET(P_CURPAD, -1);
-    return (pad >= 0 && pad < 120) ? pad : -1;
-}
 /* Speed ratio for a pad in Q16 (0x10000 = normal). Any stored byte gives a ratio in [0.25, 4). */
 __attribute__((noinline)) u32 pad_ratio(int pad) {
     int pos = vari_pos_of(pad);

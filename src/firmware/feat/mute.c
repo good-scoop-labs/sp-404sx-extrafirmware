@@ -6,15 +6,6 @@
    edits plays and keeps it open; any other pad or button closes it and does what it does. Groups are saved in
    MUTEGRP.BIN (below). Roland's button -> LED table (0x0C138B74): MARK = button 36, LED 18. CTRL 2 / CTRL 3 in the
    menu are chop mode's (chop.c); REC confirms them (button 32, LED 64; on the play page it opens sampling, page 4). */
-/* Display text: letter c, then n (1..59) in two places ("M 1", "M10", "L50"), in mute_st.txt (the mute menu and the
-   pan menu, on different pages, are never shown at once). */
-NOINLINE static char *show_num(int c, int n) {
-    char *t = mute_st.txt;
-    int d = 0;
-    while (n >= 10) { n -= 10; d++; }
-    t[0] = (char)c; t[1] = d ? (char)('0' + d) : ' '; t[2] = (char)('0' + n); t[3] = 0;
-    return t;
-}
 NOINLINE static void mute_close(void) {
     mute_st.open = 0;
     R_LED(LED_MARK, 0);
