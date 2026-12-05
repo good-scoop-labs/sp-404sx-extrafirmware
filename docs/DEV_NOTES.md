@@ -1658,3 +1658,5 @@ is not declared (link.ld names it; nothing is placed in it).
 - Stage builds retired: `CHOP_STAGE` / `CHROMA_STAGE` gone from build.py, the C `#if CHOP_FULL` / `CHR_POL` branches
   reduced to the released path (`POL(k)` keeps its 0 / 1 value: `!!(mode & 8)`), the three stage-A host test variants
   dropped. `POL_ASM` stays: it chooses the hand-written voice slot glue (build) over the C reference (host tests).
+- Tools in: `deadclosure.py`, `deaddata.py`, `placement_poc.py` (src/tools). `placement_poc.py` on the tree at this
+  commit: 105 attributes stripped, 107 functions placed, 44 sections compared, 0 different.

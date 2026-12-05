@@ -61,6 +61,10 @@ src/tools/make_patch_data.py  writes docs/extrafirmware-patch.js from a build
 src/tools/check_web_patch.js  runs the web patcher's code in Node and compares results
 src/tools/check_web_page.js   optional browser test of the page (Playwright)
 src/tools/sh.py, deadcode.py  research tools (disassembly, unreferenced-code finder; need capstone)
+src/tools/deadclosure.py      research: Roland code left with no reference by our areas, transitively (on a built file)
+src/tools/deaddata.py         research: read-only data that only reclaimed code pointed to (on the official file)
+src/tools/placement_poc.py    research: rebuilds the code with placement from a table and compares every section
+src/tools/same.sh             restructure check: rebuilds and compares with the recorded hashes ("same" or a list)
 src/tests/                    host tests for the C code (run_tests.sh)
 official/                     put Roland's sp404sx_up.bin here (gitignored)
 ```
