@@ -51,28 +51,6 @@ __attribute__((noinline)) static void vari_show(void) {
     }
     R_SHOWS(txt, 1);
 }
-/* Display hook. Mode 8: CTRL 3. Modes 6 (CTRL 2) and 7 (CTRL 1): when the pad has a speed, show the
-   tempo you hear (the stock value x speed); otherwise, and for stock texts, Roland's display runs. */
-int vari_display(struct page *p) {
-    int m = p->mode, pad, v;
-    u32 r;
-    if (chr_menu(p)) return 1;
-    if (m == MODE_VARI) { vari_show(); return 1; }
-    if (m != 6 && m != 7) return 0;
-    pad = cur_pad();
-    if (pad < 0) return 0;
-    r = pad_ratio(pad);
-    if (r == UNITY) return 0;
-    if (m == 6) {
-        if (p->f12 == 1) return 0;            /* stock shows the pattern tempo here */
-        v = R_GET(P_ORIG, pad);
-    } else {
-        if (R_GET(P_NOTM, pad) == 1 || R_GET(P_SYNC, pad) != 2) return 0;   /* "---", OFF, PTN */
-        v = R_GET(P_MOD, pad);
-    }
-    show_bpm(v, r);
-    return 1;
-}
 s16 vari_snap[2] SECT(".vbss");        /* CTRL 1 / CTRL 2 positions when CTRL 3 was last turned */
 
 /* CTRL 3 turned: store the speed, remember where CTRL 1 / CTRL 2 are, show the CTRL 3 view. */

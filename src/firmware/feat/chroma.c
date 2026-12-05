@@ -5,20 +5,6 @@ extern int playns_stub(int kind, int pad, int vel);                    /* play_p
 #define R_PLAYNS  playns_stub
 #endif
 
-/* The page shown now: 1 = play page or TIME/BPM page, 2 = resampling with the destination chosen (RDY / REC),
-   3 = resampling while choosing the destination, 0 = anything else (pattern mode and pattern recording have
-   their own pages, so they are 0). Chromatic keys play on 1 and 2. */
-NOINLINE static int chr_page(void) {
-    const u32 *pg = CURPAGE;
-    u32 vt;
-    if (!pg) return 0;
-    vt = pg[0];
-    if (vt == VT_PLAY || vt == VT_EDIT) return 1;
-    if (vt == VT_RESMP) return (int)pg[2] >= 3 ? 2 : 3;
-    return 0;
-}
-#define chr_ok() ((unsigned)(chr_page() - 1) < 2u)
-
 /* Bank of a pad 0..119 (no division: not on the allow-list). */
 NOINLINE static int chr_bankof(int pad) {
     int b = 0;

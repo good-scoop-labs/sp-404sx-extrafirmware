@@ -25,12 +25,3 @@ NOINLINE static void mute_choke(int pad) {
     for (p = 0; p < 120; p++)
         if (p != pad && mute_st.g[p] == g && R_PLAYING(p)) chr_stop(p);
 }
-
-/* TIME/BPM page event hook (ev_stub): SHIFT + TIME/BPM (in the menu too: turns the bank on again, as from the
-   play page), the chromatic menu, keys; everything else to vari_event. */
-int vari_ev(struct page *p, struct event *e) {
-    if (e->type == 0 && e->id == BTN_BPM && e->val && R_HELD(BTN_SHIFT) && !FWDMODE) { chr_open(p); return 1; }
-    if (p->mode == MODE_CHR) return e->id == BTN_CANCEL ? chr_cancel(e) : chr_menu_ev(e);
-    if (chr_padkey(e)) return 1;
-    return vari_event(p, e);
-}
