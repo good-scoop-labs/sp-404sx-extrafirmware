@@ -106,9 +106,7 @@ int main(void) {
   vari_need_load = 2;                                    /* Roland's PAD_INFO load meanwhile (load_stub) */
   ticks(5);
   CHECK(fwrites == w0 && reads == 0 && vari_need_load == 2 && ram_is(0xA5), "Roland's PAD_INFO load before the UI is up: still nothing");
-#if CHOP_FULL
   CHECK(chop_st.need, "  (chop mode remembers it, as before)");
-#endif
 
   /* ---- the first page is shown */
   mock_ui = 1; ticks(1);

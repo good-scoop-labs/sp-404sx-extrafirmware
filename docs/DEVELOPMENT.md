@@ -84,11 +84,6 @@ sudo apt install gcc-sh4-linux-gnu binutils-sh4-linux-gnu
 python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin
 ```
 
-The default build is the full feature (chop mode stage B, chromatic poly stage B). `CHROMA_STAGE=A` builds chromatic
-poly's test build A (`POL` shown and saved, plays as `MON`). `CHOP_STAGE=A python3 src/tools/build.py ...`
-builds stage A (the chop menu only, none of its hooks); it is for development only, never for a release. See
-"Chop mode" in `docs/DEV_NOTES.md`.
-
 The code is compiled for SH-4 without FPU (`-m4-nofpu -mb -Os`, plus the size flags `SIZE_FLAGS` in build.py for
 everything but the audio path), and every generated instruction is checked
 against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12, v2.20 and v2.30 with GCC 13.3.0 /
@@ -117,7 +112,7 @@ python3 patch.py official/sp404sx_up.bin -o /tmp/p/sp404sx_up.bin && cmp /tmp/p/
 The host tests compile `vari.c` for the PC with Roland's functions replaced by mocks:
 `test_resampler` (bit-exact against a reference), `test_stress` (randomized, sanitizers), `test_chroma` (chromatic mode), `test_persist`
 (`VARISPD.BIN` cases), `test_ui` (TIME/BPM page logic), `test_stream` (card streaming at high speeds),
-`test_mute` (mute group menu, choke, `MUTEGRP.BIN`; also built as stage A), `test_pan` (pan menu, LEDs, `PAN.BIN`,
+`test_mute` (mute group menu, choke, `MUTEGRP.BIN`), `test_pan` (pan menu, LEDs, `PAN.BIN`,
 stereo and mono pan sound, glide) and `test_chop` (chop menu, REC confirmation, slices, `CHOP.BIN`, the FAT and
 copy hooks).
 

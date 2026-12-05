@@ -1653,3 +1653,8 @@ is not declared (link.ld names it; nothing is placed in it).
 - Owner's answers (2026-12-05): `CHOP_STAGE` / `CHROMA_STAGE` retired fully (build switches, the C conditionals, the
   stage-A host tests), as the first commit; the placement table (1e) before the file cut (1d); DEVELOPMENT.md keeps
   "How it works" and gets a generated "Patch sites" table.
+
+### Commits (each: `same.sh` -> same, host tests pass)
+- Stage builds retired: `CHOP_STAGE` / `CHROMA_STAGE` gone from build.py, the C `#if CHOP_FULL` / `CHR_POL` branches
+  reduced to the released path (`POL(k)` keeps its 0 / 1 value: `!!(mode & 8)`), the three stage-A host test variants
+  dropped. `POL_ASM` stays: it chooses the hand-written voice slot glue (build) over the C reference (host tests).

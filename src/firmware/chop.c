@@ -35,9 +35,6 @@
 #ifndef CHOP
 #define CHOP(n) __attribute__((noinline, section(".text.chop" #n)))   /* the factory test pages' vtable area (link.ld) */
 #endif
-#ifndef CHOP_FULL
-#define CHOP_FULL 1               /* 0: test build A, the menu only (no pad is touched, nothing is saved) */
-#endif
 #ifndef HEADBUF                   /* (PADPTR, Roland's pad -> PAD_INFO entry pointers: vari.c) */
 #define HEADBUF(p) ((unsigned char *)0x0C18B32C + (p) * 90684)          /* Roland: the pad's head buffer          */
 #define R_LOADPAD  ((int  (*)(unsigned char *buf, int pad))0x0C08AAEC)  /* open the pad's file, fill the buffer   */
@@ -88,11 +85,7 @@ static const char chop_none_s[] SECT(".rodata.chr") = "C--";    /* CTRL 3: too s
 /* ---- the menu (UI task) */
 /* Slices may be in place. Not once Roland has reloaded PAD_INFO (load_stub), which puts every pad back on its own
    entry and file: the next tick then starts over from CHOP.BIN. */
-#if CHOP_FULL
 CHOP(live)                                          /* the filename helper, after reval_stub (link.ld) */
-#else
-CHOP(liveA)                                         /* build A: the helper holds pad_fp, this goes to vt */
-#endif
 static int chop_live(void) {
     return chop_st.ready && !vari_need_load && !chop_st.need;
 }
@@ -121,11 +114,9 @@ CHOP(count) static int chop_count(int v) {
     u32 m = e[3] > e[2] ? (e[3] - e[2]) >> 13 : 0;
     return (u32)n < m ? n : (int)m;
 }
-/* The slot of chopped bank b (slices in place or still to be), or with b = -1 a free slot; -1: none. Build A has
-   no slots in use and a free one. */
+/* The slot of chopped bank b (slices in place or still to be), or with b = -1 a free slot; -1: none. */
 CHOP(mine) static int chop_find(int b) {
     int s;
-    if (!CHOP_FULL) return b < 0 ? 0 : -1;
     if (chop_st.init)
         for (s = 0; s < CHOP_SLOTS; s++)
             if (b < 0 ? !chop_tab.s[s].on : chop_tab.s[s].on && chop_tab.s[s].bank == b) return s;
@@ -152,11 +143,7 @@ CHOP(knob) static void chop_knob(int id, int v) {
    CTRL 2 alone, back on EqL at the same number: nothing. On a pad of a bank that isn't chopped: EqL chops that pad,
    if a slot is free; on a chopped bank's other pads nothing (one chopped sample per bank: off first). OFF on a pad
    that isn't a slice does nothing. */
-#if CHOP_FULL
 CHOP(pend)                                          /* chopy (link.ld) */
-#else
-CHOP(pendA)                                         /* build A: 8 B bigger, to vt */
-#endif
 static int chop_pend(void) {
     int s, sl = chop_slot(mute_st.pad) >= 0;
     if (!chop_st.turned) return 0;
@@ -176,9 +163,7 @@ CHOP(confirm) static void chop_confirm(int off) {
     chop_st.r_src = s >= 0 ? chop_tab.s[s].src : mute_st.pad;
     chop_st.r_n = chop_st.m_n;
     chop_st.r_mode = !off && chop_st.m_mode;
-#if CHOP_FULL
     chop_st.go = 1;
-#endif
 }
 /* The menu's display (MARK blinking, REC too while there is something to confirm): the knob last turned. */
 CHOP(show) static void mute_show(void) {
@@ -252,7 +237,6 @@ CHOP(ev) int mute_page_event(void *page, struct event *e, evfn orig) {
     return chr_page_event(page, e, orig);
 }
 
-#if CHOP_FULL
 /* Note handler's play request (chr_request, sample task), a pad press or a MIDI note on the SP's own channel: a pad
    of a chopped bank above its slices doesn't play, as in a chromatic bank only its keys play (pattern playback
    isn't asked). 1: drop it, as Roland's request drops a pad with no sample. */
@@ -396,7 +380,6 @@ CHOP(load) static void chop_load_pad(int pad) {
         if (e && *(const u32 *)(e + 4) > 512) R_LOADPAD(buf, pad);
     }
 }
-#if CHR_POL
 /* ---- a POL bank's cache (chromatic poly, test build E1). A note of a long sample at a high pitch reads several
    24 KB card pieces at once (the feeders' card buffers, DEV_NOTES "Issue #1"); a chord of them is more than the card
    can deliver. So in a POL bank the source's pieces after its head (from the file offset +90144 holds, feeder +68)
@@ -510,11 +493,6 @@ CHOP(polserve) int pol_serve(int b, void *f, void *dst, u32 off, int n) {
 /* Roland's copy / exchange of a pad of a bank with a cache (either side): its cache emptied first (Roland loads the
    pads it touched afterwards; the steps take them back and fill it again). */
 #define pol_drop(pad) do { if ((unsigned)(pad) < 120) pol_c[chr_bankof(pad)].n = 0; } while (0)
-#else
-#define pol_kept(pad) 0
-#define pol_step(act) 0
-#define pol_drop(pad) do { } while (0)
-#endif
 /* Roland's MARK command handler (cmd_stub): our argument = one step of our work, anything else is Roland's. Chop
    mode's work first, then the POL caches'. */
 typedef int (*cmdfn)(unsigned char *ev);
@@ -677,12 +655,3 @@ CHOP(tick) int chop_tick(int ret, int ms) {
     if (due(&chop_st.dirty, ms)) { chop_st.early = 0; file_io(chop_path, 1, &chop_tab, sizeof chop_tab, &chop_st.sum, 4); }
     return ret;
 }
-#else
-/* Build A (the menu only): the tick's two jobs before the other tables', as in build B: nothing until the first page
-   is shown, then the heap RAM cleared once. */
-CHOP(tickA) int chop_tick(int ret, int ms) {
-    if (!CURPAGE) return ret;
-    if (!chop_st.init) { RAM_CLEAR(); chop_st.init = chr_st.ram = 1; }
-    return mute_tick(ret, ms);
-}
-#endif

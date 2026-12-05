@@ -39,10 +39,9 @@ Patches on top of stock 1.07 (addresses in the unpacked image, loaded at 0x0C080
     heap's start word 0x0C138F50 raised from 0x0CE33C54 to 0x0CE34C54); the FAT open's open-file lookup literal
     0x0C0D6D68 -> isopen_stub (a slice may open its source's file though it is open already); the copy worker's
     file name literal 0x0C087D68 -> path_stub (a slice is copied from its source's file); two dead helpers of CPageTestDevice
-    (0x0C0C01CC..0x0C0C02A7, chopw). CHOP_STAGE=A builds test build A: the menu only, none of these hooks
+    (0x0C0C01CC..0x0C0C02A7, chopw)
 
 usage: python3 src/tools/build.py official/sp404sx_up.bin [-o out/sp404sx_up.bin]
-       CHOP_STAGE=A python3 src/tools/build.py ...   (chop mode test build A: its menu only)
 """
 import argparse, hashlib, os, struct, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -260,10 +259,7 @@ VSTART_LITS = {0x0C0942A4: (0x0C094046, 0x0C0941D2), 0x0C0945C0: (0x0C09430C, 0x
 # the page is shown, and test mode is off (TEST_GATE). Everything else that points into the block is a literal of
 # test page code that is already known dead (the areas above).
 VT, VT_END = 0x0C12F6B0, 0x0C1303BC
-CHOP_FULL = os.environ.get('CHOP_STAGE', 'B').upper() != 'A'   # A: the menu only (no hooks, pad_fp stays in the helper)
-# Chromatic poly. CHROMA_STAGE=A: test build A (POL shown and saved, plays as MON: no read hook); default B: POL banks
-# play every key on its own voice. Both: the voice slot glue by hand (POL_ASM, stubs.S).
-CHR_POL = os.environ.get('CHROMA_STAGE', 'B').upper() != 'A'
+# Chromatic poly: the voice slot glue by hand (POL_ASM, stubs.S; the host tests use the C reference in vari.c).
 # The forward feeders' card read 0x0C0D2A80(handle, buffer, bytes) through their own literal, loaded at three sites
 # (refill 0x0C0912C8, first load 0x0C0913A0, buffer 1's load 0x0C091464), r8 = the feeder at each: -> rd_stub (B)
 RD_PTR, RD_FN, RD_LOADS = 0x0C091498, 0x0C0D2A80, (0x0C091314, 0x0C0913C8, 0x0C091476)
@@ -335,7 +331,7 @@ def run(cmd, **kw):
 
 def compile_all():
     run(['python3', 'gen_ratio.py'])
-    stage = f'-DCHOP_FULL={int(CHOP_FULL)} -DCHR_POL={int(CHR_POL)} -DPOL_ASM'.split()
+    stage = ['-DPOL_ASM']
     for c in ('vari.c', 'ratio.c'):
         run(['sh4-linux-gnu-gcc', *CF, *stage, '-c', c, '-o', c[:-2] + '.o'])
     run(['sh4-linux-gnu-gcc', '-mb', *stage, '-c', 'stubs.S', '-o', 'stubs.o'])
@@ -476,8 +472,8 @@ def build(official):
     assert WSPFN + len(wsp) <= WSPFN_END and HELPER_CODE + len(helper) <= HELPER_END
     assert DEV + len(dev) <= DEV_END and syms['base_bpm'] == DEV
     for n, lo, hi, slot, ret0 in EXTRA:
-        assert lo + len(extra[n]) <= hi and (extra[n] or not CHOP_FULL or n in HOLE_NAMES), f'{n} empty or too big'   # (chop build A: some unused)
-    assert syms['vari_path'] >= WSPFN and syms['reval_stub' if CHOP_FULL else 'pad_fp'] == HELPER_CODE and syms['resync'] >= OSFN
+        assert lo + len(extra[n]) <= hi and (extra[n] or n in HOLE_NAMES), f'{n} empty or too big'
+    assert syms['vari_path'] >= WSPFN and syms['reval_stub'] == HELPER_CODE and syms['resync'] >= OSFN
     vt, vtdata, vtd = extra.pop('vt'), extra.pop('vtdata'), syms['vtdata_start']
     assert vt and vtdata and VT + len(vt) <= vtd and vtd % 4 == 0 and vtd + len(vtdata) == syms['vtdata_end'] <= VT_END
     assert vtd <= syms['chop_st'] and syms['chop_st'] + syms['size']['chop_st'] <= syms['vtdata_end'], 'chop_st in the block'
@@ -599,21 +595,20 @@ def build(official):
             f'{a:#x} points into the vtable block ({v:#x}), loaded at {[hex(x) for x in ld]}'
     assert sorted(v for v in TEST_VTABLES) == sorted({u32(img, t) for a in ctor_loads for t in
                                                       [(a & ~3) + 4 + (img[a - BASE + 1]) * 4]}), 'constructors'
-    if CHOP_FULL:
-        assert u32(img, RESET_PTR) == RESET_FN and sorted(a for a, _ in const_loads_into(img, RESET_PTR, RESET_PTR + 4, [])) == \
-            sorted(RESET_LOADS) and img[RESET_LOADS[0] - BASE + 6:RESET_LOADS[0] - BASE + 8] == bytes.fromhex('434b') \
-            and img[RESET_LOADS[1] - BASE + 6:RESET_LOADS[1] - BASE + 8] == bytes.fromhex('430b'), 'entry reset literal of the buffer close'
-        assert sorted(BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == ERASE_FN) == \
-            sorted(ERASE_LITS) and not branches_into(img, ERASE_FN - 2, ERASE_FN + 2), 'erase is referenced from elsewhere'
-        for lit, site in ERASE_LITS.items():
-            assert const_loads_into(img, lit, lit + 4, []) == [(site, lit)], f'erase literal {lit:#x}'
-        assert u32(img, CMD_PTR) == CMD_FN and const_loads_into(img, CMD_PTR, CMD_PTR + 4, []) == [(CMD_LOAD, CMD_PTR)] and \
-            img[CMD_LOAD - BASE + 2:CMD_LOAD - BASE + 4] == bytes.fromhex('434b'), 'MARK command handler literal'
-        assert [BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == CMD_FN] == [CMD_PTR] \
-            and not branches_into(img, CMD_FN - 2, CMD_FN + 2), 'the MARK command handler is referenced from elsewhere'
-        assert img[REVAL_SITE - BASE:REVAL_SITE - BASE + 4] == REVAL_OLD and not branches_into(img, REVAL_SITE + 2, REVAL_SITE + 4) \
-            and sorted(int(a, 16) for a, _ in branches_into(img, REVAL_FN - 2, REVAL_FN + 2)) == [REVAL_SITE, 0x0C08A4E0] \
-            and not [i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == REVAL_FN], 'PAD_INFO table check call'
+    assert u32(img, RESET_PTR) == RESET_FN and sorted(a for a, _ in const_loads_into(img, RESET_PTR, RESET_PTR + 4, [])) == \
+        sorted(RESET_LOADS) and img[RESET_LOADS[0] - BASE + 6:RESET_LOADS[0] - BASE + 8] == bytes.fromhex('434b') \
+        and img[RESET_LOADS[1] - BASE + 6:RESET_LOADS[1] - BASE + 8] == bytes.fromhex('430b'), 'entry reset literal of the buffer close'
+    assert sorted(BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == ERASE_FN) == \
+        sorted(ERASE_LITS) and not branches_into(img, ERASE_FN - 2, ERASE_FN + 2), 'erase is referenced from elsewhere'
+    for lit, site in ERASE_LITS.items():
+        assert const_loads_into(img, lit, lit + 4, []) == [(site, lit)], f'erase literal {lit:#x}'
+    assert u32(img, CMD_PTR) == CMD_FN and const_loads_into(img, CMD_PTR, CMD_PTR + 4, []) == [(CMD_LOAD, CMD_PTR)] and \
+        img[CMD_LOAD - BASE + 2:CMD_LOAD - BASE + 4] == bytes.fromhex('434b'), 'MARK command handler literal'
+    assert [BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == CMD_FN] == [CMD_PTR] \
+        and not branches_into(img, CMD_FN - 2, CMD_FN + 2), 'the MARK command handler is referenced from elsewhere'
+    assert img[REVAL_SITE - BASE:REVAL_SITE - BASE + 4] == REVAL_OLD and not branches_into(img, REVAL_SITE + 2, REVAL_SITE + 4) \
+        and sorted(int(a, 16) for a, _ in branches_into(img, REVAL_FN - 2, REVAL_FN + 2)) == [REVAL_SITE, 0x0C08A4E0] \
+        and not [i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == REVAL_FN], 'PAD_INFO table check call'
     assert img[TEST_GATE - BASE - 2:TEST_GATE - BASE + 6] == TEST_GATE_OLD, 'test-mode gate not found'
     assert [i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == 0x0C0BFC40] == \
         [0x0C0D1978 - BASE], 'test-mode first page is reachable from elsewhere'
@@ -700,21 +695,19 @@ def build(official):
         for s in slots_of(slot): put32(new, s, u32(img, s), ret0)
     new[VT - BASE:VT - BASE + len(vt)] = vt                 # over the test pages' vtables (and the slots set above)
     new[vtd - BASE:vtd - BASE + len(vtdata)] = vtdata
-    chop_hooks = {}
-    if CHOP_FULL:
-        assert u32(img, OPEN_PTR) == OPEN_FN and const_loads_into(img, OPEN_PTR, OPEN_PTR + 4, []) == [(OPEN_LOAD, OPEN_PTR)] \
-            and img[OPEN_LOAD - BASE + 6:OPEN_LOAD - BASE + 8] == bytes.fromhex('430b') and \
-            [BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == OPEN_FN] == OPEN_FN_LITS \
-            and not branches_into(img, OPEN_FN - 2, OPEN_FN + 2), "the FAT open's open-file lookup literal"
-        assert u32(img, PATH_PTR) == PATH_FN and [a for a, _ in const_loads_into(img, PATH_PTR, PATH_PTR + 4, [])] == PATH_LOADS \
-            and all(XCOPY_FN <= a < XEXCH_FN and img[a - BASE:a - BASE + 1] == b'\xd3' for a in PATH_LOADS), "the copy worker's file name literal"
-        chop_hooks = {RESET_PTR: (RESET_FN, syms['reset_stub']), CMD_PTR: (CMD_FN, syms['cmd_stub']),
-                      OPEN_PTR: (OPEN_FN, syms['isopen_stub']), PATH_PTR: (PATH_FN, syms['path_stub']),
-                      **{lit: (ERASE_FN, syms['erase_stub']) for lit in ERASE_LITS}}
-        for lit, (old, stub) in chop_hooks.items(): put32(new, lit, old, stub)
-        d = (syms['reval_stub'] - (REVAL_SITE + 4)) // 2
-        assert syms['reval_stub'] % 2 == 0 and 0 <= d < 0x800
-        new[REVAL_SITE - BASE:REVAL_SITE - BASE + 2] = struct.pack('>H', 0xB000 | d)   # bsr reval_stub
+    assert u32(img, OPEN_PTR) == OPEN_FN and const_loads_into(img, OPEN_PTR, OPEN_PTR + 4, []) == [(OPEN_LOAD, OPEN_PTR)] \
+        and img[OPEN_LOAD - BASE + 6:OPEN_LOAD - BASE + 8] == bytes.fromhex('430b') and \
+        [BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == OPEN_FN] == OPEN_FN_LITS \
+        and not branches_into(img, OPEN_FN - 2, OPEN_FN + 2), "the FAT open's open-file lookup literal"
+    assert u32(img, PATH_PTR) == PATH_FN and [a for a, _ in const_loads_into(img, PATH_PTR, PATH_PTR + 4, [])] == PATH_LOADS \
+        and all(XCOPY_FN <= a < XEXCH_FN and img[a - BASE:a - BASE + 1] == b'\xd3' for a in PATH_LOADS), "the copy worker's file name literal"
+    chop_hooks = {RESET_PTR: (RESET_FN, syms['reset_stub']), CMD_PTR: (CMD_FN, syms['cmd_stub']),
+                  OPEN_PTR: (OPEN_FN, syms['isopen_stub']), PATH_PTR: (PATH_FN, syms['path_stub']),
+                  **{lit: (ERASE_FN, syms['erase_stub']) for lit in ERASE_LITS}}
+    for lit, (old, stub) in chop_hooks.items(): put32(new, lit, old, stub)
+    d = (syms['reval_stub'] - (REVAL_SITE + 4)) // 2
+    assert syms['reval_stub'] % 2 == 0 and 0 <= d < 0x800
+    new[REVAL_SITE - BASE:REVAL_SITE - BASE + 2] = struct.pack('>H', 0xB000 | d)   # bsr reval_stub
     # Roland's heap starts CHOPRAM_LEN higher: chop mode's slots and pan's glide state below it (both builds)
     assert u32(img, HEAP_LO + 4) == HEAP_HI and not const_loads_into(img, HEAP_LO, HEAP_LO + 8, []) and \
         sorted(const_loads_into_value(img, HEAP_LO) + const_loads_into_value(img, HEAP_LO + 4)) == HEAP_LOADS and \
@@ -756,11 +749,10 @@ def build(official):
     put32(new, PANE_SLOT, PANE_FN, syms['pan_enter_stub'])
     put32(new, PANR_SLOT, PANR_FN, syms['pan_refresh_stub'])
     for lit in VSTART_LITS: put32(new, lit, VSTART_FN, syms['vstart_stub'])
-    if CHR_POL:
-        put32(new, RD_PTR, RD_FN, syms['rd_stub'])
-        put32(new, FILL_PTR, FILL_FN, syms['fill_stub'])
-        for lit, (fn, _) in RV_LITS.items():
-            put32(new, lit, fn, syms['rvio_stub'])
+    put32(new, RD_PTR, RD_FN, syms['rd_stub'])
+    put32(new, FILL_PTR, FILL_FN, syms['fill_stub'])
+    for lit, (fn, _) in RV_LITS.items():
+        put32(new, lit, fn, syms['rvio_stub'])
     for lit in DUMP_LITS:
         put32(new, lit, DUMP, dump_ok)
     put32(new, VT_SLOT, VT_OLD, ev_stub)
@@ -793,8 +785,8 @@ def build(official):
             and not any(lo - BASE <= i < hi - BASE for lo, hi in ours)]
     assert not left, f'pointers into the reused test page method: {left}'
     hooks = {REQ_PTR: syms['req_stub'], PLAY_PTR: syms['play_stub'], REL_PTR: syms['rel_stub'], PEV_SLOT: syms['pev_stub'], NOTE_PTR: syms['note_stub'], GATE_PTR: syms['gate_stub'], GATE2_PTR: syms['gate2_stub'], HOLD_PTR: syms['hold_stub'], HOLD2_PTR: syms['hold_stub'], PMASK_PTR: syms['chr_playmask'], XCOPY_PTR: syms['xcopy_stub'], XEXCH_PTR: syms['xexch_stub'], PEN_SLOT: syms['pen_stub'], PREF_SLOT: syms['pref_stub'], PANE_SLOT: syms['pan_enter_stub'], PANR_SLOT: syms['pan_refresh_stub'],
-             **{lit: syms['vstart_stub'] for lit in VSTART_LITS}, **({RD_PTR: syms['rd_stub'], FILL_PTR: syms['fill_stub'],
-                 **{lit: syms['rvio_stub'] for lit in RV_LITS}} if CHR_POL else {}),
+             **{lit: syms['vstart_stub'] for lit in VSTART_LITS}, RD_PTR: syms['rd_stub'], FILL_PTR: syms['fill_stub'],
+             **{lit: syms['rvio_stub'] for lit in RV_LITS},
              **{lit: stub for lit, (_, stub) in chop_hooks.items()}}   # planned entries
     # the vtable block: outside our areas only stock words (checked above: constructors' literals and literals of
     # dead test page code) and our hooks point into it
@@ -833,9 +825,9 @@ def build(official):
                {a - BASE + 1 for a, _, _ in VERSION_TEXT} |
                set(range(VT - BASE, VT - BASE + len(vt))) | set(range(vtd - BASE, vtd - BASE + len(vtdata))) |
                {a - BASE + k for a in chop_hooks for k in range(4)} |
-               ({a - BASE + k for a in (RD_PTR, FILL_PTR, *RV_LITS) for k in range(4)} if CHR_POL else set()) |
+               {a - BASE + k for a in (RD_PTR, FILL_PTR, *RV_LITS) for k in range(4)} |
                set(range(HEAP_LO - BASE, HEAP_LO - BASE + 4)) |
-               ({REVAL_SITE - BASE, REVAL_SITE - BASE + 1} if CHOP_FULL else set()))
+               {REVAL_SITE - BASE, REVAL_SITE - BASE + 1})
     assert set(diff) <= allowed, [hex(BASE + d) for d in diff if d not in allowed]
     info = dict(extra={n: len(b) for n, b in extra.items()}, dev=len(dev), cave=len(cave), dump=len(dump), diff=len(diff), rewritten=rewritten, seen=sorted(seen),
                 stubs=dict(disp=disp_stub, ev=ev_stub, fill_fwd=fill_fwd, fill_rev=fill_rev, dump_ok=dump_ok),
@@ -859,6 +851,6 @@ if __name__ == '__main__':
     print('stubs:', {k: hex(v) for k, v in info['stubs'].items()}, 'load', hex(info['load_stub']), 'tick', hex(info['tick_stub']))
     print(f"OS routine area: {info['persist']} of {OSFN_END - OSFN} B; effects area: {info['wsp']} of {WSPFN_END - WSPFN} B; "
           f"helper: {info['helper']} of {HELPER_END - HELPER_CODE} B; test-page areas: {info['dev']} of {DEV_END - DEV} B, {info['extra']}")
-    print(f"vtable block (chop mode{'' if CHOP_FULL else ', test build A: menu only'}): code {info['vt'][0]} of {info['vt'][1]} B, "
+    print(f"vtable block (chop mode): code {info['vt'][0]} of {info['vt'][1]} B, "
           f"data {info['vt'][2]} of {info['vt'][3]} B")
     print('instructions used:', ' '.join(info['seen']))

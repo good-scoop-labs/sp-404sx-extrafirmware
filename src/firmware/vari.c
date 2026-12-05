@@ -91,10 +91,7 @@ struct chr chr_st SECT(".chrdata");
    none; only a POL key's own start has one; KEY_MIDI: a MIDI note's). A note is its pitch, owned by its latest trigger.
    Set at each fresh voice start (chr_vstart), kept by restarts; in the heap RAM, cleared at power-on. 4 B each (spare
    byte: stubs.S indexes by 4). */
-#ifndef CHR_POL
-#define CHR_POL 1                 /* 0: test build A, POL plays as MON */
-#endif
-#define POL(k) (CHR_POL && (chr_tab.b[k].mode & 8))
+#define POL(k) (!!(chr_tab.b[k].mode & 8))
 struct pvoice { unsigned char pad, pitch, key, spare; };
 #define KEY_MIDI 0x80             /* chr_pv key / chr_st.key: a MIDI note (pads + 1 are 1..120) */
 #define KEY_SUB  0x81             /*   ... SUB PAD's note */
@@ -451,7 +448,7 @@ CHR(knob) static void chr_knob(int id, int v) {
         if ((n = chr_free(b, -1)) != 0) c->ch = (unsigned char)chr_free(b, (v * n) >> 7);
     } else if (id == 1) {                           /* OFF in the left third (as chop mode's CTRL 2), MON, POL */
         n = (c->mode & 7) | (v >= 85 && chop_find(b) < 0 ? 8 : 0);   /* POL: bit 3; a chopped bank: MON */
-        if (CHR_POL && c->src && ((v < 43 ? 0 : n) ^ c->mode) & 8) chr_stop(c->src - 1);   /* MON <-> POL, POL off */
+        if (c->src && ((v < 43 ? 0 : n) ^ c->mode) & 8) chr_stop(c->src - 1);   /* MON <-> POL, POL off */
         c->mode = (unsigned char)n;
         if (v < 43) chr_off(c);
         else if (!c->src && (n = chr_used(c->ch, b) ? chr_free(b, 0) : c->ch) >= 0) {
@@ -572,16 +569,12 @@ CHR(keydown) static int chr_keydown(int b, int pad) {
     chr_st.show = 1;
     return chr_tab.b[b].src - 1;
 }
-#if !defined(CHOP_FULL) || CHOP_FULL
 int chop_shut(int pad);                             /* chop.c: a pad of a chopped bank above its slices */
-#endif
 CHR(request) int chr_request(void *q, int kind, int pad, int vel) {
     int b = -1, r;
     if (kind == K_PANEL || kind == K_MIDI) {
         b = chr_keyof(pad);
-#if !defined(CHOP_FULL) || CHOP_FULL
         if (b < 0 && chop_shut(pad)) return 0;      /* chop mode: only the slices play, as only a chromatic bank's keys */
-#endif
     }
     if (b >= 0) {
         /* SUB PAD: Roland plays its last pad again, which for a chromatic key is the source: the pitch last played from
@@ -1147,11 +1140,7 @@ PAN(fill) int pan_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn
 #endif
 /* rd_stub: the forward feeders' card read (Roland's 0x0C0D2A80(handle, buffer, bytes), f = the feeder). A POL
    source's note: its piece from the bank's cache if it holds it (chop.c, test build E2), else its own seek first. */
-#if !defined(CHOP_FULL) || CHOP_FULL
 int pol_serve(int b, void *f, void *dst, u32 off, int n);
-#else
-#define pol_serve(b, f, dst, off, n) 0
-#endif
 /* fill_stub, after each block Roland's block-fill drain 0x0C094DF4 makes (its loop runs until its queue is empty, and
    the sample task's main loop handles notes and releases only after it): when that was a POL note's block and the
    drain was called from the main loop (its return address, pr = 0x0C095238; not the drains inside a card read), 1 =
@@ -1202,13 +1191,9 @@ static const char vari_path[] __attribute__((section(".rodata.wsp"))) = "/ROLAND
 
 /* 1-byte fingerprint of the sample on a pad: data end (= length), channels, format. 0 = empty pad. Read from
    Roland's table itself: a chopped bank's pads keep their own samples there (chop.c). */
-#pragma GCC push_options                            /* without the size flags: smaller here (chop build A: the helper) */
+#pragma GCC push_options                            /* without the size flags: smaller here */
 #pragma GCC optimize ("optimize-sibling-calls", "move-loop-invariants", "tree-ch", "code-hoisting", "if-conversion")
-#if !defined(CHOP_FULL) || CHOP_FULL
 CHOP(padfp)                                         /* the dead filename helper now holds reval_stub (stubs.S) */
-#else
-__attribute__((noinline, section(".text.helper")))
-#endif
 static unsigned char pad_fp(int pad) {
     const unsigned char *r = PADINFO + pad * 32;
     u32 end = *(const u32 *)(r + 4);

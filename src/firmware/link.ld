@@ -87,7 +87,7 @@ SECTIONS {
   .chopm : { *(.text.panshow) . = ALIGN(4); } > chopm
   .chopy : { *(.text.chrstubs2) *(.text.chrrread) . = ALIGN(4); } > chopy
   .chopz : { *(.text.choppadfp) . = ALIGN(4); } > chopz
-  .chopw : { *(.text.midi) . = ALIGN(4); } > chopw     /* (chop build A: chop_live in vt) */
+  .chopw : { *(.text.midi) . = ALIGN(4); } > chopw
   .polh : { *(.text.chopisopen) . = ALIGN(4); } > polh
   .polk : { *(.text.chrbankof) . = ALIGN(4); } > polk
   .polq : { . = ALIGN(4); } > polq

@@ -1,8 +1,5 @@
 /* Entry stubs (in the free 1 KB at 0x0C080400). Roland's ABI keeps PR, MACH, MACL across calls;
    GCC treats MACH/MACL as scratch, so every entry from Roland code saves them. */
-#ifndef CHOP_FULL
-#define CHOP_FULL 1              /* 0: test build A of chop mode, the menu only (none of its hooks) */
-#endif
         .section .entry,"ax"
         .global _start
 _start:
@@ -106,11 +103,7 @@ load_stub:                       /* run Roland's load, THEN flag a reload for th
         jsr     @r0
         nop
         mov.l   .Lneed_load,r1
-#if CHOP_FULL
         mov     #2,r2            /* 2: Roland's own load (chop mode reads CHOP.BIN only after it); the start-up value is 1 */
-#else
-        mov     #1,r2
-#endif
         mov.l   r2,@r1
         lds.l   @r15+,pr
         rts
@@ -249,11 +242,7 @@ chr_lits2:
 .Lpen_orig:     .long 0x0C0C5250
 .Lc_pref:       .long mute_page_refresh /* chr_page_refresh, then the mute menu */
 .Lpref_orig:    .long 0x0C0C53F4
-#if CHOP_FULL
 .Lc_xop:        .long chop_xop      /* not with a chopped bank's slices; then vari_xop */
-#else
-.Lc_xop:        .long vari_xop      /* speed, mute group and pan follow the sample */
-#endif
 .Lxcopy_orig:   .long 0x0C087A64
 .Lxexch_orig:   .long 0x0C087DEC
 chr_lits2_end:
@@ -631,7 +620,6 @@ pv_lits_end:
         .global chr_vfind, chr_vstop, chr_vstart, pf_lits, pf_lits_end, ps_lits, ps_lits_end, pv_lits, pv_lits_end
 #endif
 
-#if CHOP_FULL
 /* ---- chop mode (placed in the factory test pages' vtable area). Roland's original function is passed as the next
    argument: PAD_INFO entry reset from the head buffer's close (pad, reset), delete's erase (pad, erase), the MARK
    command's handler (event, handler), the FAT open's open-file lookup (vol, cluster, out, lookup), the copy worker's file name (buf, pad, name). */
@@ -709,4 +697,3 @@ reval_stub:
 .Lreval_orig:   .long 0x0C089C44
 .Lc_repoint:    .long chop_repoint
         .global reval_stub
-#endif
