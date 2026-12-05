@@ -57,7 +57,29 @@ static unsigned mock_pmask_fn(int b) { return mock_pmask[b]; }
 static int mock_led[70];                                     /* Roland's LEDs: 0 off, 1 on, 2 blink */
 static void mock_led_fn(int led, int v) { if (led >= 0 && led < 70) mock_led[led] = v; }
 #define R_LED     mock_led_fn
-#ifndef R_REFILL                                             /* Roland's card refill: nothing streams here */
+#ifndef MOCK_VOICES                                          /* POL's view of Roland's voice slots: none playing here */
+static unsigned char mock_slots[12 * 32]; static signed char mock_curv = -1;   /* (test_poly models them) */
+static void mock_vstop(void *vo, int pad, int how) {}
+static void mock_lmove(void *s, int list) {}
+static void mock_sreset(void *s) {}
+static void mock_padled(int pad, int on) {}
+#ifndef R_SEEK                                               /* (test_chop models the files) */
+static int mock_seek(int h, int off, int a, int w) { return 0; }
+#define R_SEEK    mock_seek
+#endif
+#define R_PLAYNS  mock_playpad
+#define R_VSTOP   mock_vstop
+#define R_LMOVE   mock_lmove
+#define R_SRESET  mock_sreset
+#define R_PADLED  mock_padled
+#define SLOTS     mock_slots
+#define CURV      (&mock_curv)
+#endif
+/* Roland's heap RAM: one range on the unit (link.ld ram_lo .. ram_hi), separate objects here */
+#define RAM_CLEAR() (memset(&chop_tab, 0, sizeof chop_tab), memset(&vari_tab, 0, sizeof vari_tab), memset(vari_vs, 0, sizeof vari_vs), \
+                     memset(vari_snap, 0, sizeof vari_snap), vari_dirty_ms = 0, memset((void *)&pan_tab, 0, sizeof pan_tab), \
+                     memset(pan_gl, 0, sizeof pan_gl), memset(pol_c, 0, sizeof pol_c))
+#ifndef R_REFILL                                            /* Roland's card refill: nothing streams here */
 static int mock_refill(void *feeder) { return 1; }           /* (test_stream models it) */
 #define R_REFILL mock_refill
 #endif

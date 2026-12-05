@@ -85,6 +85,7 @@ static void refresh(void){ shbuf[0]=0; mute_page_refresh(0, mock_pg); }
 
 int main(){
   chop_st.init = 1;                              /* (build B: the first tick past the UI guard has cleared chop mode's slots) */
+  chr_st.ram = 1;                                /* (and the tables in Roland's heap RAM: pads play; test_boot covers before) */
   { unsigned *w = (unsigned*)(padinfo+26*32); w[1]=400000; w[2]=512; w[3]=400000; }   /* pad 26: a sample chop mode's menu can cut */
   /* ---- opening */
   mock_cur=-1; mock_shift=1;

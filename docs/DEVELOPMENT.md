@@ -8,7 +8,7 @@ SP-404SX's own updater copies it to flash. EXTRAfirmware adds code to that image
 
 | Area | What |
 |---|---|
-| `0x0C080400`–`0x0C0807FF` | Free 1 KB above vector 255: entry stubs, TIME/BPM page UI, RAM (per-pad speeds, per-voice resampler state) |
+| `0x0C080400`–`0x0C0807FF` | Free 1 KB above vector 255: entry stubs, TIME/BPM page UI |
 | `0x0C089EF4`–`0x0C08A35F` | Roland's hidden PAD_INFO debug dump (reclaimed): resampler and fill wrapper |
 | `0x0C0EB5A0`, `0x0C0A9558` | Two unreferenced Roland routines: persistence code; ratio table and file path |
 | Factory test pages | Test mode disabled at boot; methods of CPageTestDevice / Midi / LED reused for varispeed, methods of most other test pages (and the helper block after the CPageTestSw constructor) for chromatic mode, mute groups and pan (runs of a page's methods, and helper functions called only by them); each slot pointed at its page's `return 0` method |
@@ -27,10 +27,19 @@ SP-404SX's own updater copies it to flash. EXTRAfirmware adds code to that image
 | CPageSmplEdit event stub (retargeted) | Pan: SHIFT + START/END/LEVEL menu (TIME/BPM page mode 10) |
 | CPageSmplEdit enter / refresh slots (`0x0C12F404`, `0x0C12F42C`) | Pan: START/END/LEVEL blinks, TIME/BPM off in the pan menu |
 | `fill()` wrapper stubs (retargeted) | Pan: the far channel turned down after varispeed (`pan_fill`) |
-| Voice start literals (`0x0C0942A4`, `0x0C0945C0`, `0x0C09468C`) | Pan: a panned mono pad starts as a two-channel voice |
+| Voice start literals (`0x0C0942A4`, `0x0C0945C0`, `0x0C09468C`) | Pan: a panned mono pad starts as a two-channel voice; chromatic poly: a fresh start of a `POL` source takes its note's pitch and key |
 | 100 ms tick, copy / exchange stubs (retargeted) | `MUTEGRP.BIN` and `PAN.BIN` saved and following the sample |
 | Factory test pages' vtable block (`0x0C12F6B0`–`0x0C1303BB`), CPageTestVer methods 2–3, CPageTestMidi methods 0–1 (`0x0C0CDD88`), dead helpers `0x0C0C01CC`, `0x0C0BDAA8`, `0x0C0BDC4C` | Chop mode: code, the slices' PAD_INFO entries |
-| Roland's heap start word (`0x0C138F50`, raised by 4 KB) | Chop mode and pan glide: RAM for the three chop slots and the per-voice pan state |
+| Forward feeders' card read literal (`0x0C091498`) | Chromatic poly: a `POL` source's voice seeks to its own next chunk before each read (its notes share the pad's file handle), or gets it from its bank's RAM cache |
+| Block-fill drain's block maker literal (`0x0C09511C`) | Chromatic poly: after a `POL` note's block, the sample task's main loop leaves the drain (its epilogue `0x0C094E5E`, event 2048 raised again) so notes and releases get their turn |
+| `play_pad` at `0x0C084974` / `0x0C0849E2` (called and jumped into, not patched) | Chromatic poly: a `POL` key starts its voice without stopping the source's other voices |
+| CPageTestMidi methods 3–4, CPageTestExtract methods 1 and 3–4, dead helpers `0x0C0BDA98`, `0x0C0BD794`, `0x0C0BF7EC` | Chromatic poly: code space |
+| Dead block `0x0C0BD85C`–`0x0C0BDA97` around 12 pool words live code still loads (kept byte for byte; `POOL_HOLES` in build.py) | Chromatic poly: code space |
+| Factory test mode's flash tests `0x0C0EFA3C`–`0x0C0EFF3F` around 3 pool words the function before them loads (kept byte for byte; `POOL_HOLES`) | Chromatic poly: code space (the POL cache) |
+| Factory test pages' helpers after chopw `0x0C0C02A8`–`0x0C0C042B` (with their pool; `POOL_HOLES`) | Chromatic poly: code space (reverse reads) |
+| Reverse feeders' reverse read and seek literals (`0x0C092184`, `0x0C092440`, `0x0C09279C`; `0x0C092188`, `0x0C092794`) | Chromatic poly: a `POL` source's reverse note keeps its own file position and reads cached pieces from RAM |
+| Roland's block-fill queue `0x0C094B3C` (called, not patched) | Chromatic poly: a `POL` key's voice start makes 2 blocks, the rest is queued |
+| Roland's heap start word (`0x0C138F50`, raised by 4 KB) | RAM for the three chop slots, the speed and pan tables, the per-voice resampler and pan state (cleared on the first tick after the first page is shown; no pad starts before it) |
 | Head buffer close's reset literal, delete's erase literals, MARK command literal, the PAD_INFO save's call to its table check | Chop mode: Roland kept off the hidden pads; our work run in Roland's sample task |
 | FAT open's open-file lookup literal (`0x0C0D6D68`) | Chop mode: a slice may open its source's file while it is already open |
 | Copy worker's file name literal (`0x0C087D68`) | Chop mode: COPY of a slice copies its source's file |
@@ -75,11 +84,13 @@ sudo apt install gcc-sh4-linux-gnu binutils-sh4-linux-gnu
 python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin
 ```
 
-The default build is the release (chop mode stage B, the full feature). `CHOP_STAGE=A python3 src/tools/build.py ...`
+The default build is the full feature (chop mode stage B, chromatic poly stage B). `CHROMA_STAGE=A` builds chromatic
+poly's test build A (`POL` shown and saved, plays as `MON`). `CHOP_STAGE=A python3 src/tools/build.py ...`
 builds stage A (the chop menu only, none of its hooks); it is for development only, never for a release. See
 "Chop mode" in `docs/DEV_NOTES.md`.
 
-The code is compiled for SH-4 without FPU (`-m4-nofpu -mb -Os`), and every generated instruction is checked
+The code is compiled for SH-4 without FPU (`-m4-nofpu -mb -Os`, plus the size flags `SIZE_FLAGS` in build.py for
+everything but the audio path), and every generated instruction is checked
 against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12, v2.20 and v2.30 with GCC 13.3.0 /
 binutils 2.42 built from source on macOS (it rebuilds v2.00 byte-identical); another
 compiler version can produce a different (but equally valid) file, so the release is defined by the patch

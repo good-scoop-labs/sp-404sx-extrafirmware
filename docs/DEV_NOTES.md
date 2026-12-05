@@ -1143,3 +1143,462 @@ power-on, below).
   the slices; resampling the slices; a long streamed source at high varispeed; card pulled and re-inserted while
   chopped; other voices playing while a bank is chopped (dropouts?).
 
+## Chromatic poly, step 0 (branch chromatic-poly-mode; investigation only, nothing built for hardware)
+Owner's brief: CTRL 2 of the chromatic menu gets a third zone, `POL`: every key starts its own voice of the source at
+its own pitch. Decisions (owner): a note is its pitch (a panel key and a MIDI note at the same pitch are the same note;
+the same note again restarts it, or stops it on a loop source); a key pressed again after CTRL 3 moved is a new note;
+MIDI notes ignore HOLD, a MIDI note on a latched key's note releases the latch; a latched key always releases on its
+next press (Roland's HOLD is per pad), also after an octave change; a chopped bank refuses `POL`. The current tree
+(main d258308) rebuilds the v2.30 file byte for byte (SHA-256 5c11d139...).
+- Voice lists, mapped. 12 hardware channels, 32-byte slots at 0x0CCB7B14 + 32 * i; lists (head, count) at 0x0CCB7ABC
+  + 8 * n: 0 free, 1 allocating, 3 playing, 7 stopping, 8 waiting for the hardware. Slot: +0 / +4 links, +8 partner,
+  +12 pad (halfword, -1 none), +14 channel index, +15 list, +16 kind, +17 state (0 free, 1 / 2 playing, 4 stopping,
+  5 allocating), +18 hardware bit (mask 0x0CCB7AA8), +20 velocity, +22 channel within the voice (0 L, 1 R), +23 the
+  voice's first channel (= the voice object index), +28 note number (counter 0x0C175310). Voice objects 0x0CCAE0C8 +
+  24 * (+23). A stereo pad takes two channels: at most 6 stereo notes. List moves 0x0C0843CC(slot, list), slot
+  reset 0x0C0843E8; 0x0C0845AC(7) = 0x0C084500(7) (list 7 -> 8, hardware bits cleared with interrupts masked),
+  0x0C0845B8 (list 8 -> 0 once the hardware lets go).
+- play_pad 0x0C084974(kind, pad, vel): pad >= 120 or start == end -> 0; playing (bsr 0x0C0842CC: a slot with +12 ==
+  pad in state 1 / 2) -> bsr stop 0x0C084400(pad, 0), 0x0C0845AC(7), 0x0C0845B8(); GATE off + LOOP on -> return 1;
+  kind 6: 0x0C0F1A3C(0), current pad (param 52) set, 0x0C0D1C64, 0x0C131B98 / 0x0C131B4C (literals); literal
+  0x0C08F4F4(0x0CC1CB6C), then bsr 0x0C08464C(pad); bsr 0x0C084634(channels) (channels missing) -> bsr 0x0C0846E0(n)
+  (steal) -> 0x0C0845AC(7) / 0x0C0845B8(); bsr allocate 0x0C084874(kind, pad, vel, channels); literals 0x0C09407C,
+  voice start 0x0C093FB8(voice, pad, vel); bsr 0x0C08492C; new slots -> list 3 (state 2); 0x0C095348(pad, 1).
+  Registers from 0x0C0849E2 on: r8 entry, r9 pad, r10 kind, r13 vel; no stack locals (prologue pr, macl, r13..r8).
+- Full house (0x0C0846E0): more channels needed than are playing -> refused (no note). Else from the oldest playing
+  slot, never the newest note, the first voice in the lowest velocity band (+20 & 0x60); the whole voice (both
+  channels) stopped (0x0C0940EC(voice, -, 1), list 7), repeated until there is room.
+- Pad matching: +12 is what "playing" (0x0C0842CC), stop (0x0C084400: every slot of the pad, 0x0C0940EC(voice, pad,
+  how) per voice, list 7, reset, "current voice" byte 0x0CCB7AAA cleared if it was that one, then 0x0C095348(pad, 0)),
+  release 0x0C084B48 (stop(pad, 1) if GATE on), the play mask 0x0C085074, 0x0C08464C and 0x0C08492C read. One-voice
+  stops exist: 0x0C084B9C / 0x0C084C9C(pad, voice, how) match +12 and +23 and free the slot directly (callers: the
+  fills, 0x0C08B290, 0x0C08F8D4 / 0x0C094FA4). Stream refill 0x0C0943AC: refill -1 -> 0x0C093DE4(REQOBJ, voice +22)
+  -> release of the whole pad. No interrupt code reading +12 found.
+- Two voices of one pad: the RAM head is only read; each feeder copies the pad's fields at its start (0x0C091208). The
+  card handle (head buffer +90152 -> feeder +60) is shared, and the forward classes seek only at the start
+  (0x0C0913A0) and at the loop wrap (0x0C0912C8); buffer 1's load (0x0C091464) and refills read on from the
+  handle's position, and Roland runs other voices' queued fills between the start's seek and read (0x0C094E78). So
+  two notes of a sample longer than its head would read each other's chunks. Chop mode never meets this: each slice
+  is a pad of its own with its own open of the file. Fix for POL sources only: seek to +68 + 24576 x (+12) right before
+  each read, through the forward feeders' read literal 0x0C091498 (loaded at 0x0C091314 / 0x0C0913C8 / 0x0C091476,
+  r8 = feeder at all three). Reverse classes seek before each read (0x0C091928; whether queued fills can run between
+  is still to check). All these reads run in the sample task. The voice start also writes the velocity into the
+  pad's head buffer +1 (readers not traced).
+- Time Modify: set up per voice at its start (0x0C0927D0(voice +4, pad)).
+- Voice start 0x0C0963AC, its five sites: 0x0C094046 in 0x0C093FB8 (fresh start, only from play_pad; return
+  address 0x0C094050); 0x0C0941D2 in 0x0C094130 (restart via 0x0C093E00 from 0x0C08AF00, MARK / point edits);
+  0x0C09430C in 0x0C0941F4 (loop restart via 0x0C093E48 from the sample task loop 0x0C0951EE); 0x0C0944E0 in
+  0x0C09440C and 0x0C094632 in 0x0C0944FC (restarts from file task commands, probably FWD / BWD: the voice is
+  0x0C08537C(current pad), the first one found, so with a chord only one note jumps; left as is).
+- HOLD: release-all through chr_playmask answering per key (bit n while key n owns a sounding note) releases latched
+  keys whose note ended and keeps the others; chr_holdclr not used for POL.
+- Space (v2.30 tree): ~260 B free in gaps of 24 B at most (test page areas 216, vtdata 28, os / wsp / helper 16; led, vt
+  code and the free area full). deadcode.py: no further unreferenced function; four candidates at
+  0x0C0F2FE0..0x0C0F3E5C (~950 B) share constant pools, untraced. Design A needs ~700-800 B: owner agreed to move
+  mute_st, pan_tab and chr_st into the heap RAM (not cleared at power-on: set up on the first tick past the UI guard).
+- Fill path: stub 20 + pan_fill 40 + vari_fill 140 + pad_ratio 12 + base_bpm 16 + chr_ratio 8 B of stack; a pitch per
+  voice is one table read in chr_ratio, no deeper call.
+- Design chosen: A (several voices on the source pad). A POL key starts through an entry that repeats play_pad's
+  prologue and jumps to 0x0C0849E2 (no stop of the pad's other voices; no parking around play_pad, whose voice start
+  can wait on the card); the same note again / a release stops one voice (Roland's per-slot stop steps for that voice
+  only); the pad's "stopped" notice 0x0C095348(pad, 0) (owner: only when the bank's last note ends) to be traced
+  (0x0C0BDCCC: MIDI out or the pad light?); vstart_stub tags a fresh start (return address 0x0C094050) with the
+  pending pitch and key, restarts keep their tag; MARK during a chord keeps the newest note's pitch (owner); the
+  seek before each read above; a stream-end release stops only its voice. Design B (the bank's pads as pads of the
+  source, chop mode's way) kept as the fallback if the seek fails on hardware.
+
+## Chromatic poly, test build A0 (SHA-256 85f7fc3ca4cdb2c2..., MD5 6271e509...; works on hardware)
+Space for the poly code, and nothing else: it must behave exactly as v2.30. Built with GCC 13.3.0 / binutils 2.42
+(macOS); 14,100 program bytes changed (v2.30: 14,184); all build checks passed; chop stage A builds too.
+- Moved into Roland's heap RAM (link.ld `chopram`, after chop_tab): vari_tab, vari_dirty_ms, vari_vs, vari_snap (444 B,
+  out of the free area at 0x0C080400) and pan_tab (128 B, out of muteb). pan_gl was there already. mute_st stays (it is
+  in chrg, which only holds data: moving it frees no code space). The whole range ram_lo .. ram_hi
+  (0x0CE33C54..0x0CE34494, 2,112 of 4,096 B) is garbage at power-on.
+- Power-on: chop_tick (tick_stub's target in both chop stages; build A has a small one of its own) now returns at once
+  until the first page is shown: before it only the existing `chop_st.need` note of Roland's PAD_INFO load runs, less
+  of our code than v2.30 ran before the update check. Its first tick past that clears the whole range with the loop
+  that used to clear chop_tab alone (RAM_CLEAR, 12 B more), sets chop_st.init and the new chr_st.ram (in chr_st's
+  padding), then mute_tick runs as before and, since vari_need_load is still 1 (or 2), loads VARISPD / CHROMA /
+  MUTEGRP / PAN.BIN in that same tick. Until chr_st.ram, chr_play (every pad start) returns 0, so no voice reads the
+  garbage; voices can't exist before it. mute_tick and every other function are unchanged.
+- Change from v2.30 to check: the settings files load on the first tick after the first page is shown (<= 100 ms
+  later than before; in practice inside Roland's own start-up loading of the pads); a pad or MIDI note in that window
+  is dropped. A TIME/BPM, pan or mute menu opened inside it would show garbage until the load.
+- Placement: chr_play +28 B stays in chrw (vari_xset moved to the free area for it); chop_tick +24 B in vt.
+- Space now: free area 396 B, muteb 152, chrw 36, pand 24, muted 20, chrf / chrm / mutea 16 each, smaller gaps:
+  744 B where code can go (348 in the test page areas + 396), plus 8 + 8 B data-only (chrg, chrk) and 4 B in vtdata.
+- Host tests: test_boot (new; 19 checks in B, 18 in A): garbage RAM at power-on; with no page shown no file read or
+  written, RAM untouched, pads and MIDI refused, no choke; Roland's PAD_INFO load before the UI; first tick with the UI
+  up: cleared, all four files loaded, no garbage left, nothing written; saving afterwards; empty card; UI up before the
+  card. test_chop's power-on check now expects the other tables' start-up load to wait for the UI too; test_chroma /
+  test_mute set chr_st.ram as a running unit has it. All other tests unchanged and passing.
+- To check on hardware (A0): power on with the usual card: speeds (incl. PTN), pan (mono and stereo), mute groups,
+  chromatic banks and a chopped bank all back as saved; change each, wait 2 s, power cycle: kept; play pads and MIDI
+  right after power-on (nothing odd, at most the very first press ignored); resampling, patterns, effects as v2.30;
+  power on without a card, insert one: settings load, pads play; card pulled and re-inserted while running; the
+  version screen still shows 2.30 (test build). If anything misbehaves: power off, the v2.30 file on a card, power on.
+- Hardware report (owner, 2026-11-21): A0 works.
+
+## Chromatic poly, test build A (SHA-256 3ef7c3587be24e2a..., MD5 227eabeb...; works on hardware)
+`POL` in the chromatic menu, shown and saved; it plays as `MON` (no hook, no audio change). On A0 (works on hardware).
+GCC 13.3.0 / binutils 2.42 (macOS); 14,115 program bytes changed; all build checks passed; rebuilds byte for byte;
+chop stage A builds too.
+- CTRL 2: OFF below 43 (as before), MON 43..84, POL 85 and up (chr_knob: mode bit 3 from the zone instead of always
+  clear); turning the bank on / off unchanged, OFF -> POL turns it on in POL. chr_show: POL / MON / OFF. CHROMA.BIN
+  unchanged in layout and magic (chr_check always accepted bit 3; v2.30 plays such a bank as MON). A new source
+  (SHIFT + TIME/BPM on another pad) starts at MON, as before. Nothing that plays reads bit 3.
+- Switching MON <-> POL stops nothing yet (both play the same): that comes with build B, where POL plays differently.
+- Placement: chr_knob +12 B, chr_show +12 B; chr_stop (32 B) moved from chrd to the free area.
+- Space now: free area 364 B, muteb 152, chrw 24, pand 24, chrd 20, muted 20, chrf / chrm / mutea 16, smaller gaps:
+  720 B where code can go; data only 4 B (chrg) + 8 (chrk) + 4 (vtdata).
+- Host tests: test_chroma 150 checks (new: CTRL 2 over all 128 positions both ways with its texts, channel / octave
+  untouched, save marking, CTRL 3 keeps POL, OFF -> POL, a POL bank plays every key x octave, release and MIDI as MON,
+  bit 3 saved / reloaded with magic and size unchanged, a new source starts at MON). Changed: the two "CTRL 2 above its
+  left third is always MON" checks (replaced by the zones), and two checks that used CTRL 2 = 100 for MON now use 64.
+- To check on hardware (A): CTRL 2 shows OFF / MON / POL at the right places, POL readable; a POL bank plays exactly as
+  MON (pads, MIDI, HOLD, octaves); power cycle keeps POL, and MON after switching back; card to v2.30 and back: v2.30
+  plays the bank as MON, POL back on this build; everything else as A0.
+- Hardware report (owner, 2026-11-21): build A all looks good.
+
+## Chromatic poly, test build B (SHA-256 49a57d1870c9a7dc..., MD5 6e6978aa...; on hardware: chords flam on long samples)
+Polyphony from the panel pads in a `POL` bank. GCC 13.3.0 / binutils 2.42 (macOS); 14,812 program bytes changed; all
+build checks passed; rebuilds byte for byte; `CHROMA_STAGE=A` and `CHOP_STAGE=A` build too. MIDI in a POL bank still
+plays as MON (build C).
+- Notes: a key of a POL bank (panel) starts its own voice of the source through playns_stub: play_pad's prologue, then
+  on at 0x0C0849E2, past its stop of the pad's voices (build.py checks the prologue bytes and that spot). The note
+  already sounding at the same pitch is stopped first (chr_vstop) and, on a loop source (GATE off, LOOP on), that is
+  all, as a pad pressed twice. A full house is Roland's: play_pad's steal (oldest voice of the softest band, never the
+  newest). A key's release stops only its note, with GATE on. Pattern playback and other pages: stock play_pad (the
+  notes stop, its own pitch); Roland's restarts (MARK) too, at the newest note's pitch (cur in a POL bank).
+- Pitch per voice: chr_pv[12] {source pad + 1, pitch, key pad + 1} in the heap RAM (.vbss, cleared at the start).
+  chr_play leaves a tag in chr_st (tpad, tpitch, tkey) for every start of a source; vstart_stub now passes the feeder
+  and Roland's return address to chr_vstart, which on a fresh start (return 0x0C094050, play_pad's) tags the voice
+  from it (the key moves off older voices) or clears the tag; restarts (loops, MARK's point edits, FWD / BWD) keep it.
+  chr_vratio(pad, voice, r): POL reads the voice's tag (none: its own pitch), MON chr_st.cur as before (chr_ratio(pad,
+  r) is now a macro for chr_vratio(pad, -1, r)).
+- One voice stopped (chr_vstop): Roland's stop 0x0C084400's per-slot steps for that voice only (0x0C0940EC for its
+  first channel, list 7 0x0C0843CC, slot reset 0x0C0843E8, the current-voice byte), then 0x0C0845AC(7) / 0x0C0845B8; the
+  pad's LED 0x0C095348(pad, 0), which also ends MARK's pad, only when nothing of the pad plays (owner's choice). Not by
+  parking the other voices' pad bytes: Roland's player stop 0x0C096804 can call fill_head, a card read that waits.
+- HOLD: chr_playmask answers per key for a POL bank (bit n: key n started a note that sounds); chr_holdclr isn't used.
+- CTRL 2: MON <-> POL, or POL -> OFF (CTRL 2, SHIFT + TIME/BPM + CANCEL), stops the bank's notes (chr_stop).
+- Card streaming: rd_stub on the forward feeders' read literal 0x0C091498 (loaded at 0x0C091314 / 0x0C0913C8 /
+  0x0C091476, r8 = the feeder): a POL source's feeder first seeks to +68 + 24576 x (+12). Other pads: Roland's read.
+  Reverse POL sources are not fixed (their reads go through 0x0C0D2AD8, not traced): two notes of a reverse sample
+  longer than its head may glitch (owner's choice, for build C).
+- Space (B needed ~1,060 B more than A left, then ~400 after rework): (1) C rework (chr_pplay folded into chr_play, one
+  search chr_vfind, the play mask built from it). (2) chr_vfind / chr_vstop / chr_vstart by hand in stubs.S (POL_ASM;
+  the C versions stay as the host tests' reference): 396 B against GCC's 440. (3) More dead test page code with the
+  existing rules: CPageTestMidi methods 3..4 (midi +40), CPageTestExtract methods 1 (chrs +20) and 3..4 (chrb +16), the
+  helper before chopy (0x0C0BDA98, called only through CPageTestMidi method 3's literal 0x0C0CE004), helpers polh
+  0x0C0BD794 (bsr from chopy) and polk 0x0C0BF7EC (literal 0x0C0CE7A4 in muteb). (4) Size flags for everything but the
+  audio path: -fno-optimize-sibling-calls -fno-move-loop-invariants -fno-tree-ch -fno-code-hoisting -fno-if-conversion
+  (~280 B: tail calls copied whole epilogues); vari_fill / run / stream_refill / pan_fill and pad_fp are built without
+  them (#pragma GCC optimize), and run's code is identical to before (vari_fill and stream_refill differ only in
+  offsets). Most other functions' machine code changes (not their behaviour). (5) Every movable section placed anew.
+  Left: 172 B in gaps of 28 B at most. Build C (MIDI) needs more space.
+- build.py: branches_into missed a branch to an area's first byte (`lo < t`); now `lo <= t`. That found callers the
+  helper-block lists lacked: 0x0C0CF1C8 (mutea) -> muted, 0x0C0CE80C (muteb) -> mutee, 0x0C0CF550 (chrm) -> pand
+  (pand's span now 0x0C0CF49C.., as chopw's), all in areas reclaimed already: nothing unsafe had been built. The
+  voice-start check (VSTART_FN, +2) never found anything before; it now checks. Two checks meant "past the first
+  instruction" and say so now (chop's bsr delay slot, the display trampoline). Chop build A may leave areas empty.
+- Host tests: test_poly (new, 42 checks): a model of Roland's slots (lists, play_pad with and without its stop,
+  steal, voice start through chr_vstart, LEDs, play mask, HOLD layer). Chords (attack pitch, all 12 keys x 5 octaves x 3
+  speeds within 0.1 cent, earlier notes untouched), release, LED only at the last note, same key twice, loop source,
+  octave moved then the same key, HOLD (several latched, one released, release-all), full house and stereo steal,
+  loop restart keeps pitch, a voice reused by another pad, pattern playback, MARK, POL / MON / OFF / CANCEL, two banks,
+  mute groups, MIDI as MON, the seek (and the shared-handle bug it fixes), 20,000 random steps. test_chroma also runs
+  as stage A (its POL-plays-as-MON checks); everything else unchanged and passing.
+- To check on hardware (B), with a backup of the card. First, as A0 (the size flags changed most of the code): speeds
+  (incl. PTN), pan mono / stereo while playing, mute groups, a MON bank exactly as v2.30 (keys, MIDI, HOLD, octave),
+  a chopped bank (slices, X.ON, REC confirm, copy), resampling, patterns, power cycle with all settings. Then POL
+  (bank set to POL with CTRL 2 fully right): 2-, 3- and 6-note chords from pads; stereo and mono sources; short samples
+  and long card-streamed ones (several notes of one long sample at once, at -12, 0, +7, +12, +24: no glitches, each
+  note its own pitch to the end); release order with GATE on (each key stops only its note); GATE off; loop source
+  (same key stops its note only); same key again restarts only it; source varispeed and PTN; Time Modify on the
+  source; panned source (mono and stereo); HOLD with several keys (each latches, pressing one releases only it); the
+  source's LED stays lit while any note sounds; 12 notes then a 13th (the oldest goes); other pads and a pattern
+  underneath (dropouts?); effects on; a mute group shared with another pad; MARK while a chord sounds (one note
+  remains, the newest pitch); stopping notes in a chord of a long sample (no glitch in the others); octave knob while
+  notes sound (new notes at the new octave, old ones keep theirs); POL -> MON -> OFF with notes sounding (all stop);
+  SHIFT + TIME/BPM + CANCEL; two POL banks; MIDI on a POL bank's channel (plays as MON); reverse source (known: long
+  ones may glitch with 2+ notes); power cycle. If anything misbehaves: power off, the v2.30 file on a card, power on.
+- Hardware report on B (owner, 2026-11-23): POL chords play, but on a long sample (~6 s mono) the notes come in one after
+  another with a slight lag, more on high keys; trimmed short, no lag; three ordinary pads at once don't flam. MON -> OFF
+  and SHIFT + TIME/BPM + CANCEL: owner first reported the note going on at its own pitch, then withdrew it ("working okay").
+  Cause of the flam: the sample task handles one press at a time and a voice start renders its first 4-5 blocks inside
+  play_pad; for a long sample that includes card reads (stock: buffer 0's first load; issue #1's fix: buffer 1 loaded at
+  the first fill of every note faster than normal; very fast notes: more refills), a few ms each.
+
+## Chromatic poly, test build B2 (SHA-256 7c2b1cf2b4814d78..., MD5 c3105490...; works on hardware, flam left at octave +2)
+B with fewer card reads inside a fast note's start. 14,857 program bytes changed; all build checks passed; rebuilds byte
+for byte.
+- vari_fill: a faster note loads buffer 1 at its first fill only if its start (5 blocks of 4096 frames at most) can
+  get past the RAM head and buffer 0: r > (45,056 - 8) / 20,480 mono (about 2.2x, i.e. keys up to +13 no longer do),
+  r > (22,528 - 8) / 20,480 stereo (about 1.1x). Slower ones leave the load to Roland's queue, run right after the
+  start, as at normal speed. Channels from the pad's PAD_INFO entry (+22, through the pointer table). Also ordinary
+  varispeed pads just above normal start with one card read fewer.
+- test_stream: the model sets the pad's channels; new check: a note below its limit makes no card read of its own inside
+  the start (162 of the 628 did before). All 628 still play to their end, every frame from the right chunk, no buffer
+  reloaded in use (4- and 5-block starts, mono and stereo, every speed up to just under 8x).
+- Space: vari_fill +44 B; vari_save (84 B) moved out of the debug dump area, the movable sections packed anew. 128 B left.
+- To check on hardware (B2): first, chords of a long mono and a long stereo sample at 0, +7, +12, +19 (flam gone up to
+  about +13 mono / +1 stereo, less above); long samples at high varispeed (knob 112..124) and chromatic +7 .. +24, each
+  started cold several times: no note may cut out (issue #1); then B's whole checklist (the code moved again).
+- Hardware report on B2 (owner, 2026-11-23): chords of the long sample at octave 0 and +1 better than B; everything else
+  in the checklist fine; chords at octave +2 (4x .. 7.5x) on long samples still flam, and the owner needs them: a start
+  at 4x renders about 80,000 source frames (head + buffer 0: 45,056 mono), so it reads 3..9 more chunks inside play_pad.
+
+## Chromatic poly, test build B3 (SHA-256 73a4e70543e6374f..., MD5 b689877c...; on hardware: deferral dropped)
+A POL key's voice start makes only its first 2 blocks; the rest is made right after, so a chord's notes start back to
+back even at octave +2 on long samples. 15,073 program bytes changed; all build checks passed; rebuilds byte for byte;
+`CHROMA_STAGE=A` and `CHOP_STAGE=A` build too.
+- Traced: the voice start 0x0C0963AC makes blocks 1..2 (L/R at player +126 / +8318, +16384 / +24576), registers the
+  voice with the hand-off (0x0C08EE9C), queues buffer 1's load / refills, then makes blocks 3..4 (+32768.., +49152..;
+  a 5th, +65536.., while sampling: 0x0C0901FC(sampler, 3), +82116 = 4 or 5) only while the sample hasn't ended (+12),
+  and leaves +125 (the block the next queued fill makes) at 0; +120 = blocks made and not yet played, +82068 + 4i a
+  block's frames, +82048 + 4i the feeder's position after it. The hand-off service 0x0C096914 takes a played block
+  off +120 and queues its refill, 0x0C094B3C(player +1): ring 0x0CCAF8F4 (256), event 2048; the sample task's drain
+  0x0C094DF4 runs 0x0C096F2C, which makes block +125 (unless +12), +120 += 1, +125 = next mod +82116. With no block
+  made in time the service plays silence for its 32 frames and the voice goes on (it ends one only at +82112). The
+  sample task's loop (0x0C0951E0) handles per pass: service (4), refills (32), buffer loads (4096), block fills
+  (2048), notes (16, all queued notes): a chord's keys all start before any of their queued blocks are made.
+- chr_pv gains defer (struct 4 B), chr_st tvoice (+41). chr_vstart (stubs.S) sets defer = 3 for a key's note (POL key
+  starts only: chr_play now tags the key only for them; pattern / MARK starts carry none). pan_fill: a voice with
+  defer counts its fills; the third (the start's block 3) returns 0 at once (sample ended, nothing made, defer = 0xFF),
+  so Roland's start stops after 2 blocks. chr_vfix (stubs.S; C reference in vari.c), after play_pad returns in
+  chr_play: if defer is 0xFF, player +12 = 0, +120 = 2, +125 = 2, and +82116 - 2 fills queued with 0x0C094B3C; defer =
+  0. A sample really ending within its first 2 blocks keeps its end (defer not used up).
+- Space: B3 needed ~100 B more than was left. New reclaim, owner's choice: the dead block 0x0C0BD85C..0x0C0BDA97
+  (helpers reached only by the bsr at 0x0C0BDAA0 in chopy) around the 12 words of one of its pools (0x0C0BD988..
+  0x0C0BD9B7) that code before it loads. build.py (POOL_HOLE): only that bsr branches in, nothing points in, the loads
+  from outside land exactly on those words (computed from the stock image, compared with the list), the gaps polx1
+  (0x0C0BD85C.., 300 B) and polx2 (0x0C0BD9B8.., 224 B) avoid them, and after patching they are unchanged. (A first
+  list of 15 words was wrong: 3 "loads" were a data table's bytes; the build's check caught it.) 432 B left (268 in vt).
+- Host tests: test_poly 54 checks (new: a POL key's start makes 2 blocks and queues 2; the queued fills make blocks 3
+  and 4 next, the ring wraps; deferred or not the four blocks are the same sample for sample at 0, +24, +35; 5 blocks
+  while sampling; a sample ending in block 2 keeps its end; other pads, pattern playback, MARK: 4 blocks, no key tag).
+- To check on hardware (B3): chords of 3..6 notes at octave +2 (+24 .. +35) on a long mono and a long stereo sample:
+  no flam; the same with a pattern and other pads playing; listen ~0.2 s into each note for a gap or click (a block made
+  too late); then B2's whole checklist (part 1 as v2.30, part 2 POL), the code moved again.
+- Hardware report on B3 (owner, 2026-11-23): still a flam on high notes; and from about the middle of octave +1 up, a note
+  repeats part of itself partway through. The streaming model with 2-block starts (942 cases) plays every note clean, so
+  the repeat is the block ring: the deferred blocks aren't made in time (each needs card reads: at octave +2 a chord of
+  long samples needs several times the card throughput the unit is built for, 12 voices at normal speed), and the hand-off
+  plays blocks still holding the previous note's audio. B2's early buffer-1 load (from 2.2x mono) adds one more read to
+  each start, matching where it begins. Deferring can't make the card faster: dropped (owner's choice).
+- After B3 (built as B4, below): the deferral removed (pan_fill, chr_vfix, chr_pv's defer, chr_st's tvoice); kept: the pool
+  block reclaim (POOL_HOLE) and that only a POL key's own start tags its key (pattern playback and Roland's restarts carry
+  none); chr_pv stays 4 B per voice (a spare byte; stubs.S indexes by 4). Free code space: 656 B.
+- Next (owner's plan): build C (MIDI polyphony, reverse streaming), then a RAM cache: in a POL bank, the source's sample
+  continued into the bank's other 11 head buffers (~1 MB: ~9 s mono, ~4.5 s stereo at normal speed), the feeders' card
+  reads of that range served from RAM (rd_stub), so POL notes need no card reads at all there.
+
+## Chromatic poly, test build B4 (SHA-256 cded8d4daaf913cb..., MD5 ca18d023...; works on hardware)
+B2's behaviour, plus: the pool block reclaim (POOL_HOLE; first use on the unit) and the key-tag fix, code placed anew.
+14,834 program bytes changed; all build checks passed; rebuilds byte for byte. Host tests: all pass (test_poly 46 checks).
+- To check on hardware (B4): B2's checklist, part 1 (everything as v2.30) and part 2 (POL); chords at octave 0 and +1 as
+  good as B2; octave +2 on long samples flams as in B2 (expected; the RAM cache comes after C); a pattern playing a POL
+  source, then a key of it pressed and released (the pattern's note isn't the key's to stop).
+- Hardware report on B4 (owner, 2026-11-23): everything seems good.
+
+## Chromatic poly, test build C (SHA-256 59d67c0a020d7902..., MD5 b493e5bd...; works on hardware, two issues)
+MIDI polyphony in POL banks. On B4. 14,996 program bytes changed; all build checks passed; rebuilds byte for byte.
+Owner's rules: a note is its pitch; its latest trigger (a pad key or MIDI) owns it; a note-off / release stops only a note
+it owns, with GATE on; a note-off for a note already gone does nothing; MIDI ignores HOLD, and a MIDI note on a latched
+key's note takes it and the latch goes; each note its own velocity. Reverse long samples wait for the RAM cache.
+- chr_note, POL bank: note-on: if the note sounding at that pitch is a key's (chr_pv key 1..120) latched one (HOLDST 3),
+  that latch is cleared; chr_st.key[b] = KEY_MIDI (0x80; MON's releases compare pad + 1, so nothing changes there); then
+  the play request as before, and chr_play's POL path (now for every kind with a pending pitch) starts its own voice,
+  restarts the same pitch, or stops it on a loop source. Note-off: the voice at that pitch (chr_vfind) is stopped
+  (chr_vstop, how 1) only if its key is KEY_MIDI and the source's GATE is on. MON banks: unchanged (mkey, R_RELPAD).
+- chr_vstart (stubs.S and the C reference): a MIDI note's start doesn't move a key off other voices (several MIDI notes
+  share KEY_MIDI); a key's start still does. chr_playmask / chr_release look only at keys 1..120.
+- Space: chr_note +140 B; repacked; 512 B left.
+- Host tests: test_poly 75 checks (new: MIDI chords with pitch and velocity per note, note-offs in any order, a note-off
+  for a note gone or ended, the same note again, loop source, GATE off, latest trigger owning a note both ways, a chord of
+  pads and MIDI, a latched key's note taken by MIDI and its latch gone, MIDI not latching, release-all, B6, other
+  channels, 12 MIDI notes and a 13th, a MON bank's MIDI as before).
+- To check on hardware (C): MIDI chords on a POL bank's channel at several octaves; note-offs in any order (GATE on), and
+  GATE off; the same note held twice; a loop source; pads and MIDI on the same pitch (the latest owns it: its release
+  stops it, the other's does nothing); HOLD-latched keys with MIDI on top (a MIDI note at a latched key's pitch releases
+  that latch); 12 notes then a 13th; a MON bank's MIDI exactly as before; resampling started by a MIDI note at RDY; B4's
+  checklist part 1.
+- Hardware report on C (owner, 2026-11-23): the checklist all good. Found: (1) in chromatic mode SUB PAD replays the
+  source at its own pitch, not the chromatic note last played; (2) in a POL bank with GATE on, with 7 or 8 notes sounding
+  their releases take longer and longer to stop the notes.
+
+## Chromatic poly, test build D (SHA-256 93a0470b2b9c631b..., MD5 181c6ca7...; works on hardware)
+SUB PAD replays the pitch last played from the pads. On C. 15,148 program bytes changed; all build checks passed.
+- Traced: SUB PAD is panel note 45 in Roland's note handler 0x0C089330: press: pad = 0x0C0842C4() (Roland's last pad
+  0x0C131B4C, written only by play_pad for panel starts, read only there), kept in 0x0C131BA0, then the play request
+  0x0C0892AC (our chr_request); release (velocity 255): the release of that pad (chr_release). A chromatic key starts
+  the source, so the last pad is the source, and SUB PAD played the source's own key. MIDI never changes it (stock).
+- chr_lastp[10] (heap RAM, cleared): per bank the pitch of its last pad note (chr_keydown). chr_note marks SUB PAD's
+  event (chr_st.sub, a padding byte) around Roland's handler. chr_request: SUB PAD on a chromatic source with a last
+  pitch plays that pitch, its owner SUB PAD (KEY_SUB 0x81) in POL, the key replayed in MON. chr_release: SUB PAD's
+  release stops the SUB PAD-owned note in POL (GATE on). No pad played yet / other banks: stock.
+- Space: link.ld: chr_note -> vt, chr_request and chr_page_refresh -> chry, chop_show -> vt; 344 B left.
+- Host tests: test_poly 90 checks (new: SUB PAD before any key, after a key and its release, after CTRL 3 moved, after
+  MIDI, ownership both ways with a key, in a chord, GATE off, a MON bank, a normal bank's pad).
+- To check on hardware (D): POL: a key, then SUB PAD: its pitch; CTRL 3 turned, SUB PAD: still the pitch played; a MIDI
+  note, SUB PAD: the last pad pitch; SUB PAD's release stops its note (GATE on) unless a key / MIDI took it over; a MON
+  bank the same, one note; a normal bank: stock; C's checklist part 1.
+- Hardware report on D (owner, 2026-11-23): everything looks good.
+
+## Chromatic poly, test build E1 (SHA-256 31bf2fde3313ec73..., MD5 6decb2fe...; works on hardware)
+The POL cache's takeover, notes still reading the card. On D. 16,067 program bytes changed; all build checks passed;
+rebuilds byte for byte; `CHROMA_STAGE=A` and `CHOP_STAGE=A` build too.
+- Traced (stock image): the forward feeders read with 0x0C0D2A80(handle, dest, size) into their two 24 KB buffers at
+  feeder +88 / +24664, after a seek 0x0C0D2DD4(handle, offset, 0, 0) (to +68 at the start and at a loop's wrap); piece k
+  of the card part is at file offset +68 + 24576 k, and a short read is an error. Feeder start 0x0C091208 copies from
+  the head buffer: +60 handle = +90152, +68 head end = +90144, +8 pieces = +90164 (+90132.. Roland's fields). Head
+  buffer data: 64 KB head at +4 (+65540 length, +65544 offset), 24 KB tail at +65548 (+90124 / +90128). Reverse
+  feeders read through 0x0C0D2AD8 -> 0x0C0E476C -> the driver's 0x0C0D845C (backwards from the file position, it
+  seems: 512 B then 24,064 B per piece); not traced further (E3). Roland's memcpy 0x0C0F4004 (fill_head uses it).
+- Design (owner's choices): a POL bank (chromatic, POL, not chopped, source loaded with card pieces) takes its other 11
+  pads: chop mode's unload (stopped, both handles closed, entry and file untouched), not queued for loading. Then one
+  pad per step: one seek and 3 reads of 24 KB on the source's handle, pieces 3j..3j+2 on pad j of the bank (the source
+  skipped; j = (k * 43) >> 7 = k / 3 for k < 33) at +4 / +24580 / +65548. At most 33 pieces (811,008 B: ~9.2 s mono,
+  ~4.6 s stereo after the 64 KB head), fewer if the source has fewer. pol_c[10] (heap RAM, cleared): pieces filled,
+  to fill, source pad + 1, taken, and the source's handle / head end / pieces the pieces were read with.
+- Steps: chop mode's step command (the tick posts it while chop mode or a cache has work; the sample task runs one
+  step per command, chop mode's work first). pol_step(1) per bank: taken and no longer wanted (POL off, chromatic off,
+  chopped, source unloaded or another one): give the pads back (chop's unload again, now queued: Roland's load, one per
+  step); taken but Roland loaded one of the 11 (sampling into an empty pad, a card load): take them anew; the source's
+  handle / head end / pieces changed (points edited, another sample): start over; a failed read: stop there. The tick
+  only asks (pol_step(0) changes nothing; it runs in another task).
+- Roland kept off the 11 pads while taken: no entry reset by number (chop_reset), delete refused (chop_erase), copy /
+  exchange refused either way (chop_xop). Chop mode and POL exclude each other: the chop menu offers nothing on a POL
+  bank (chop_pend), CTRL 2's POL zone on a chopped bank sets MON (chr_knob), and a bank both (an older CHROMA.BIN) gets
+  no cache. Known: a reverse note of the source can glitch while the cache fills (our reads move the shared file
+  position; E3).
+- Space: the new code is 936 B (pol_step 476, pol_set 140, pol_piece 84, pol_kept 64; the rest in existing functions).
+  New reclaim, owner's OK: the factory test mode's flash tests 0x0C0EFA3C..0x0C0EFF3F (0x0C0EFA3C and 0x0C0EFC50, the
+  flash checksum 0x0C0EFE80 and its helpers 0x0C0EFE3C / 0x0C0EFE60), reached only through the literals 0x0C0C040C /
+  0x0C0C0410 / 0x0C0C0414, loaded only at 0x0C0C01F8 / 0x0C0C020C / 0x0C0C0220 (chopw, CPageTestDevice's helpers, ours);
+  no branch, computed call, mova or other word reaches it. The function before it loads 3 words of its first pool
+  (0x0C0EFA98..0x0C0EFAA3): kept. Areas polf1 (92 B) and polf2 (1,180 B). build.py: POOL_HOLES, a list (each block: its
+  branches, its pointer words with their loaders, its kept words); after patching the pointer words are allowed as
+  stock, and every block's kept words are checked. Repacked; 680 B left.
+- Host tests: test_chop's model gains sample files with contents (shared position per file), seek, and the head end /
+  piece count fields; 37 new checks (takeover, every piece's bytes and place, Roland's fields and the source's buffer
+  untouched, guards, the chop menu and CTRL 2, start over on an edit, a pad reloaded by Roland, a card load, power-on,
+  POL off / chromatic off giving the pads back, a short source, a failed read, chop and POL excluding each other).
+- To check on hardware (E1): POL on a bank with a long sample: about a second later the bank's other pads are silent
+  (patterns of them too) and POL plays as in D (still from the card); POL to MON: about a second later all 11 pads play
+  their own samples with their own settings (level, points, speed, mute group, pan); the same after chromatic off;
+  power off and on with a POL bank: POL works, other banks normal; delete / copy / exchange on one of the 11: refused;
+  sample into an empty pad of the POL bank: nothing breaks, the new sample plays after POL off; the chop menu on a POL
+  bank: REC doesn't blink; CTRL 2 to POL on a chopped bank: MON; start / end of the source edited while POL: plays
+  right; D's checklist part 1 (the code moved).
+- Hardware report on E1 (owner, 2026-11-26): everything works. Delete / copy / exchange on one of the 11 pads are
+  refused silently: Roland's screens run through and report done, the sample stays (confusing). Traced Roland's delete
+  0x0C0954A0: close the buffer (Roland's close), delete both files, reset the entry (its own literal 0x0C095624 ->
+  0x0C089BFC, not hooked); it never writes the buffer's data. Proposed: allow delete / copy / exchange there.
+
+## Chromatic poly, test build E2 (SHA-256 a4a00b745f3836eb..., MD5 787b2a5b...; works on hardware, one older issue)
+A POL source's forward card reads served from its bank's cache; delete / copy / exchange on the 11 pads allowed. On
+E1. 16,305 program bytes changed; all build checks passed; rebuilds byte for byte; `CHROMA_STAGE=A` and
+`CHOP_STAGE=A` build too.
+- rd_stub (the forward feeders' read literal 0x0C091498, three loads, r8 = feeder) calls chr_rread(handle, buffer,
+  bytes, feeder) and returns its result (mach / macl kept: Roland's code keeps them across calls). chr_rread: a POL
+  source's note: pol_serve, else chr_rseek (its own seek) and Roland's read 0x0C0D2A80; any other pad: Roland's read,
+  as stock. pol_serve copies piece +12 with Roland's memcpy 0x0C0F4004(dst, src, n) (16 B per pass when aligned; all
+  ours are) if the bank's cache is taken, the piece is filled, the note's handle (+60) and head end (+68) are the
+  cache's, and the piece's pad is still closed (pol_piece returns 0 while Roland has it loaded: sampling, a copy, a
+  card load; the fill stops there too). A note started before a point edit keeps its old points' data until the cache
+  starts over, then reads the card; one started after reads the card until the new pieces are filled.
+- Delete on the 11 pads: Roland's (its erase 0x0C0954A0 closes the buffer, deletes the files and resets the entry by
+  its own call; it never writes the buffer's data; the cache stays). Copy / exchange with one of them, either side:
+  Roland's, the bank's cache emptied first (pol_drop, same task); Roland loads the pads afterwards and the steps take
+  them back and refill. No entry reset for the 11 pads still (chop_reset).
+- Space: chr_rread 112 B (chopy), pol_serve 100 B (chrw); 436 B left.
+- Host tests: test_chop, E2 checks with a model feeder (pieces from RAM byte for byte with no card read, the rest from
+  the card at their offsets, other head end / handle, MON and other pads as stock, a point edit before / after a note,
+  a pad loaded by Roland, delete, copy onto one of the 11 and its sample after POL off); E1's refusal checks now the
+  new rules.
+- To check on hardware (E2): chords of 3..6 notes at octave +2 (+24 .. +35) on a long mono and a long stereo sample
+  (up to ~9 s mono / ~4.5 s stereo): no flam, no repeats, no clicks; fast chords of 7..8 notes in GATE mode: starts and
+  stops on time; a note played right after POL is switched on (the cache still filling): as in D; a sample longer than
+  the cache: plays to its end; loop on; delete / copy / exchange on one of the 11 pads: they work, POL still plays,
+  the pads have the right samples after POL off; E1's checklist.
+- Hardware report on E2 (owner, 2026-12-01): everything in the checklist good. One issue, the same on D: 6 POL notes
+  at octave +2 with GATE on keep sounding after their keys are released. A short stereo sample (head only, LOOP on):
+  they stop about a second late; 5 notes: slightly sooner; a long mono sample: they play to the sample's end, released
+  inside the cached part or after it; audio clean throughout. So not the card and not the 12 voice slots: load. The
+  sample task's loop (0x0C095206) handles per pass the block fills (event 2048: 0x0C094DF4, which loops until its
+  queue 0x0C137930 is empty; each fill 0x0C096F2C through the literal 0x0C09511C, loaded only at 0x0C094E18) before
+  the notes (event 16); at 4x .. 7.5x six notes cost as much as 25 .. 45 voices, the queue doesn't empty, and the
+  releases wait. Proposed: leave that loop after each POL voice's block (from the main loop's call only), with the
+  event raised again (0x0C0EE780(1, 2048), as the queue's poster 0x0C094B3C does), so notes get their turn.
+
+## Chromatic poly, test build F (SHA-256 e72768b887eb274d..., MD5 fe4b6fac...; works on hardware)
+Releases and new notes get their turn while POL notes load the sample task. On E2. 16,438 program bytes changed; all
+build checks passed; rebuilds byte for byte; `CHROMA_STAGE=A` and `CHOP_STAGE=A` build too (no new hook in A).
+- Traced: the sample task's loop (0x0C095206) waits for its events (0x0C0EE6E0), then per pass: service (4), refills
+  (32), buffer loads (4096), block fills (2048: bsr at 0x0C095234 to the drain 0x0C094DF4), notes (16), ... The drain
+  loops until its queue (0x0C137930, ring 0x0CCAF8F4, 256) is empty: unmask (0x0C0EE8C0), then the block maker
+  0x0C096F2C(player 0x0CCB7CD4 + 82376 i) through its literal 0x0C09511C (loaded only at 0x0C094E18). Its frame: r14,
+  pr, macl, mach, gbr, r13..r8 (pr at +36 at the call; nothing pushed in the loop); its epilogue 0x0C094E5E. Other
+  callers: the wrappers 0x0C094E78 / 0x0C094E84 (around feeders' card reads). The queue's poster 0x0C094B3C raises the
+  event with 0x0C0EE780(1, 2048): task 1 (0x0C0EE4F4), set flags (0x0C0E9F08); it doesn't block.
+- fill_stub on 0x0C09511C: Roland's block maker, then chr_fillbrk(the drain's saved pr). pan_fill sets chr_pblk for a
+  POL note's block (the voice's source tag and key both set: a fresh start of another pad clears the tag, not the
+  key). chr_fillbrk clears it; with it set and pr = 0x0C095238 (the main loop's call): event 2048 raised again, 1;
+  the stub then drops its frame and jumps to the drain's epilogue (r15 and r8..r14 as at the call, interrupts
+  unmasked as after each dequeue), the rest of the queue kept for the next pass. So each pass makes the other pads'
+  blocks up to one POL block, then the notes. No POL note playing: Roland's loop as stock. build.py checks the
+  literal and its one load, the drain's prologue, epilogue and block-maker call bytes, the main loop's bsr + nop.
+- Space: fill_stub 52 B, chr_fillbrk 56 B, pan_fill +32 B; repacked (chop_xop -> chra; pan_fill, chop_reset, chr_off
+  -> polf2; pol_kept -> chry; pan_vch -> chrv; chr_fillbrk, fill_stub -> vt); 296 B left.
+- Host tests: test_poly (the flag for POL key / MIDI / SUB PAD blocks only; chr_fillbrk's break and event; a model of
+  the task loop: 6 POL notes at octave +2 with 24 blocks queued, the release after one POL block, every block made once
+  in order; no POL note: every block before the notes).
+- To check on hardware (F): 6 POL notes at octave +2, GATE on, released after ~0.5 s and after 3..4 s: a long stereo,
+  a long mono and a short stereo sample (LOOP on): they stop promptly; new notes during such a chord start on time;
+  listen for new stutters or gaps (normal pads, patterns, MON, POL at octave 0 and +1); E2's checklist.
+- Hardware report on F (owner, 2026-12-05): good.
+
+## Chromatic poly, test build E3 (SHA-256 a38f80b807539bc8..., MD5 0eb7204e...; on hardware: see E3b)
+Reverse POL notes: each its own file position, cached pieces from RAM. On F. 16,715 program bytes changed; all build
+checks passed; rebuilds byte for byte; `CHROMA_STAGE=A` and `CHOP_STAGE=A` build too (no new hooks in A).
+- Traced: the reverse classes read with 0x0C0D2AD8(handle, dst, n) -> 0x0C0E476C -> the driver 0x0C0D845C: n a
+  multiple of 512; reads [pos + 512 - n, pos + 512) in file order (sectors from pos - (n/512 - 1) x 512), clipped at the
+  file start; then pos -= n. Refill 0x0C091F48: past the last piece, seek 0x0C0D2DD4(+80 - 512) and 512 B into the
+  buffer's end + 24,064 B before it (the 24 KB before the tail +80); else one 24 KB read, no seek (the shared position).
+  Start 0x0C092074 (state 0: the same plus piece 1 into buffer 1), buffer 1's load 0x0C0921CC, load at a point
+  0x0C092600 (seek +16 - 512, pieces m, m + 1; +16 = +80 - 24576 m, from 0x0C09267C). Roland's fill_head puts the tail
+  at head end + pieces x 24 KB, so reverse piece k = forward piece pieces - 1 - k: the cache needs no change. (20-bit
+  immediates are signed: 0xFFE00 = -512, 0xFA000 = -24576.)
+- rvio_stub on the 3 reverse read and 2 seek literals (0x0C092184 / 0x0C092440 / 0x0C09279C; 0x0C092188 / 0x0C092794;
+  r8 = feeder at every load; every seek call sets r6 = 0, checked by the build) -> chr_rvio(handle, dst or offset, n,
+  feeder), n = 0 a seek. A POL source's note (chr_vpos[voice], heap RAM): a seek sets its position; a read takes
+  [pos + 512 - n, pos + 512) from the cache (pol_serve, now by file offset and length inside one piece; forward reads
+  call it with their piece) or seeks the handle to its position and reads; pos -= n. Others: Roland's calls.
+- Space: chr_rvio 188 B, pol_serve +52 B. New reclaim, owner's choice: the factory test pages' eight helpers after
+  chopw, 0x0C0C02A8..0x0C0C042B with their pool (reached only through 33 words in the test pages' pools, each loaded
+  only from a test page area of ours; the pool loaded only by them and chopw). POOL_HOLES entry with no kept words
+  (loads from our areas don't count). Area polt (388 B). 408 B left.
+- Host tests: test_chop's file model gains Roland's reverse read; a model reverse note (start, refills, wrap, load at
+  a point): every buffer the right 24 KB, cached pieces without card reads; two reverse notes interleaved with a forward
+  note: each its own; during the cache's fill: right; MON and other pads: as stock (two interleaved: wrong, stock).
+- To check on hardware (E3): reverse POL chords (2..6 notes) of a long mono and a long stereo sample at octave 0, +1,
+  +2: clean, no wrong audio; reverse with LOOP on; a reverse note while POL is switched on (cache filling); reverse MON
+  and normal pads as before; forward POL and F's checks.
+- Hardware report on E3 (owner, 2026-12-05): 3 reverse POL notes of a long stereo sample play right, slightly late to
+  stop; 4 at the top of octave +2 stick. The cache held the source's first pieces; a reverse note plays its last
+  first, so it read the card throughout (and Roland's voice start refills a reverse pad itself, inside the start).
+
+## Chromatic poly, test build E3b (SHA-256 eab8a03e8def74fc..., MD5 4e4747cf...; works on hardware)
+E3 plus: with REVERSE on the source (PAD_INFO +20), the cache holds its last 33 pieces before the tail. 16,799 program
+bytes changed; all build checks passed; rebuilds byte for byte; `CHROMA_STAGE=A` and `CHOP_STAGE=A` build too.
+- pol_c gains first (0, or pieces - 33 with REVERSE): part of what the cache was read with, so toggling REVERSE or
+  another length starts it over; the fill seeks to head end + 24 KB x (first + k); pol_serve subtracts it.
+- Space: pol_step +68 B; chop_reset -> chrw, chr_off -> polt; 328 B left.
+- Host tests: test_chop (a reverse source caches pieces 28..60 of 61; its reverse note's first 33 pieces from RAM,
+  byte for byte, the rest from the card; a forward note of it; REVERSE off starts over; a short reverse source).
+- To check on hardware (E3b): 4..6 reverse POL notes at the top of octave +2 on a long stereo sample: they stop
+  promptly; 3 reverse notes: no lag; toggling REVERSE on the source while POL is on; forward POL as before; E3's
+  checklist.
+- Hardware report on E3b (owner, 2026-12-05): good.
