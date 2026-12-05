@@ -102,6 +102,8 @@ struct pvoice { unsigned char pad, pitch, key, spare; };
 /* Per bank the pitch of the last note played from its pads (SUB PAD replays it); 0: none yet. Heap RAM, cleared. */
 unsigned char chr_lastp[10] SECT(".vbss");
 struct pvoice chr_pv[MAXV] SECT(".vbss");
+/* Test build F: a block of a POL note (a voice with a key) was just made (pan_fill); read and cleared by chr_fillbrk. */
+unsigned char chr_pblk SECT(".vbss");
 /* A POL bank's cache (chop.c, test build E1): the source's card pieces in the bank's other 11 head buffers. Per bank:
    pieces filled, how many to fill, the source pad + 1 whose bank it took, taken (the 11 pads unloaded); what was
    cached: the source's file handle, its head's end in the file, its number of card pieces. Heap RAM, cleared. */
@@ -1099,6 +1101,8 @@ PAN(fill) int pan_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn
         vi = OBJ_I(obj, O_VOICE), v, n, t0, t1, a0, a1, d0, d1, *a;
     s16 *x;
     if ((unsigned)pad >= 120 || (unsigned)vi >= MAXV) return r;
+    if (chr_pv[vi].pad && chr_pv[vi].key) chr_pblk = 1;     /* a POL note's block (chr_fillbrk; a fresh start of
+                                                                another pad clears pad, not key) */
     x = R;                                                   /* where the right channel is made from */
     if (PAD_E(pad)[22] != 2) {                               /* mono: only a voice started as two channels */
         if (*(const int *)(*(const char *const *)(VOICES + 24 * vi + 8) + 4) != 2) return r;
@@ -1146,6 +1150,22 @@ int pol_serve(int b, void *f, void *dst);
 #else
 #define pol_serve(b, f, dst) 0
 #endif
+/* fill_stub, after each block Roland's block-fill drain 0x0C094DF4 makes (its loop runs until its queue is empty, and
+   the sample task's main loop handles notes and releases only after it): when that was a POL note's block and the
+   drain was called from the main loop (its return address, pr = 0x0C095238; not the drains inside a card read), 1 =
+   leave the drain now, the rest of the queue for the next pass, event 2048 (blocks to make) raised for the sample task
+   again as Roland's own queueing does (0x0C094B3C). The notes then get their turn after every POL block. */
+#ifndef R_EVSET
+#define R_EVSET ((void (*)(int task, int bits))0x0C0EE780)
+#endif
+#define DRAIN_MAIN 0x0C095238u
+CHR(fillbrk) int chr_fillbrk(unsigned pr) {
+    int f = chr_pblk;
+    chr_pblk = 0;
+    if (!f || pr != DRAIN_MAIN) return 0;
+    R_EVSET(1, 2048);
+    return 1;
+}
 CHR(rread) int chr_rread(int fd, void *dst, int n, void *f) {
     int b = chr_srcbank(OBJ_I(f, O_PAD));
     if (b >= 0 && POL(b) && pol_serve(b, f, dst)) return n;

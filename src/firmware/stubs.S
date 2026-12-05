@@ -360,13 +360,47 @@ rd_stub:
         lds.l   @r15+,pr
         rts
         nop
+/* fill_stub (test build F): Roland's block-fill drain 0x0C094DF4 calls its block maker 0x0C096F2C(player) through
+   its literal 0x0C09511C (loaded only at 0x0C094E18, in the drain's loop). The block is made as before; then
+   chr_fillbrk(the drain's own return address: its frame is r8..r13, gbr, mach, macl, pr, r14 from r15, so pr at +36,
+   +48 past our 3 words) says whether to leave the drain now: then our frame goes and we jump to the drain's epilogue
+   0x0C094E5E with r15 as it called us (the queue keeps its blocks; chr_fillbrk raised the event again). mach / macl
+   kept (the drain keeps its ring size in mach). */
+        .section .text.fillstub,"ax"
+        .balign 2
+fill_stub:
+        sts.l   pr,@-r15
+        sts.l   mach,@-r15
+        sts.l   macl,@-r15
+        mov.l   .Lfill_orig,r0
+        jsr     @r0
+        nop
+        mov.l   .Lc_fillbrk,r0
+        jsr     @r0
+        mov.l   @(48,r15),r4
+        lds.l   @r15+,macl
+        tst     r0,r0
+        bt/s    1f
+        lds.l   @r15+,mach
+        add     #4,r15
+        mov.l   .Ldrain_exit,r0
+        jmp     @r0
+        nop
+1:      lds.l   @r15+,pr
+        rts
+        nop
+        .balign 4
+.Lfill_orig:    .long 0x0C096F2C
+.Lc_fillbrk:    .long chr_fillbrk
+.Ldrain_exit:   .long 0x0C094E5E
+        .section .text.polstubs,"ax"
         .balign 4
 pol_lits:
 .Lpadptr:       .long 0x0C17B14C
 .Lplay_on:      .long 0x0C0849E2
 .Lc_rread:      .long chr_rread
 pol_lits_end:
-        .global playns_stub, rd_stub, pol_lits, pol_lits_end
+        .global playns_stub, rd_stub, fill_stub, pol_lits, pol_lits_end
 
 #ifdef POL_ASM
 /* ---- chromatic poly: chr_vfind, chr_vstop, chr_vstart by hand, following their C versions in vari.c (the host tests

@@ -1532,3 +1532,30 @@ E1. 16,305 program bytes changed; all build checks passed; rebuilds byte for byt
   the notes (event 16); at 4x .. 7.5x six notes cost as much as 25 .. 45 voices, the queue doesn't empty, and the
   releases wait. Proposed: leave that loop after each POL voice's block (from the main loop's call only), with the
   event raised again (0x0C0EE780(1, 2048), as the queue's poster 0x0C094B3C does), so notes get their turn.
+
+## Chromatic poly, test build F (SHA-256 e72768b887eb274d..., MD5 fe4b6fac...; works on hardware)
+Releases and new notes get their turn while POL notes load the sample task. On E2. 16,438 program bytes changed; all
+build checks passed; rebuilds byte for byte; `CHROMA_STAGE=A` and `CHOP_STAGE=A` build too (no new hook in A).
+- Traced: the sample task's loop (0x0C095206) waits for its events (0x0C0EE6E0), then per pass: service (4), refills
+  (32), buffer loads (4096), block fills (2048: bsr at 0x0C095234 to the drain 0x0C094DF4), notes (16), ... The drain
+  loops until its queue (0x0C137930, ring 0x0CCAF8F4, 256) is empty: unmask (0x0C0EE8C0), then the block maker
+  0x0C096F2C(player 0x0CCB7CD4 + 82376 i) through its literal 0x0C09511C (loaded only at 0x0C094E18). Its frame: r14,
+  pr, macl, mach, gbr, r13..r8 (pr at +36 at the call; nothing pushed in the loop); its epilogue 0x0C094E5E. Other
+  callers: the wrappers 0x0C094E78 / 0x0C094E84 (around feeders' card reads). The queue's poster 0x0C094B3C raises the
+  event with 0x0C0EE780(1, 2048): task 1 (0x0C0EE4F4), set flags (0x0C0E9F08); it doesn't block.
+- fill_stub on 0x0C09511C: Roland's block maker, then chr_fillbrk(the drain's saved pr). pan_fill sets chr_pblk for a
+  POL note's block (the voice's source tag and key both set: a fresh start of another pad clears the tag, not the
+  key). chr_fillbrk clears it; with it set and pr = 0x0C095238 (the main loop's call): event 2048 raised again, 1;
+  the stub then drops its frame and jumps to the drain's epilogue (r15 and r8..r14 as at the call, interrupts
+  unmasked as after each dequeue), the rest of the queue kept for the next pass. So each pass makes the other pads'
+  blocks up to one POL block, then the notes. No POL note playing: Roland's loop as stock. build.py checks the
+  literal and its one load, the drain's prologue, epilogue and block-maker call bytes, the main loop's bsr + nop.
+- Space: fill_stub 52 B, chr_fillbrk 56 B, pan_fill +32 B; repacked (chop_xop -> chra; pan_fill, chop_reset, chr_off
+  -> polf2; pol_kept -> chry; pan_vch -> chrv; chr_fillbrk, fill_stub -> vt); 296 B left.
+- Host tests: test_poly (the flag for POL key / MIDI / SUB PAD blocks only; chr_fillbrk's break and event; a model of
+  the task loop: 6 POL notes at octave +2 with 24 blocks queued, the release after one POL block, every block made once
+  in order; no POL note: every block before the notes).
+- To check on hardware (F): 6 POL notes at octave +2, GATE on, released after ~0.5 s and after 3..4 s: a long stereo,
+  a long mono and a short stereo sample (LOOP on): they stop promptly; new notes during such a chord start on time;
+  listen for new stutters or gaps (normal pads, patterns, MON, POL at octave 0 and +1); E2's checklist.
+- Hardware report on F (owner, 2026-12-05): good.

@@ -256,6 +256,15 @@ CHR_POL = os.environ.get('CHROMA_STAGE', 'B').upper() != 'A'
 # The forward feeders' card read 0x0C0D2A80(handle, buffer, bytes) through their own literal, loaded at three sites
 # (refill 0x0C0912C8, first load 0x0C0913A0, buffer 1's load 0x0C091464), r8 = the feeder at each: -> rd_stub (B)
 RD_PTR, RD_FN, RD_LOADS = 0x0C091498, 0x0C0D2A80, (0x0C091314, 0x0C0913C8, 0x0C091476)
+# The sample task's block-fill drain 0x0C094DF4: its block maker 0x0C096F2C(player) through its literal, loaded only in
+# its loop (0x0C094E18) -> fill_stub (test build F), which may leave the drain through its epilogue 0x0C094E5E (these
+# bytes: pop r8..r13, gbr, mach, macl, pr, rts / pop r14) with the drain's frame as at the call; the drain's return
+# address on that frame tells the main loop's call (bsr at 0x0C095234, so pr = 0x0C095238) from the others
+FILL_PTR, FILL_FN, FILL_LOADS = 0x0C09511C, 0x0C096F2C, (0x0C094E18,)
+DRAIN_FN, DRAIN_EXIT, DRAIN_MAIN_CALL = 0x0C094DF4, 0x0C094E5E, 0x0C095234
+DRAIN_PROLOGUE = bytes.fromhex('2fe6 4f22 4f12 4f02 4f13 2fd6 2fc6 2fb6 2fa6 2f96 2f86')
+DRAIN_EPILOGUE = bytes.fromhex('68f6 69f6 6af6 6bf6 6cf6 6df6 4f17 4f06 4f16 4f26 000b 6ef6')
+DRAIN_CALL = (0x0C094E4A, bytes.fromhex('4c0b 0e87 041a 4b0b 34ac'))   # jsr @r12 (unmask); mul; sts; jsr @r11 (the block)
 # play_pad 0x0C084974: playns_stub repeats its prologue (these bytes) and goes on at 0x0C0849E2, after its stop of the
 # pad's voices, with r8 = the pad's PAD_INFO entry, r9 pad, r10 kind, r13 vel; nothing on the stack but the prologue's
 PLAY_PROLOGUE = bytes.fromhex('4f22 4f12 2fd6 2fc6 2fb6 2fa6 2f96 6d63 6a43 6953 2f86')
@@ -624,6 +633,17 @@ def build(official):
     assert u32(img, RD_PTR) == RD_FN and sorted(a for a, _ in const_loads_into(img, RD_PTR, RD_PTR + 4, [])) == sorted(RD_LOADS), \
         'feeder read literal'
     assert all(img[a - BASE] >> 4 == 0xD for a in RD_LOADS), 'feeder read loads'
+    # test build F: the block maker's literal, loaded only in the drain's loop; the drain's frame (prologue: pr 36 bytes
+    # above r15 at the call, nothing pushed in between), its epilogue, the main loop's bsr to it
+    assert u32(img, FILL_PTR) == FILL_FN and sorted(a for a, _ in const_loads_into(img, FILL_PTR, FILL_PTR + 4, [])) == sorted(FILL_LOADS), \
+        'block maker literal'
+    assert img[DRAIN_FN - BASE:DRAIN_FN - BASE + len(DRAIN_PROLOGUE)] == DRAIN_PROLOGUE, 'drain prologue'
+    assert img[DRAIN_EXIT - BASE:DRAIN_EXIT - BASE + len(DRAIN_EPILOGUE)] == DRAIN_EPILOGUE, 'drain epilogue'
+    assert img[DRAIN_CALL[0] - BASE:DRAIN_CALL[0] - BASE + len(DRAIN_CALL[1])] == DRAIN_CALL[1], 'drain: the block maker call'
+    bsr = (img[DRAIN_MAIN_CALL - BASE] << 8) | img[DRAIN_MAIN_CALL - BASE + 1]
+    d = bsr & 0xFFF; d = d - 0x1000 if d & 0x800 else d
+    assert bsr >> 12 == 0xB and DRAIN_MAIN_CALL + 4 + 2 * d == DRAIN_FN and \
+        img[DRAIN_MAIN_CALL - BASE + 2:DRAIN_MAIN_CALL - BASE + 4] == bytes.fromhex('0009'), 'main loop: bsr to the drain, nop'
     assert img[PLAY_FN - BASE:PLAY_FN - BASE + len(PLAY_PROLOGUE)] == PLAY_PROLOGUE, 'play_pad prologue'
     assert img[PLAY_ON - BASE - 4:PLAY_ON - BASE + 4] == PLAY_ON_CODE, 'play_pad: where playns_stub goes on'
     # the voice start: reached only through its three literals, each loaded only at its call sites
@@ -711,7 +731,9 @@ def build(official):
     put32(new, PANE_SLOT, PANE_FN, syms['pan_enter_stub'])
     put32(new, PANR_SLOT, PANR_FN, syms['pan_refresh_stub'])
     for lit in VSTART_LITS: put32(new, lit, VSTART_FN, syms['vstart_stub'])
-    if CHR_POL: put32(new, RD_PTR, RD_FN, syms['rd_stub'])
+    if CHR_POL:
+        put32(new, RD_PTR, RD_FN, syms['rd_stub'])
+        put32(new, FILL_PTR, FILL_FN, syms['fill_stub'])
     for lit in DUMP_LITS:
         put32(new, lit, DUMP, dump_ok)
     put32(new, VT_SLOT, VT_OLD, ev_stub)
@@ -744,7 +766,7 @@ def build(official):
             and not any(lo - BASE <= i < hi - BASE for lo, hi in ours)]
     assert not left, f'pointers into the reused test page method: {left}'
     hooks = {REQ_PTR: syms['req_stub'], PLAY_PTR: syms['play_stub'], REL_PTR: syms['rel_stub'], PEV_SLOT: syms['pev_stub'], NOTE_PTR: syms['note_stub'], GATE_PTR: syms['gate_stub'], GATE2_PTR: syms['gate2_stub'], HOLD_PTR: syms['hold_stub'], HOLD2_PTR: syms['hold_stub'], PMASK_PTR: syms['chr_playmask'], XCOPY_PTR: syms['xcopy_stub'], XEXCH_PTR: syms['xexch_stub'], PEN_SLOT: syms['pen_stub'], PREF_SLOT: syms['pref_stub'], PANE_SLOT: syms['pan_enter_stub'], PANR_SLOT: syms['pan_refresh_stub'],
-             **{lit: syms['vstart_stub'] for lit in VSTART_LITS}, **({RD_PTR: syms['rd_stub']} if CHR_POL else {}),
+             **{lit: syms['vstart_stub'] for lit in VSTART_LITS}, **({RD_PTR: syms['rd_stub'], FILL_PTR: syms['fill_stub']} if CHR_POL else {}),
              **{lit: stub for lit, (_, stub) in chop_hooks.items()}}   # planned entries
     # the vtable block: outside our areas only stock words (checked above: constructors' literals and literals of
     # dead test page code) and our hooks point into it
@@ -783,7 +805,7 @@ def build(official):
                {a - BASE + 1 for a, _, _ in VERSION_TEXT} |
                set(range(VT - BASE, VT - BASE + len(vt))) | set(range(vtd - BASE, vtd - BASE + len(vtdata))) |
                {a - BASE + k for a in chop_hooks for k in range(4)} |
-               ({RD_PTR - BASE + k for k in range(4)} if CHR_POL else set()) |
+               ({a - BASE + k for a in (RD_PTR, FILL_PTR) for k in range(4)} if CHR_POL else set()) |
                set(range(HEAP_LO - BASE, HEAP_LO - BASE + 4)) |
                ({REVAL_SITE - BASE, REVAL_SITE - BASE + 1} if CHOP_FULL else set()))
     assert set(diff) <= allowed, [hex(BASE + d) for d in diff if d not in allowed]

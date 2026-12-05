@@ -30,7 +30,8 @@ SP-404SX's own updater copies it to flash. EXTRAfirmware adds code to that image
 | Voice start literals (`0x0C0942A4`, `0x0C0945C0`, `0x0C09468C`) | Pan: a panned mono pad starts as a two-channel voice; chromatic poly: a fresh start of a `POL` source takes its note's pitch and key |
 | 100 ms tick, copy / exchange stubs (retargeted) | `MUTEGRP.BIN` and `PAN.BIN` saved and following the sample |
 | Factory test pages' vtable block (`0x0C12F6B0`–`0x0C1303BB`), CPageTestVer methods 2–3, CPageTestMidi methods 0–1 (`0x0C0CDD88`), dead helpers `0x0C0C01CC`, `0x0C0BDAA8`, `0x0C0BDC4C` | Chop mode: code, the slices' PAD_INFO entries |
-| Forward feeders' card read literal (`0x0C091498`) | Chromatic poly: a `POL` source's voice seeks to its own next chunk before each read (its notes share the pad's file handle) |
+| Forward feeders' card read literal (`0x0C091498`) | Chromatic poly: a `POL` source's voice seeks to its own next chunk before each read (its notes share the pad's file handle), or gets it from its bank's RAM cache |
+| Block-fill drain's block maker literal (`0x0C09511C`) | Chromatic poly: after a `POL` note's block, the sample task's main loop leaves the drain (its epilogue `0x0C094E5E`, event 2048 raised again) so notes and releases get their turn |
 | `play_pad` at `0x0C084974` / `0x0C0849E2` (called and jumped into, not patched) | Chromatic poly: a `POL` key starts its voice without stopping the source's other voices |
 | CPageTestMidi methods 3–4, CPageTestExtract methods 1 and 3–4, dead helpers `0x0C0BDA98`, `0x0C0BD794`, `0x0C0BF7EC` | Chromatic poly: code space |
 | Dead block `0x0C0BD85C`–`0x0C0BDA97` around 12 pool words live code still loads (kept byte for byte; `POOL_HOLES` in build.py) | Chromatic poly: code space |

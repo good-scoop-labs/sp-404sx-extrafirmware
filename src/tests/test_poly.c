@@ -176,6 +176,9 @@ static int m_seek(int h, int off, int a, int w) { seeks++; seek_h = h; seek_off 
 #define R_PADLED  m_led
 #define R_SEEK    m_seek
 #define SLOTS     ((unsigned char *)slots)
+static int evsets, evtask, evbits;                       /* Roland's event set 0x0C0EE780(task, bits) */
+static void m_evset(int task, int bits) { evsets++; evtask = task; evbits = bits; }
+#define R_EVSET   m_evset
 #define VOICES    ((unsigned char *)voiceobj)
 #define CURV      (&curv)
 #include "vari.c"
@@ -474,6 +477,58 @@ int main(void) {
       if (!ok) printf("  (step %d, r %d)\n", i, r);
     }
     CHECK(ok && maxv >= 6, "20000 random steps: tags, LED, play mask and MON's one note always right, speeds safe"); }
+
+  /* ---- test build F: the sample task's block fills give notes a turn after each POL note's block. pan_fill flags a
+     block of a voice with a key (a POL key, MIDI or SUB PAD note); chr_fillbrk (fill_stub, after each block the drain
+     0x0C094DF4 makes) clears the flag and breaks out, with event 2048 raised again, only for the main loop's drain
+     (its return address 0x0C095238) */
+  silence(); hold_on = 0; vari_tab.e[26].pos = 0; sample(26, 1, 1, 0); set_mode(127); set_oct(64); nbq = 0; chr_pblk = 0;
+  press(24); { int v = voice_at(26, 0); chr_pblk = 0; m_block(v, 1);
+    CHECK(chr_pblk == 1, "F: a POL key's block: flagged"); }
+  release(24); m_runq(); silence(); chr_pblk = 0;
+  midi(5, 62, 100); { int v = voice_at(26, 2); chr_pblk = 0; m_block(v, 1); CHECK(chr_pblk == 1, "  a MIDI note's: flagged"); }
+  midi(5, 62, 0); m_runq(); silence(); chr_pblk = 0;
+  press(28); release(28); subpad(1); { int v = voice_at(26, 4); chr_pblk = 0; if (v >= 0) m_block(v, 1); CHECK(v >= 0 && chr_pblk == 1, "  a SUB PAD note's: flagged"); }
+  subpad(0); m_runq(); silence(); chr_pblk = 0;
+  { chr_request(REQOBJ, 2, 26, 100); int v = voice_at(26, 0); chr_pblk = 0; m_block(v, 1); CHECK(v >= 0 && !chr_pblk, "  pattern playback of the source: not flagged"); }
+  silence(); set_mode(64); press(24); { int v = voice_at(26, 0); chr_pblk = 0; m_block(v, 1); CHECK(v >= 0 && !chr_pblk, "  a MON note: not flagged"); }
+  release(24); silence(); set_mode(127);
+  { chr_request(REQOBJ, K_PANEL, 70, 100); int v = -1; for (int i = 0; i < 12; i++) if (slots[i][15] == 3 && S_PAD(slots[i]) == 70 && !slots[i][22]) v = slots[i][23];
+    chr_pblk = 0; m_block(v, 1); CHECK(v >= 0 && !chr_pblk, "  another pad: not flagged"); }
+  silence();
+  evsets = 0; chr_pblk = 1; CHECK(chr_fillbrk(0x0C095238u) == 1 && evsets == 1 && evtask == 1 && evbits == 2048 && !chr_pblk, "chr_fillbrk: flag set, the main loop's drain: break, event 2048 raised for task 1, flag cleared");
+  CHECK(chr_fillbrk(0x0C095238u) == 0 && evsets == 1, "  no flag: no break, no event");
+  chr_pblk = 1; CHECK(chr_fillbrk(0x0C094E7Eu) == 0 && evsets == 1 && !chr_pblk, "  the drain called inside a card read (0x0C094E78): no break (the flag cleared)");
+  chr_pblk = 1; CHECK(chr_fillbrk(0x0C094E8Au) == 0 && evsets == 1 && !chr_pblk, "  (the other wrapper 0x0C094E84): no break");
+  /* the task loop, modelled: per pass the drain (with the break) then the notes; 6 POL notes at +24 .. +29 with
+     queued blocks, a release waiting */
+  { int made[12] = { 0 }, order_ok = 1, passes = 0, rel_pass = -1, blocks_before = 0, pol_before = 0;
+    set_oct(127); press(24); press(25); press(26); press(27); press(28); press(29);
+    int vs[6]; for (int i = 0; i < 6; i++) vs[i] = voice_at(26, 24 + i);
+    int q[60], nq = 0; for (int r = 0; r < 4; r++) for (int i = 0; i < 6; i++) q[nq++] = vs[i];
+    q[nq++] = 70;                                       /* (a block of no voice of ours: marker, never flagged) */
+    int head = 0, want_rel = 1, rel_done = 0;
+    while (head < nq && passes < 100) {
+      passes++; evsets = 0;
+      while (head < nq) {                                /* 0x0C094DF4, its loop */
+        int v = q[head++];
+        chr_pblk = 0;
+        if (v == 70) { blocks_before++; } else { int b = players[v][125]; m_block(v, b); P_I(v, 120)++; players[v][125] = (unsigned char)((b + 1) % P_I(v, 82116)); made[v]++; if (!rel_done) { blocks_before++; pol_before++; } }
+        if (chr_fillbrk(0x0C095238u)) break;
+      }
+      if (head < nq && !evsets) order_ok = 0;            /* left with blocks queued: the event must be raised */
+      if (want_rel && !rel_done) { rel_done = 1; rel_pass = passes; for (int i = 0; i < 6; i++) release(24 + i); }
+    }
+    int all = 1; for (int i = 0; i < 6; i++) if (made[vs[i]] != 4) all = 0;
+    CHECK(rel_pass == 1 && pol_before == 1, "F: 6 POL notes at octave +2 with 24 blocks queued: the release is handled after one POL block, not after all 24");
+    CHECK(all && order_ok && head == nq, "  every queued block is still made, once, in queue order; the event is raised whenever blocks are left");
+    CHECK(nvoices(26) == 0, "  and the 6 notes are stopped (GATE on)"); }
+  silence(); set_oct(64);
+  { int head = 0, nq = 8, brk = 0; chr_request(REQOBJ, K_PANEL, 70, 100); int v = -1;
+    for (int i = 0; i < 12; i++) if (slots[i][15] == 3 && S_PAD(slots[i]) == 70 && !slots[i][22]) v = slots[i][23];
+    while (head < nq) { chr_pblk = 0; m_block(v, head & 3); head++; if (chr_fillbrk(0x0C095238u)) { brk = 1; break; } }
+    CHECK(!brk && head == nq, "  no POL note playing: the drain makes every block before the notes, as stock"); }
+  silence();
   printf("%d failures\n", fails);
   return fails != 0;
 }
