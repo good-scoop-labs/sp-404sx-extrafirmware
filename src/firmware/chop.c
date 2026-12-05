@@ -35,14 +35,6 @@
 #ifndef CHOP
 #define CHOP(n) __attribute__((noinline, section(".text.chop" #n)))   /* the factory test pages' vtable area (link.ld) */
 #endif
-#ifndef HEADBUF                   /* (PADPTR, Roland's pad -> PAD_INFO entry pointers: vari.c) */
-#define HEADBUF(p) ((unsigned char *)0x0C18B32C + (p) * 90684)          /* Roland: the pad's head buffer          */
-#define R_LOADPAD  ((int  (*)(unsigned char *buf, int pad))0x0C08AAEC)  /* open the pad's file, fill the buffer   */
-#define R_FILLHEAD ((void (*)(unsigned char *buf))0x0C08A8CC)           /* fill it again from the pad's points    */
-#define R_POSTMARK ((void (*)(int unused, int arg))0x0C0960C4)          /* post the MARK command (arg: 1 / 0)     */
-#endif
-#define HB_FILE  90152            /* head buffer: two file handles (< 0: nothing loaded) */
-#define HB_PAD   90168            /* head buffer: the pad whose PAD_INFO entry it is filled from */
 #define CHOP_MAGIC 0x43485031u    /* "CHP1" */
 #define CHOP_ARG   0x4348         /* our MARK command argument; Roland's are 1 (pressed) and 0 (released) */
 #define CHOP_MIN   2048           /* shortest slice, in 4-byte units (46 ms stereo, 93 ms mono) */
@@ -389,17 +381,12 @@ CHOP(load) static void chop_load_pad(int pad) {
    pad (their entries and files untouched) and loaded again by chop mode's steps when the bank gives them back.
    Everything runs in the sample task, one step per command: take the pads, then one pad's 3 pieces per step (one
    seek, 3 reads on the source's handle; POL notes seek before each read of theirs, chr_rseek). */
-#define HB_BASE 90144             /* head buffer: the head's end in the file (feeder +68) */
-#define HB_CNT  90164             /* head buffer: card pieces after the head (feeder +8) */
 #define POL_MAX 33
 #define PIECE   24576
 static const int pol_off[3] SECT(".rodata.chop") = { 4, 24580, 65548 };
 /* Where piece k of bank b's cache is: pad k / 3 of the bank ((k * 43) >> 7 for k < 33), skipping the source. 0 while
    Roland has that pad loaded (it may have written the buffer: sampling, a copy, a card load), until the step takes it
    back and refills. */
-#ifndef R_MEMCPY
-#define R_MEMCPY ((void *(*)(void *d, const void *s, int n))0x0C0F4004)   /* Roland's memcpy */
-#endif
 CHOP(polpiece) unsigned char *pol_piece(int b, int k) {
     int j = (k * 43) >> 7;
     unsigned char *h = HEADBUF(b * 12 + j + (j >= pol_c[b].src - 1 - b * 12));

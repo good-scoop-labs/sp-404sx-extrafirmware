@@ -1663,3 +1663,8 @@ is not declared (link.ld names it; nothing is placed in it).
 - Build folder: build.py compiles src/firmware into `build/` (gitignored): objects, vari.elf / vari.map, the section
   images, and ratio.c (`gen_ratio.py [folder]`); the host tests generate and include ratio.c from there too.
   src/firmware holds only source. `placement_poc.py` now takes the repo root.
+- roland.h: every Roland address, parameter id, button / LED id, page vtable address, Roland object offset and
+  `struct page` / `struct event` (and the four basic types they use) moved out of vari.c / chop.c into one header,
+  included first. The `#ifndef` groups the host tests override are moved whole. One order kept on purpose: PAD_E's
+  form depends on whether PADINFO is defined yet (in the firmware build it isn't: PADPTR), so PAD_E stays above both
+  PADINFO definitions. stubs.S keeps its own addresses (assembly; see the stubs step).
