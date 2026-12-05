@@ -55,6 +55,7 @@ docs/index.html               web patcher (GitHub Pages)
 docs/patcher-core.js          patch logic shared by the page and the Node check
 docs/extrafirmware-patch.js   release patch data (generated)
 src/firmware/                 vari.c and chop.c (C), stubs.S (entry stubs), link.ld, gen_ratio.py (knob table)
+build/                        build products: objects, vari.elf / vari.map, section images, ratio.c (gitignored)
 src/tools/build.py            builds sp404sx_up.bin from the official file and src/firmware, with safety checks
 src/tools/sp404fw.py          update container: unpack, pack, minimal-change repack (splice)
 src/tools/make_patch_data.py  writes docs/extrafirmware-patch.js from a build

@@ -1660,3 +1660,6 @@ is not declared (link.ld names it; nothing is placed in it).
   dropped. `POL_ASM` stays: it chooses the hand-written voice slot glue (build) over the C reference (host tests).
 - Tools in: `deadclosure.py`, `deaddata.py`, `placement_poc.py` (src/tools). `placement_poc.py` on the tree at this
   commit: 105 attributes stripped, 107 functions placed, 44 sections compared, 0 different.
+- Build folder: build.py compiles src/firmware into `build/` (gitignored): objects, vari.elf / vari.map, the section
+  images, and ratio.c (`gen_ratio.py [folder]`); the host tests generate and include ratio.c from there too.
+  src/firmware holds only source. `placement_poc.py` now takes the repo root.

@@ -8,14 +8,15 @@ maps ~135 section names onto the reclaimed areas by hand. This script shows the 
   * a linker script generated from a table "area -> functions in order" (taken here from the baseline build's map).
 It then compares every loaded section of the result with the baseline, byte for byte.
 
-usage: python3 placement_poc.py <src/firmware of a tree that has just been built with build.py> <empty work dir>
+usage: python3 placement_poc.py <a repo tree that has just been built with build.py> <empty work dir>
 Research tool; it changes nothing in the tree. Needs the same cross toolchain as build.py.
 """
 import fnmatch, os, re, shutil, subprocess, sys
 
 if len(sys.argv) != 3:
     sys.exit(__doc__)
-FW, WORK = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+ROOT, WORK = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+FW, BUILD = os.path.join(ROOT, 'src', 'firmware'), os.path.join(ROOT, 'build')   # source, build products
 os.makedirs(WORK, exist_ok=True)
 # build.py's CF + SIZE_FLAGS and its define
 CF = ('-m4-nofpu -mb -Os -ffreestanding -fno-pic -fno-builtin -nostdlib -fno-asynchronous-unwind-tables '
@@ -28,9 +29,9 @@ def run(cmd, cwd=WORK):
     return subprocess.run(cmd, cwd=cwd, check=True, capture_output=True, text=True).stdout
 
 
-for f in ('vari.elf', 'vari.map', 'ratio.o', 'stubs.o', 'link.ld'):
-    if not os.path.exists(os.path.join(FW, f)):
-        sys.exit(f'{f} missing in {FW}: run build.py there first')
+for f in ('vari.elf', 'vari.map', 'ratio.o', 'stubs.o'):
+    if not os.path.exists(os.path.join(BUILD, f)):
+        sys.exit(f'{f} missing in {BUILD}: run build.py first')
 # 1. the source without placement: preprocess, drop every section(".text...") attribute (noinline etc. stay)
 run([GCC, *CF, '-E', os.path.join(FW, 'vari.c'), '-o', os.path.join(WORK, 'vari.i')])
 src = open(os.path.join(WORK, 'vari.i')).read()
@@ -49,13 +50,13 @@ src = re.sub(r'section\s*\(\s*"([^"]*)"\s*(?:"([^"]*)")?\s*\)', strip, src)
 open(os.path.join(WORK, 'vari_f.i'), 'w').write(src)
 run([GCC, *CF, '-ffunction-sections', '-fpreprocessed', '-x', 'c', '-c', 'vari_f.i', '-o', 'vari_f.o'])
 for f in ('ratio.o', 'stubs.o'):
-    shutil.copy(os.path.join(FW, f), WORK)
+    shutil.copy(os.path.join(BUILD, f), WORK)
 # 2. the table: per output section of the baseline map, its input sections in order; C functions by address
 have = {l.split()[1] for l in run([OBJDUMP, '-h', 'vari_f.o']).splitlines()
         if len(l.split()) > 2 and l.split()[1].startswith('.text.')}
-funcs = [(int(f[0], 16), f[2]) for f in (l.split() for l in run([NM, '-n', os.path.join(FW, 'vari.elf')]).splitlines())
+funcs = [(int(f[0], 16), f[2]) for f in (l.split() for l in run([NM, '-n', os.path.join(BUILD, 'vari.elf')]).splitlines())
          if len(f) == 3 and f[1] in 'tT']
-mp = open(os.path.join(FW, 'vari.map')).read().splitlines()
+mp = open(os.path.join(BUILD, 'vari.map')).read().splitlines()
 ent, osec, i = {}, None, 0
 while i < len(mp):
     l = mp[i]
@@ -111,7 +112,7 @@ def sections(elf):
     return d
 
 
-base = os.path.join(FW, 'vari.elf')
+base = os.path.join(BUILD, 'vari.elf')
 n = bad = 0
 for s, size in sections(base).items():
     if not size: continue

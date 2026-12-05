@@ -1,6 +1,6 @@
 """SP-404SX/A EXTRAfirmware: release build.
 
-Compiles the firmware code in src/firmware (SH cross toolchain, see docs/DEVELOPMENT.md), places it into the
+Compiles the firmware code in src/firmware into build/ (SH cross toolchain, see docs/DEVELOPMENT.md), places it into the
 official SP-404SX system 1.07 image and writes a new sp404sx_up.bin. Every patch site is checked against the
 stock bytes first, and the result is checked before it is written:
   * the instructions we generate are all valid SH-2A (allow-list);
@@ -53,7 +53,8 @@ OFFICIAL_MD5 = '96a4e2622738acd48cbbbfc667ebcfe5'
 BASE = 0x0C080000
 CAVE, CAVE_END = 0x0C080400, 0x0C080800
 DUMP, DUMP_END = 0x0C089EF4, 0x0C08A360
-SRC = os.path.join(HERE, '..', 'firmware')
+SRC = os.path.join(HERE, '..', 'firmware')                 # the source
+BUILD = os.path.join(HERE, '..', '..', 'build')            # build products (gitignored)
 VT_SLOT, VT_OLD = 0x0C12F414, 0x0C0CC078
 DISP = 0x0C0CB5D4
 DISP_OLD = bytes.fromhex('4f22 2fa6 2f96 6a43 2f86 e407')
@@ -327,15 +328,16 @@ ALLOW = {'mov', 'mov.l', 'mov.w', 'mov.b', 'sts.l', 'lds.l', 'sts', 'lds', 'jsr'
          'neg', 'not', 'dt', 'movt', 'mova', 'addc', 'subc', 'negc', 'swap.w', 'swap.b', 'rotl', 'rotr', 'sett', 'clrt'}
 
 def run(cmd, **kw):
-    return subprocess.run(cmd, cwd=SRC, check=True, capture_output=True, text=True, **kw).stdout
+    return subprocess.run(cmd, cwd=BUILD, check=True, capture_output=True, text=True, **kw).stdout
 
 def compile_all():
-    run(['python3', 'gen_ratio.py'])
+    os.makedirs(BUILD, exist_ok=True)
+    run(['python3', os.path.join(SRC, 'gen_ratio.py')])
     stage = ['-DPOL_ASM']
-    for c in ('vari.c', 'ratio.c'):
-        run(['sh4-linux-gnu-gcc', *CF, *stage, '-c', c, '-o', c[:-2] + '.o'])
-    run(['sh4-linux-gnu-gcc', '-mb', *stage, '-c', 'stubs.S', '-o', 'stubs.o'])
-    run(['sh4-linux-gnu-ld', '-EB', '--no-warn-rwx-segments', '-z', 'noexecstack', '-T', 'link.ld',
+    for c in (os.path.join(SRC, 'vari.c'), 'ratio.c'):
+        run(['sh4-linux-gnu-gcc', *CF, *stage, '-c', c, '-o', os.path.basename(c)[:-2] + '.o'])
+    run(['sh4-linux-gnu-gcc', '-mb', *stage, '-c', os.path.join(SRC, 'stubs.S'), '-o', 'stubs.o'])
+    run(['sh4-linux-gnu-ld', '-EB', '--no-warn-rwx-segments', '-z', 'noexecstack', '-T', os.path.join(SRC, 'link.ld'),
          '-Map', 'vari.map', '-o', 'vari.elf', 'stubs.o', 'vari.o', 'ratio.o'])
     run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.entry', 'vari.elf', 'cave.bin'])
     run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.text', 'vari.elf', 'dump.bin'])
@@ -353,7 +355,7 @@ def compile_all():
     assert not run(['sh4-linux-gnu-nm', '-u', 'vari.elf']).strip(), 'undefined symbols'
     code = ('.entry', '.text', '.persist', '.helper', '.dev', '.vt', *('.' + n for n, *_ in EXTRA if n not in CHR_DATA))
     dis = run(['sh4-linux-gnu-objdump', '-d', *(x for s in code for x in ('-j', s)), 'vari.elf'])
-    rd = lambda n: open(os.path.join(SRC, n), 'rb').read()
+    rd = lambda n: open(os.path.join(BUILD, n), 'rb').read()
     extra = {n: rd(n + '.bin') for n, *_ in EXTRA}
     extra['vt'], extra['vtdata'] = rd('vt.bin'), rd('vtdata.bin')      # not EXTRA areas: placed and checked on their own
     return rd('cave.bin'), rd('dump.bin'), rd('persist.bin'), rd('wsp.bin'), rd('helper.bin'), rd('dev.bin'), extra, syms, dis
