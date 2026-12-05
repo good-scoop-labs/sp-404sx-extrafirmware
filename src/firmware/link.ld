@@ -45,6 +45,7 @@ MEMORY {
   /* the factory test mode's flash tests, around the 3 pool words the function before them loads (POOL_HOLES) */
   polf1 (rx) : ORIGIN = 0x0C0EFA3C, LENGTH = 0x5C
   polf2 (rx) : ORIGIN = 0x0C0EFAA4, LENGTH = 0x49C
+  polt (rx)  : ORIGIN = 0x0C0C02A8, LENGTH = 0x184  /* eight test page helpers and their pool, right after chopw (POOL_HOLES) */
   chopz (rx) : ORIGIN = 0x0C0BDC4C, LENGTH = 0x54   /* helpers called only from chrx / chry code */
   /* chop mode: the vtables, type information and texts of the 14 factory test pages (see VT in src/tools/build.py) */
   vt (rwx)   : ORIGIN = 0x0C12F6B0, LENGTH = 0xD0C
@@ -75,7 +76,7 @@ SECTIONS {
   .chrv : { *(.text.chrrelease) *(.text.choperase) *(.text.panvch) . = ALIGN(4); } > chrv
   .chrx : { *(.text.chrcheck) *(.text.chopconfirm) *(.text.chopcount) *(.text.panled) . = ALIGN(4); } > chrx
   .chry : { *(.text.chrrequest) *(.text.chrpagerefres) *(.text.choppolkept) . = ALIGN(4); } > chry
-  .chrw : { *(.text.choptick) *(.text.mutetick) *(.text.choppolserve) . = ALIGN(4); } > chrw
+  .chrw : { *(.text.choptick) *(.text.mutetick) *(.text.chrrseek) *(.text.chopreset) . = ALIGN(4); } > chrw
   .chrg : { *(.rodata.chr) . = ALIGN(4); *(.mutedata) . = ALIGN(4); } > chrg
   .mutea : { *(.text.panev) . = ALIGN(4); } > mutea
   .muteb : { *(.text.chopload) . = ALIGN(4); } > muteb
@@ -92,10 +93,10 @@ SECTIONS {
   .polq : { . = ALIGN(4); } > polq
   .polx1 : { *(.text.chropen) *(.text.chrmenu) . = ALIGN(4); } > polx1
   .polx2 : { *(.text.chrratio) *(.text.chopsum) . = ALIGN(4); } > polx2
+  .polt : { *(.text.chrrvio) *(.text.choppolserve) *(.text.chroff) . = ALIGN(4); } > polt
   .polf1 : { *(.text.fp) . = ALIGN(4); } > polf1
-  .polf2 : { *(.text.choppolstep) *(.text.choppolset) *(.text.choppolpiece) *(.text.panfill) *(.text.chopreset)
-             *(.text.chroff) . = ALIGN(4); } > polf2
-  .vt : { *(.text.chop*) *(.text.chrnote) *(.text.chopvalid) *(.text.chrload) *(.text.polstart) *(.text.choptabs) *(.text.chrpageevent) *(.text.choppoint) *(.text.chrtick) *(.text.chopstubs) *(.text.mutechoke) *(.text.polstubs) *(.text.chopat) *(.text.chopshut) *(.text.chrrseek) *(.text.chrcancel) *(.text.mutesave) *(.text.chrkeyof) *(.text.chrkeydown) *(.text.chopkept) *(.text.panpos) *(.text.chrfree) *(.text.chopslot) *(.text.chrpage) *(.text.chopmine) *(.text.mutedue) *(.text.chopknob) *(.text.chrsrcbank) *(.text.panopen) *(.text.chrxset) *(.text.chrpageenter) *(.text.muteclose) *(.text.choperase) *(.text.chopcpath) *(.text.chrholdclr) *(.text.chrfillbrk) *(.text.fillstub) . = ALIGN(4); } > vt
+  .polf2 : { *(.text.choppolstep) *(.text.choppolset) *(.text.choppolpiece) *(.text.panfill) . = ALIGN(4); } > polf2
+  .vt : { *(.text.chop*) *(.text.chrnote) *(.text.chopvalid) *(.text.chrload) *(.text.polstart) *(.text.choptabs) *(.text.chrpageevent) *(.text.choppoint) *(.text.chrtick) *(.text.chopstubs) *(.text.mutechoke) *(.text.polstubs) *(.text.chopat) *(.text.chopshut) *(.text.chrcancel) *(.text.mutesave) *(.text.chrkeyof) *(.text.chrkeydown) *(.text.chopkept) *(.text.panpos) *(.text.chrfree) *(.text.chopslot) *(.text.chrpage) *(.text.chopmine) *(.text.mutedue) *(.text.chopknob) *(.text.chrsrcbank) *(.text.panopen) *(.text.chrxset) *(.text.chrpageenter) *(.text.muteclose) *(.text.choperase) *(.text.chopcpath) *(.text.chrholdclr) *(.text.chrfillbrk) *(.text.fillstub) . = ALIGN(4); } > vt
   .vtdata : { vtdata_start = .; *(.rodata.chop) . = ALIGN(4); *(.chopdata) . = ALIGN(4); vtdata_end = .; } > vt
   .chrk : { *(.chrdata) . = ALIGN(4); } > chrk
   /* all cleared by the first tick past the UI guard (ram_lo .. ram_hi): chop mode's slots, speeds, resampler state,

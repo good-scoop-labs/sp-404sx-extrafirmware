@@ -1559,3 +1559,46 @@ build checks passed; rebuilds byte for byte; `CHROMA_STAGE=A` and `CHOP_STAGE=A`
   a long mono and a short stereo sample (LOOP on): they stop promptly; new notes during such a chord start on time;
   listen for new stutters or gaps (normal pads, patterns, MON, POL at octave 0 and +1); E2's checklist.
 - Hardware report on F (owner, 2026-12-05): good.
+
+## Chromatic poly, test build E3 (SHA-256 a38f80b807539bc8..., MD5 0eb7204e...; on hardware: see E3b)
+Reverse POL notes: each its own file position, cached pieces from RAM. On F. 16,715 program bytes changed; all build
+checks passed; rebuilds byte for byte; `CHROMA_STAGE=A` and `CHOP_STAGE=A` build too (no new hooks in A).
+- Traced: the reverse classes read with 0x0C0D2AD8(handle, dst, n) -> 0x0C0E476C -> the driver 0x0C0D845C: n a
+  multiple of 512; reads [pos + 512 - n, pos + 512) in file order (sectors from pos - (n/512 - 1) x 512), clipped at the
+  file start; then pos -= n. Refill 0x0C091F48: past the last piece, seek 0x0C0D2DD4(+80 - 512) and 512 B into the
+  buffer's end + 24,064 B before it (the 24 KB before the tail +80); else one 24 KB read, no seek (the shared position).
+  Start 0x0C092074 (state 0: the same plus piece 1 into buffer 1), buffer 1's load 0x0C0921CC, load at a point
+  0x0C092600 (seek +16 - 512, pieces m, m + 1; +16 = +80 - 24576 m, from 0x0C09267C). Roland's fill_head puts the tail
+  at head end + pieces x 24 KB, so reverse piece k = forward piece pieces - 1 - k: the cache needs no change. (20-bit
+  immediates are signed: 0xFFE00 = -512, 0xFA000 = -24576.)
+- rvio_stub on the 3 reverse read and 2 seek literals (0x0C092184 / 0x0C092440 / 0x0C09279C; 0x0C092188 / 0x0C092794;
+  r8 = feeder at every load; every seek call sets r6 = 0, checked by the build) -> chr_rvio(handle, dst or offset, n,
+  feeder), n = 0 a seek. A POL source's note (chr_vpos[voice], heap RAM): a seek sets its position; a read takes
+  [pos + 512 - n, pos + 512) from the cache (pol_serve, now by file offset and length inside one piece; forward reads
+  call it with their piece) or seeks the handle to its position and reads; pos -= n. Others: Roland's calls.
+- Space: chr_rvio 188 B, pol_serve +52 B. New reclaim, owner's choice: the factory test pages' eight helpers after
+  chopw, 0x0C0C02A8..0x0C0C042B with their pool (reached only through 33 words in the test pages' pools, each loaded
+  only from a test page area of ours; the pool loaded only by them and chopw). POOL_HOLES entry with no kept words
+  (loads from our areas don't count). Area polt (388 B). 408 B left.
+- Host tests: test_chop's file model gains Roland's reverse read; a model reverse note (start, refills, wrap, load at
+  a point): every buffer the right 24 KB, cached pieces without card reads; two reverse notes interleaved with a forward
+  note: each its own; during the cache's fill: right; MON and other pads: as stock (two interleaved: wrong, stock).
+- To check on hardware (E3): reverse POL chords (2..6 notes) of a long mono and a long stereo sample at octave 0, +1,
+  +2: clean, no wrong audio; reverse with LOOP on; a reverse note while POL is switched on (cache filling); reverse MON
+  and normal pads as before; forward POL and F's checks.
+- Hardware report on E3 (owner, 2026-12-05): 3 reverse POL notes of a long stereo sample play right, slightly late to
+  stop; 4 at the top of octave +2 stick. The cache held the source's first pieces; a reverse note plays its last
+  first, so it read the card throughout (and Roland's voice start refills a reverse pad itself, inside the start).
+
+## Chromatic poly, test build E3b (SHA-256 eab8a03e8def74fc..., MD5 4e4747cf...; works on hardware)
+E3 plus: with REVERSE on the source (PAD_INFO +20), the cache holds its last 33 pieces before the tail. 16,799 program
+bytes changed; all build checks passed; rebuilds byte for byte; `CHROMA_STAGE=A` and `CHOP_STAGE=A` build too.
+- pol_c gains first (0, or pieces - 33 with REVERSE): part of what the cache was read with, so toggling REVERSE or
+  another length starts it over; the fill seeks to head end + 24 KB x (first + k); pol_serve subtracts it.
+- Space: pol_step +68 B; chop_reset -> chrw, chr_off -> polt; 328 B left.
+- Host tests: test_chop (a reverse source caches pieces 28..60 of 61; its reverse note's first 33 pieces from RAM,
+  byte for byte, the rest from the card; a forward note of it; REVERSE off starts over; a short reverse source).
+- To check on hardware (E3b): 4..6 reverse POL notes at the top of octave +2 on a long stereo sample: they stop
+  promptly; 3 reverse notes: no lag; toggling REVERSE on the source while POL is on; forward POL as before; E3's
+  checklist.
+- Hardware report on E3b (owner, 2026-12-05): good.

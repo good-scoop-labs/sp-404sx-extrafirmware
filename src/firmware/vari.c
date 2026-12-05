@@ -106,8 +106,10 @@ struct pvoice chr_pv[MAXV] SECT(".vbss");
 unsigned char chr_pblk SECT(".vbss");
 /* A POL bank's cache (chop.c, test build E1): the source's card pieces in the bank's other 11 head buffers. Per bank:
    pieces filled, how many to fill, the source pad + 1 whose bank it took, taken (the 11 pads unloaded); what was
-   cached: the source's file handle, its head's end in the file, its number of card pieces. Heap RAM, cleared. */
-struct pcache { unsigned char n, lim, src, taken; int fd; u32 base, cnt; };
+   cached: the source's file handle, its head's end in the file, its number of card pieces; the first piece cached (0,
+   or with REVERSE on the source the last 33 before its tail: what its notes play first; test build E3b). Heap RAM,
+   cleared. */
+struct pcache { unsigned char n, lim, src, taken; int fd; u32 base, cnt; unsigned short first, spare; };
 struct pcache pol_c[10] SECT(".vbss");
 static int chop_find(int b);
 #define S0       64               /* semitone offset in pend / cur */
@@ -1146,9 +1148,9 @@ PAN(fill) int pan_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn
 /* rd_stub: the forward feeders' card read (Roland's 0x0C0D2A80(handle, buffer, bytes), f = the feeder). A POL
    source's note: its piece from the bank's cache if it holds it (chop.c, test build E2), else its own seek first. */
 #if !defined(CHOP_FULL) || CHOP_FULL
-int pol_serve(int b, void *f, void *dst);
+int pol_serve(int b, void *f, void *dst, u32 off, int n);
 #else
-#define pol_serve(b, f, dst) 0
+#define pol_serve(b, f, dst, off, n) 0
 #endif
 /* fill_stub, after each block Roland's block-fill drain 0x0C094DF4 makes (its loop runs until its queue is empty, and
    the sample task's main loop handles notes and releases only after it): when that was a POL note's block and the
@@ -1168,9 +1170,30 @@ CHR(fillbrk) int chr_fillbrk(unsigned pr) {
 }
 CHR(rread) int chr_rread(int fd, void *dst, int n, void *f) {
     int b = chr_srcbank(OBJ_I(f, O_PAD));
-    if (b >= 0 && POL(b) && pol_serve(b, f, dst)) return n;
+    if (b >= 0 && POL(b) && pol_serve(b, f, dst, OBJ_I(f, O_CARD) + 24576 * OBJ_I(f, O_CREAD), n)) return n;
     chr_rseek(f);
     return R_READ(fd, dst, n);
+}
+/* Test build E3: the reverse classes' seek 0x0C0D2DD4(handle, offset, 0, 0) and reverse read 0x0C0D2AD8(handle,
+   buffer, n), both through rvio_stub on their literals (f = the feeder; a seek comes as n = 0, its offset in dst).
+   Roland's reverse read reads [pos + 512 - n, pos + 512) and moves the file's one position back by n, which a POL
+   source's notes share. So a POL source's reverse note keeps its own position (chr_vpos, by voice): its seek only sets
+   it; its read takes those bytes from the cache, or seeks the handle to its position first and reads. Any other pad:
+   Roland's calls. */
+#ifndef R_RREAD
+#define R_RREAD  ((int  (*)(int, void *, int))0x0C0D2AD8)
+#endif
+u32 chr_vpos[MAXV] SECT(".vbss");
+CHR(rvio) int chr_rvio(int fd, void *dst, int n, void *f) {
+    int b = chr_srcbank(OBJ_I(f, O_PAD)), v = OBJ_I(f, O_VOICE);
+    u32 q;
+    if (b < 0 || !POL(b) || (unsigned)v >= MAXV) return n ? R_RREAD(fd, dst, n) : R_SEEK(fd, (int)dst, 0, 0);
+    q = chr_vpos[v];
+    if (!n) { chr_vpos[v] = (u32)dst; return 0; }
+    chr_vpos[v] = q - n;
+    if (pol_serve(b, f, dst, q + 512 - n, n)) return n;
+    R_SEEK(fd, (int)q, 0, 0);
+    return R_RREAD(fd, dst, n);
 }
 #ifndef PERSIST
 #define PERSIST __attribute__((section(".text.persist")))

@@ -51,6 +51,16 @@ static int tseek(int f, int off, int a, int w) { if (f < 1000 || f >= 1120) abor
 #define R_SEEK tseek
 #define R_MEMCPY memcpy
 static int opens[120];
+/* Roland's reverse read 0x0C0D2AD8 (driver 0x0C0D845C, as traced): the n bytes ending one sector past the position,
+   [pos + 512 - n, pos + 512), in file order; then pos -= n */
+static int rrd(int f, void *b, int n) {
+  unsigned char *d = b; int p = f - 1000;
+  if (f < 1000 || p >= 120 || !opens[p]) return -1;
+  creads++;
+  for (int i = 0; i < n; i++) d[i] = fbyte(p, hpos[p] + 512 - n + i);
+  hpos[p] -= n; return n;
+}
+#define R_RREAD rrd
 static int rd(int f, void *b, int n) {
   if (f >= 1000) {                                        /* the sample files: only while some buffer has it open */
     unsigned char *d = b; int p = f - 1000;
@@ -263,7 +273,7 @@ static int erased = -1; static void orig_erase(int pad) { erased = pad; }
    24576 x k) on the bank's pad k / 3, skipping the source, at +4 / +24580 / +65548 of its head buffer */
 static int cache_ok(int b, int src, int n) {
   static const int off[3] = { 4, 24580, 65548 };
-  unsigned base = *(unsigned *)(heads[src] + 90144);
+  unsigned base = *(unsigned *)(heads[src] + 90144) + 24576u * pol_c[b].first;   /* (reverse source: its last pieces) */
   if (pol_c[b].n != n) return 0;
   for (int k = 0; k < n; k++) {
     int j = k / 3, q = j + (j >= src % 12); unsigned char *a = heads[b * 12 + q] + off[k % 3];
@@ -284,6 +294,7 @@ static int fields_kept(int b, int src, unsigned char (*hs)[90684]) {
 static unsigned char hsnap[12][90684];
 static void pol_cache_tests(void);
 static void pol_serve_tests(void);
+static void pol_reverse_tests(void);
 /* bank C chromatic with source pad src (its fingerprint, else chromatic mode's tick turns it off), mode (8: POL) */
 static void chrb(int src, int mode) { chr_tab.b[2].src = src + 1; chr_tab.b[2].ch = 5; chr_tab.b[2].mode = mode; chr_tab.b[2].fp = pad_fp(src); chr_st.dirty = 1; }
 
@@ -685,6 +696,7 @@ int main(void) {
   CHECK(table_same() && no_resets() && handles_ok() && !refused, "at the end: Roland's table untouched, no entry reset, no handle left open or closed twice, no file open refused");
   pol_cache_tests();
   pol_serve_tests();
+  pol_reverse_tests();
   printf("%d failures\n", fails);
   return fails != 0;
 }
@@ -839,4 +851,93 @@ static void pol_serve_tests(void) {
     CHECK(ok && creads == c0 && hf(27) < 0 && handles_ok() && no_resets(), "  then pad 4 is taken back, the cache refilled: all from RAM"); }
   chr_tab.b[B].mode = 2; chr_st.dirty = 1; work(15);
   CHECK(own(27) && own(25) && own(24) && table_same() && handles_ok() && no_resets(), "POL off: pad 4 plays the copied sample, pad 2 the sampled one, the others their own");
+}
+
+/* ---- chromatic poly, test build E3: reverse notes. A reverse feeder as Roland's reverse classes use it (+24 voice,
+   +28 pad, +60 handle, +68 head end, +80 tail = head end + 24 KB x pieces, +8 pieces, +12 pieces read, +16 cursor),
+   its two 24 KB buffers; the calls go through the hook (rvio_stub -> chr_rvio; a seek as n = 0) */
+#define chr_rvseek(fd, off, f) chr_rvio(fd, (void *)(long)(off), 0, f)
+#define chr_rvread chr_rvio
+static int rf[2][32];
+static unsigned char rb[2][2][24576];
+static void rv_new(int v, int pad) {
+  memset(rf[v], 0, sizeof rf[v]);
+  rf[v][24 / 4] = v + 3; rf[v][28 / 4] = pad; rf[v][60 / 4] = hnd(pad);
+  rf[v][68 / 4] = *(int *)(heads[pad] + 90144); rf[v][8 / 4] = *(int *)(heads[pad] + 90164);
+  rf[v][80 / 4] = rf[v][68 / 4] + 24576 * rf[v][8 / 4];
+}
+static void rv_piece(int v, unsigned char *b) {          /* the seek to the tail and its first piece, 512 + 24064 */
+  chr_rvread(rf[v][15], b + 24064, 512, rf[v]); chr_rvread(rf[v][15], b, 24064, rf[v]); }
+static void rv_start(int v) {                            /* 0x0C092074, state 0: pieces 0 and 1 */
+  chr_rvseek(rf[v][15], rf[v][20] - 512, rf[v]); rv_piece(v, rb[v][0]); chr_rvread(rf[v][15], rb[v][1], 24576, rf[v]);
+  rf[v][12 / 4] += 2; }
+static int rv_refill(int v, int buf) {                   /* 0x0C091F48: the next piece, or the wrap to piece 0 */
+  if (rf[v][12 / 4] >= rf[v][8 / 4]) { chr_rvseek(rf[v][15], rf[v][20] - 512, rf[v]); rv_piece(v, rb[v][buf]); rf[v][12 / 4] = 1; return 0; }
+  chr_rvread(rf[v][15], rb[v][buf], 24576, rf[v]); return rf[v][12 / 4]++; }
+static void rv_load(int v, int m) {                      /* 0x0C092600 after the seek to a point: pieces m, m + 1 */
+  rf[v][16 / 4] = rf[v][20] - 24576 * m; rf[v][12 / 4] = m;
+  chr_rvseek(rf[v][15], rf[v][16 / 4] - 512, rf[v]); rv_piece(v, rb[v][0]); chr_rvread(rf[v][15], rb[v][1], 24576, rf[v]);
+  rf[v][12 / 4] += 2; }
+static int rv_is(int v, int buf, int k) {                /* buffer holds reverse piece k: the 24 KB before tail - 24 KB k */
+  unsigned a = (unsigned)rf[v][20] - 24576u * (k + 1);
+  for (int i = 0; i < 24576; i++) if (rb[v][buf][i] != fbyte(rf[v][28 / 4], a + i)) return 0;
+  return 1; }
+static void pol_reverse_tests(void) {
+  const int B = 2, S = 26;
+  { int ok = 1; for (unsigned x = 0; x < 99; x++) if (((x * 171) >> 9) != x / 3) ok = 0;
+    for (unsigned r = 0; r < 24576u * 33; r += 512) if ((((r >> 13) * 171) >> 9) != r / 24576) ok = 0;
+    CHECK(ok, "E3: piece of a cache offset: ((r >> 13) * 171) >> 9 = r / 24576 for every 512-byte step of 33 pieces"); }
+  new_card(); queued = 0; chrb(S, 10); work(15);
+  CHECK(cache_ok(B, S, 33), "(bank C POL, cache full: forward pieces 0..32 of 61)");
+  rv_new(0, S);
+  { int c0 = creads; rv_start(0);
+    CHECK(rv_is(0, 0, 0) && rv_is(0, 1, 1) && creads == c0 + 3, "a reverse note's start: pieces 0 and 1 before the tail, from the card (not cached)"); }
+  { int ok = 1, c0 = creads, k;
+    for (int i = 0; i < 59; i++) { k = rv_refill(0, i & 1); if (!rv_is(0, i & 1, k)) ok = 0; }
+    CHECK(ok && creads == c0 + 26, "  refills: pieces 2..60, each the right 24 KB; 2..27 from the card, 28..60 (= forward pieces 32..0) from RAM"); }
+  { int c0 = creads; rv_refill(0, 0); CHECK(rv_is(0, 0, 0) && creads == c0 + 2, "  the wrap (LOOP): piece 0 again, from the card"); }
+  { int c0 = creads; rv_load(0, 40); CHECK(rv_is(0, 0, 40) && rv_is(0, 1, 41) && creads == c0, "  a seek to a point (pieces 40, 41): from RAM"); }
+  /* two reverse notes interleaved, a forward note's reads and the cache's own fill between */
+  { int ok = 1; rv_new(0, S); rv_new(1, S); rv_start(0); fread_k(S, 2, *(unsigned *)(heads[S] + 90144), hnd(S)); rv_start(1);
+    if (!rv_is(0, 0, 0) || !rv_is(1, 1, 1)) ok = 0;
+    for (int i = 0; i < 40; i++) { int k0 = rv_refill(0, i & 1); fread_k(S, 40, *(unsigned *)(heads[S] + 90144), hnd(S));
+      int k1 = rv_refill(1, i & 1); if (!rv_is(0, i & 1, k0) || !rv_is(1, i & 1, k1)) ok = 0; }
+    CHECK(ok, "two reverse notes of the source interleaved, a forward note reading between: each gets its own pieces"); }
+  ((unsigned *)padinfo)[S * 8 + 2] += 8192; memcpy(snap, padinfo, sizeof snap); r_fillhead(heads[S]);
+  { int ok = 1; rv_new(0, S); rv_start(0);
+    for (int i = 0; i < 30; i++) { int k = rv_refill(0, i & 1); tick(); run_cmds(); if (!rv_is(0, i & 1, k)) ok = 0; }
+    CHECK(ok && pol_c[B].n > 0, "a reverse note while the cache fills (the fill reads the shared handle): its own pieces throughout"); }
+  work(15);
+  /* MON: Roland's calls as stock (one position for the file) */
+  chr_tab.b[B].mode = 2;
+  { rv_new(0, S); int c0 = creads; rv_start(0); int ok = rv_is(0, 0, 0) && rv_is(0, 1, 1);
+    for (int i = 0; i < 10; i++) { int k = rv_refill(0, i & 1); if (!rv_is(0, i & 1, k)) ok = 0; }
+    CHECK(ok && creads == c0 + 13, "a MON source's reverse note: Roland's seek and reads, all from the card, right"); }
+  { rv_new(0, S); rv_new(1, S); rv_start(0); rv_refill(0, 0); rv_refill(0, 1); rv_start(1); int k = rv_refill(0, 0);
+    CHECK(!rv_is(0, 0, k), "  (two of them interleaved get each other's pieces: stock, as POL did before E3)"); }
+  chr_tab.b[B].mode = 10;
+  { rv_new(0, 50); int c0 = creads; rv_start(0); int ok = rv_is(0, 0, 0) && rv_is(0, 1, 1);
+    for (int i = 0; i < 5; i++) { int k = rv_refill(0, i & 1); if (!rv_is(0, i & 1, k)) ok = 0; }
+    CHECK(ok && creads == c0 + 8, "another pad's reverse note: Roland's calls as stock"); }
+
+  /* ---- test build E3b: a reverse source caches its last 33 pieces (what its reverse notes play first) */
+  new_card(); queued = 0; padinfo[S * 32 + 20] = 1; memcpy(snap, padinfo, sizeof snap); chrb(S, 10); work(30);
+  CHECK(pol_c[B].first == 28 && cache_ok(B, S, 33), "E3b: REVERSE on the source: the cache holds forward pieces 28..60 (the 33 before the tail)");
+  rv_new(0, S);
+  { int c0 = creads, ok; rv_start(0); ok = rv_is(0, 0, 0) && rv_is(0, 1, 1);
+    for (int i = 0; i < 31; i++) { int k = rv_refill(0, i & 1); if (!rv_is(0, i & 1, k)) ok = 0; }
+    CHECK(ok && creads == c0, "  a reverse note: pieces 0..32 all from RAM, byte for byte, no card read");
+    c0 = creads; ok = 1;
+    for (int i = 0; i < 28; i++) { int k = rv_refill(0, i & 1); if (!rv_is(0, i & 1, k)) ok = 0; }
+    CHECK(ok && creads == c0 + 28, "  pieces 33..60 (forward 27..0) from the card, right"); }
+  { unsigned base = *(unsigned *)(heads[S] + 90144); int c0 = creads;
+    CHECK(fread_k(S, 0, base, hnd(S)) == 24576 && got_is(S, base) && creads == c0 + 1, "  a forward note of it: its first pieces from the card");
+    c0 = creads; CHECK(fread_k(S, 40, base, hnd(S)) == 24576 && got_is(S, base + 40 * 24576) && creads == c0, "  (piece 40, in the cached end: from RAM)"); }
+  padinfo[S * 32 + 20] = 0; memcpy(snap, padinfo, sizeof snap);
+  tick(); run_cmds();
+  CHECK(pol_c[B].first == 0 && pol_c[B].n == 3, "REVERSE turned off: the cache starts over from the head end");
+  work(12); CHECK(cache_ok(B, S, 33), "  and holds pieces 0..32 again");
+  padinfo[24 * 32 + 20] = 1; memcpy(snap, padinfo, sizeof snap); chrb(24, 10); work(30);
+  CHECK(pol_c[B].first == 0 && cache_ok(B, 24, 8), "a reverse source with 8 pieces: all 8 cached (first 0)");
+  padinfo[24 * 32 + 20] = 0; memcpy(snap, padinfo, sizeof snap);
 }

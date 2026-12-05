@@ -326,7 +326,10 @@ pan_lits_end:
    r8 = the pad's PAD_INFO entry, r9 pad, r10 kind, r13 vel as there, then on at 0x0C0849E2, whose epilogue pops this
    frame. rd_stub: the forward feeders' card read (their literal 0x0C091498, Roland's 0x0C0D2A80(handle, buffer,
    bytes), r8 = the feeder at all three loads): chr_rread(handle, buffer, bytes, feeder), which serves a POL source's
-   piece from its bank's cache or seeks and calls Roland's read; mach / macl kept for Roland's callers. */
+   piece from its bank's cache or seeks and calls Roland's read; mach / macl kept for Roland's callers.
+   rvio_stub (test build E3): the reverse classes' seek 0x0C0D2DD4(handle, offset, 0, 0) and reverse read
+   0x0C0D2AD8(handle, buffer, bytes) through their own literals, r8 = the feeder at every load: chr_rvio(handle,
+   buffer or offset, bytes (0: the seek, whose r6 is 0), feeder). Both stubs share rv_body. */
         .section .text.polstubs,"ax"
         .balign 2
 playns_stub:
@@ -349,12 +352,18 @@ playns_stub:
         jmp     @r0
         nop
 rd_stub:
+        mov.l   .Lc_rread,r0
+        bra     rv_body
+        mov     r8,r7
+rvio_stub:
+        mov.l   .Lc_rvio,r0
+        mov     r8,r7
+rv_body:
         sts.l   pr,@-r15
         sts.l   mach,@-r15
         sts.l   macl,@-r15
-        mov.l   .Lc_rread,r0
         jsr     @r0
-        mov     r8,r7
+        nop
         lds.l   @r15+,macl
         lds.l   @r15+,mach
         lds.l   @r15+,pr
@@ -399,8 +408,9 @@ pol_lits:
 .Lpadptr:       .long 0x0C17B14C
 .Lplay_on:      .long 0x0C0849E2
 .Lc_rread:      .long chr_rread
+.Lc_rvio:       .long chr_rvio
 pol_lits_end:
-        .global playns_stub, rd_stub, fill_stub, pol_lits, pol_lits_end
+        .global playns_stub, rd_stub, rvio_stub, fill_stub, pol_lits, pol_lits_end
 
 #ifdef POL_ASM
 /* ---- chromatic poly: chr_vfind, chr_vstop, chr_vstart by hand, following their C versions in vari.c (the host tests

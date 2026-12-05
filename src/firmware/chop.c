@@ -451,12 +451,13 @@ CHOP(polstep) static int pol_step(int act) {
     for (b = 0; b < 10; b++) {
         struct pcache *c = &pol_c[b];
         int s = chr_tab.b[b].src, bad = 0, fd = -1, want = 0;
-        u32 base = 0, cnt = 0;
+        u32 base = 0, cnt = 0, first = 0;
         if (s && POL(b) && chop_find(b) < 0) {
             const unsigned char *h = HEADBUF(s - 1);
             fd = *(const int *)(h + HB_FILE);
             base = *(const u32 *)(h + HB_BASE); cnt = *(const u32 *)(h + HB_CNT);
             want = fd >= 0 && cnt;
+            if (PAD_E(s - 1)[20] && cnt > POL_MAX) first = cnt - POL_MAX;   /* REVERSE: the pieces before the tail */
         }
         if (c->taken) {
             for (p = b * 12; p < b * 12 + 12; p++)
@@ -470,15 +471,15 @@ CHOP(polstep) static int pol_step(int act) {
             if (act) pol_set(b, s, 1);
             return 1;
         }
-        if (c->fd != fd || c->base != base || c->cnt != cnt) {
+        if (c->fd != fd || c->base != base || c->cnt != cnt || c->first != first) {
             if (!act) return 1;
-            c->fd = fd; c->base = base; c->cnt = cnt; c->n = 0;
+            c->fd = fd; c->base = base; c->cnt = cnt; c->first = (unsigned short)first; c->n = 0;
             c->lim = (unsigned char)(cnt < POL_MAX ? cnt : POL_MAX);
         }
         if (c->n < c->lim) {
             if (!act) return 1;
             k = c->n;
-            R_SEEK(fd, base + PIECE * k, 0, 0);
+            R_SEEK(fd, base + PIECE * (first + k), 0, 0);
             for (p = 0; p < 3 && k < c->lim; p++, k++) {
                 unsigned char *d = pol_piece(b, k);
                 if (!d || R_READ(fd, d, PIECE) != PIECE) { c->lim = (unsigned char)k; break; }
@@ -489,17 +490,21 @@ CHOP(polstep) static int pol_step(int act) {
     }
     return 0;
 }
-/* The forward feeders' card read (rd_stub -> chr_rread), a POL source's note: its next piece (feeder +12) copied from
-   the cache instead, if it is filled and read with the note's own file handle and head end (a note started before
-   the source's points were edited keeps reading the old points' data, the cache only until it starts over), and its
-   pad isn't Roland's again. 1: served. */
-CHOP(polserve) int pol_serve(int b, void *f, void *dst) {
+/* A POL source's note reads n bytes of its file from offset off (chr_rread: forward, a whole piece; chr_rvread:
+   reverse, a piece or part of one): copied from the cache instead, if they lie inside one filled piece, the note
+   reads with the cache's file handle and head end (a note started before the source's points were edited keeps
+   reading the old points' data, the cache only until it starts over), and the piece's pad isn't Roland's again.
+   The piece: r / 24576 = (r >> 13) / 3 = ((r >> 13) * 171) >> 9 for r < 33 pieces. 1: served. */
+CHOP(polserve) int pol_serve(int b, void *f, void *dst, u32 off, int n) {
     const struct pcache *c = &pol_c[b];
-    int k = OBJ_I(f, O_CREAD);
+    u32 r = off - c->base - (u32)PIECE * c->first;
+    int j;
     unsigned char *s;
-    if (!c->taken || k >= c->n || OBJ_I(f, O_HANDLE) != c->fd || (u32)OBJ_I(f, O_CARD) != c->base) return 0;
-    if (!(s = pol_piece(b, k))) return 0;
-    R_MEMCPY(dst, s, PIECE);
+    if (!c->taken || OBJ_I(f, O_HANDLE) != c->fd || (u32)OBJ_I(f, O_CARD) != c->base || r >= (u32)PIECE * c->n) return 0;
+    j = (int)(((r >> 13) * 171) >> 9);
+    r -= (u32)PIECE * j;
+    if (r + n > PIECE || !(s = pol_piece(b, j))) return 0;
+    R_MEMCPY(dst, s + r, n);
     return 1;
 }
 /* Roland's copy / exchange of a pad of a bank with a cache (either side): its cache emptied first (Roland loads the

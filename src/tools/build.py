@@ -151,7 +151,8 @@ EXTRA = (('midi', 0x0C0CDDDC, 0x0C0CDEE4, (0x0C12FD24, 0x0C12FD2C, 0x0C12FD34), 
          ('polk', 0x0C0BF7EC, 0x0C0BF800, None, None),
          # chromatic poly: the gaps between the kept pool words of a dead block (POOL_HOLE)
          ('polx1', 0x0C0BD85C, 0x0C0BD988, None, None), ('polx2', 0x0C0BD9B8, 0x0C0BDA98, None, None),
-         ('polf1', 0x0C0EFA3C, 0x0C0EFA98, None, None), ('polf2', 0x0C0EFAA4, 0x0C0EFF40, None, None))
+         ('polf1', 0x0C0EFA3C, 0x0C0EFA98, None, None), ('polf2', 0x0C0EFAA4, 0x0C0EFF40, None, None),
+         ('polt', 0x0C0C02A8, 0x0C0C042C, None, None))
 # Dead code whose literal pools live code still loads from (chromatic poly). Per block: its span, the only branches into
 # it (from other reclaimed areas), the only words that point into it (each loaded only from other reclaimed areas), the
 # pool words that code outside it loads (they stay byte for byte, checked again after patching like every byte outside
@@ -162,8 +163,18 @@ EXTRA = (('midi', 0x0C0CDDDC, 0x0C0CDEE4, (0x0C12FD24, 0x0C12FD2C, 0x0C12FD34), 
 #   (0x0C0EFE80) with its two helpers, reached only through the literals 0x0C0C040C / 0x0C0C0410 / 0x0C0C0414, which
 #   only chopw's code loads (CPageTestDevice's helpers); the function before it (0x0C0EF9C8..) loads 3 words of its
 #   first pool.
+# - 0x0C0C02A8..0x0C0C042B, right after chopw: eight helpers of the factory test pages (0x0C0C02A8, 0x0C0C02B4,
+#   0x0C0C036C, 0x0C0C0380, 0x0C0C038C, 0x0C0C03A8, 0x0C0C03C4, 0x0C0C03D0) and the literal pool they share with
+#   chopw's code (0x0C0C03DC..). Reached only through 33 words in the test pages' own pools, each loaded only from a
+#   test page area that is ours; its pool is loaded only by itself and by chopw (keep None: loads from our other areas
+#   don't count, and no word is kept).
 POOL_HOLES = (((0x0C0BD85C, 0x0C0BDA98), (0x0C0BDAA0,), (), ((0x0C0BD988, 48),), ('polx1', 'polx2')),
-              ((0x0C0EFA3C, 0x0C0EFF40), (), (0x0C0C040C, 0x0C0C0410, 0x0C0C0414), ((0x0C0EFA98, 12),), ('polf1', 'polf2')))
+              ((0x0C0EFA3C, 0x0C0EFF40), (), (0x0C0C040C, 0x0C0C0410, 0x0C0C0414), ((0x0C0EFA98, 12),), ('polf1', 'polf2')),
+              ((0x0C0C02A8, 0x0C0C042C), (),
+               (0x0C0CD324, 0x0C0CD338, 0x0C0CD718, 0x0C0CD728, 0x0C0CD950, 0x0C0CD954, 0x0C0CDA94, 0x0C0CDAC4, 0x0C0CDAD4,
+                0x0C0CDBE4, 0x0C0CDC08, 0x0C0CDC18, 0x0C0CDD4C, 0x0C0CDD74, 0x0C0CDD80, 0x0C0CE028, 0x0C0CE038, 0x0C0CE2E4,
+                0x0C0CE31C, 0x0C0CE328, 0x0C0CE330, 0x0C0CE334, 0x0C0CE3D0, 0x0C0CE3D8, 0x0C0CE508, 0x0C0CE530, 0x0C0CE540,
+                0x0C0CE794, 0x0C0CE7F4, 0x0C0CED74, 0x0C0CEDB4, 0x0C0CF220, 0x0C0CF23C), None, ('polt',)))
 HOLE_NAMES = tuple(n for *_, names in POOL_HOLES for n in names)
 # Helper blocks: (the only branches into the block, the span of test page methods they all come from (no constructor,
 # reached only through test vtables), the 4 bytes before the block or None for "after a pool word / rts / nop").
@@ -261,6 +272,13 @@ RD_PTR, RD_FN, RD_LOADS = 0x0C091498, 0x0C0D2A80, (0x0C091314, 0x0C0913C8, 0x0C0
 # bytes: pop r8..r13, gbr, mach, macl, pr, rts / pop r14) with the drain's frame as at the call; the drain's return
 # address on that frame tells the main loop's call (bsr at 0x0C095234, so pr = 0x0C095238) from the others
 FILL_PTR, FILL_FN, FILL_LOADS = 0x0C09511C, 0x0C096F2C, (0x0C094E18,)
+# The reverse classes' reverse read 0x0C0D2AD8 and seek 0x0C0D2DD4 through their own literals, r8 = the feeder at every
+# load (refill 0x0C091F48, start 0x0C092074, buffer 1's load 0x0C0921CC, load at a point 0x0C092600): -> rvio_stub
+# (test build E3; the seek's r6 is 0 at every load: its n)
+RV_READ, RV_SEEK = 0x0C0D2AD8, 0x0C0D2DD4
+RV_LITS = {0x0C092184: (RV_READ, (0x0C091F78, 0x0C092090)), 0x0C092440: (RV_READ, (0x0C0921DE,)),
+           0x0C09279C: (RV_READ, (0x0C092632,)),
+           0x0C092188: (RV_SEEK, (0x0C091F84, 0x0C0920B0, 0x0C092100, 0x0C092144)), 0x0C092794: (RV_SEEK, (0x0C09261A,))}
 DRAIN_FN, DRAIN_EXIT, DRAIN_MAIN_CALL = 0x0C094DF4, 0x0C094E5E, 0x0C095234
 DRAIN_PROLOGUE = bytes.fromhex('2fe6 4f22 4f12 4f02 4f13 2fd6 2fc6 2fb6 2fa6 2f96 2f86')
 DRAIN_EPILOGUE = bytes.fromhex('68f6 69f6 6af6 6bf6 6cf6 6df6 4f17 4f06 4f16 4f26 000b 6ef6')
@@ -502,9 +520,9 @@ def build(official):
             ld = const_loads_into(img, p, p + 4, [])
             assert ld and all(inother(a) and t == p for a, t in ld), f'loads of the pointer {p:#x}: {ld}'
         kept = set()
-        for a, t in const_loads_into(img, hlo, hhi, [(hlo, hhi)]):
+        for a, t in const_loads_into(img, hlo, hhi, [(hlo, hhi)] + (other if keep is None else [])):
             kept.update(range(t, t + (4 if img[a - BASE] >> 4 == 0xD else 2)))
-        assert kept == {x for k, n in keep for x in range(k, k + n)}, f'pool block {hlo:#x}: loaded words {sorted(kept)}'
+        assert kept == {x for k, n in keep or () for x in range(k, k + n)}, f'pool block {hlo:#x}: loaded words {sorted(kept)}'
         for n, lo, hi, slot, ret0 in EXTRA:
             if n in names:
                 assert hlo <= lo < hi <= hhi and not any(lo <= x < hi for x in kept) and lo % 4 == 0, f'{n} in the pool block'
@@ -638,6 +656,13 @@ def build(official):
     assert u32(img, FILL_PTR) == FILL_FN and sorted(a for a, _ in const_loads_into(img, FILL_PTR, FILL_PTR + 4, [])) == sorted(FILL_LOADS), \
         'block maker literal'
     assert img[DRAIN_FN - BASE:DRAIN_FN - BASE + len(DRAIN_PROLOGUE)] == DRAIN_PROLOGUE, 'drain prologue'
+    for lit, (fn, loads) in RV_LITS.items():                 # test build E3: the reverse classes' read / seek literals
+        assert u32(img, lit) == fn and sorted(a for a, _ in const_loads_into(img, lit, lit + 4, [])) == sorted(loads) and \
+            all(img[a - BASE] >> 4 == 0xD for a in loads), f'reverse literal {lit:#x}'
+        if fn == RV_SEEK:                                    # each seek call: mov #0,r7 and mov r7,r6 (rvio_stub: n = 0)
+            for a in loads:
+                near = [img[x - BASE:x - BASE + 2] for x in range(a - 6, a + 10, 2)]
+                assert bytes.fromhex('e700') in near and bytes.fromhex('6673') in near, f'reverse seek at {a:#x}: r6 = 0'
     assert img[DRAIN_EXIT - BASE:DRAIN_EXIT - BASE + len(DRAIN_EPILOGUE)] == DRAIN_EPILOGUE, 'drain epilogue'
     assert img[DRAIN_CALL[0] - BASE:DRAIN_CALL[0] - BASE + len(DRAIN_CALL[1])] == DRAIN_CALL[1], 'drain: the block maker call'
     bsr = (img[DRAIN_MAIN_CALL - BASE] << 8) | img[DRAIN_MAIN_CALL - BASE + 1]
@@ -734,6 +759,8 @@ def build(official):
     if CHR_POL:
         put32(new, RD_PTR, RD_FN, syms['rd_stub'])
         put32(new, FILL_PTR, FILL_FN, syms['fill_stub'])
+        for lit, (fn, _) in RV_LITS.items():
+            put32(new, lit, fn, syms['rvio_stub'])
     for lit in DUMP_LITS:
         put32(new, lit, DUMP, dump_ok)
     put32(new, VT_SLOT, VT_OLD, ev_stub)
@@ -766,7 +793,8 @@ def build(official):
             and not any(lo - BASE <= i < hi - BASE for lo, hi in ours)]
     assert not left, f'pointers into the reused test page method: {left}'
     hooks = {REQ_PTR: syms['req_stub'], PLAY_PTR: syms['play_stub'], REL_PTR: syms['rel_stub'], PEV_SLOT: syms['pev_stub'], NOTE_PTR: syms['note_stub'], GATE_PTR: syms['gate_stub'], GATE2_PTR: syms['gate2_stub'], HOLD_PTR: syms['hold_stub'], HOLD2_PTR: syms['hold_stub'], PMASK_PTR: syms['chr_playmask'], XCOPY_PTR: syms['xcopy_stub'], XEXCH_PTR: syms['xexch_stub'], PEN_SLOT: syms['pen_stub'], PREF_SLOT: syms['pref_stub'], PANE_SLOT: syms['pan_enter_stub'], PANR_SLOT: syms['pan_refresh_stub'],
-             **{lit: syms['vstart_stub'] for lit in VSTART_LITS}, **({RD_PTR: syms['rd_stub'], FILL_PTR: syms['fill_stub']} if CHR_POL else {}),
+             **{lit: syms['vstart_stub'] for lit in VSTART_LITS}, **({RD_PTR: syms['rd_stub'], FILL_PTR: syms['fill_stub'],
+                 **{lit: syms['rvio_stub'] for lit in RV_LITS}} if CHR_POL else {}),
              **{lit: stub for lit, (_, stub) in chop_hooks.items()}}   # planned entries
     # the vtable block: outside our areas only stock words (checked above: constructors' literals and literals of
     # dead test page code) and our hooks point into it
@@ -784,7 +812,7 @@ def build(official):
         assert not left, f'pointers into {n}: {left}'
     for site, _, new_op, old_lit, new_lit in LIT_MOVES:
         assert new[new_lit - BASE:new_lit - BASE + 4] == img[old_lit - BASE:old_lit - BASE + 4]
-    assert all(new[x - BASE] == img[x - BASE] for _, _, _, keep, _ in POOL_HOLES for k, m in keep for x in range(k, k + m)), \
+    assert all(new[x - BASE] == img[x - BASE] for _, _, _, keep, _ in POOL_HOLES for k, m in keep or () for x in range(k, k + m)), \
         'a kept pool word of a pool block changed'
 
     out, rewritten = sp404fw.splice(official, bytes(new))
@@ -805,7 +833,7 @@ def build(official):
                {a - BASE + 1 for a, _, _ in VERSION_TEXT} |
                set(range(VT - BASE, VT - BASE + len(vt))) | set(range(vtd - BASE, vtd - BASE + len(vtdata))) |
                {a - BASE + k for a in chop_hooks for k in range(4)} |
-               ({a - BASE + k for a in (RD_PTR, FILL_PTR) for k in range(4)} if CHR_POL else set()) |
+               ({a - BASE + k for a in (RD_PTR, FILL_PTR, *RV_LITS) for k in range(4)} if CHR_POL else set()) |
                set(range(HEAP_LO - BASE, HEAP_LO - BASE + 4)) |
                ({REVAL_SITE - BASE, REVAL_SITE - BASE + 1} if CHOP_FULL else set()))
     assert set(diff) <= allowed, [hex(BASE + d) for d in diff if d not in allowed]
