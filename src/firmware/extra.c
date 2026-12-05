@@ -30,6 +30,7 @@
 #include "feat/chroma.h"
 #include "feat/mute.h"
 #include "feat/pan.h"
+#include "feat/chop.h"
 #include "core/ui.c"
 #include "core/pages.c"
 #include "feat/vari.c"
