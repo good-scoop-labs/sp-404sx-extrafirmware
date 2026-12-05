@@ -158,13 +158,6 @@ int vari_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn orig) {
    pan at once). In the RAM taken from Roland's heap, after chop mode's slots (link.ld: .panram), cleared with the
    other tables there (chop_tick). */
 int pan_gl[MAXV][3] SECT(".panram");
-/* Forward feeders' card read (rd_stub, through their literal 0x0C091498; r8 = the feeder): two voices of one pad share
-   its file handle, and Roland reads on from the handle's position, so a POL source's feeder first seeks to its own next
-   chunk (+68 card part start, +12 chunks read, 24 KB each). Every other pad: Roland's read as it was. */
-NOINLINE void chr_rseek(void *fd) {
-    int b = chr_srcbank(OBJ_I(fd, O_PAD));
-    if (b >= 0 && POL(b)) R_SEEK(OBJ_I(fd, O_HANDLE), OBJ_I(fd, O_CARD) + 24576 * OBJ_I(fd, O_CREAD), 0, 0);
-}
 NOINLINE int pan_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn orig) {
     int c = OBJ_I(obj, O_CURSOR), r = vari_fill(obj, L, R, flag, frames, orig), pad = OBJ_I(obj, O_PAD),
         vi = OBJ_I(obj, O_VOICE), v, n, t0, t1, a0, a1, d0, d1, *a;
