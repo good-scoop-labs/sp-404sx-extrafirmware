@@ -1602,3 +1602,54 @@ bytes changed; all build checks passed; rebuilds byte for byte; `CHROMA_STAGE=A`
   promptly; 3 reverse notes: no lag; toggling REVERSE on the source while POL is on; forward POL as before; E3's
   checklist.
 - Hardware report on E3b (owner, 2026-12-05): good.
+
+## Restructure (branch restructure; steps 1 and 2 of the code arrangement: same file, byte for byte)
+The source and the build are rearranged without changing the firmware file. No hardware test: the hash is the proof.
+Every commit runs `sh src/tools/same.sh` (one line: `same`, or the builds that differ) and the host tests.
+
+### Baseline (main at 2949feb = poly test build E3b)
+Toolchain: sh4-linux-gnu GCC 13.3.0, binutils 2.42 (built from source on macOS), Python 3.12.3.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| default (E3b) | `4e4747cf12902ff4139f872aff5d2548` | `eab8a03e8def74fc1b9e28782c0872f92815012dccaebe9995c5de69d5e1b279` | 16,799 |
+| `CHOP_STAGE=A` | `d4df941905f85b1bb2a58bd69351e30d` | `552e339fec10dddf95a2b8fc805613f74937e468136222c91b19d60921e4b252` | 12,640 |
+| `CHROMA_STAGE=A` | `c9e616f4458ced37d071331b7b8133e0` | `d85d7174ac90e9d316b394a6026352ada14f4a98cb17333b2ff2bb99872b94b6` | 14,748 |
+
+Free bytes per link.ld area in the default build (size, used, free):
+
+| Area | Size | Used | Free | | Area | Size | Used | Free |
+|---|---|---|---|---|---|---|---|---|
+| cave | 1024 | 1020 | 4 | | chrs | 92 | 92 | 0 |
+| dump | 1132 | 1132 | 0 | | chru | 260 | 256 | 4 |
+| os | 440 | 424 | 16 | | chrv | 248 | 240 | 8 |
+| wsp | 172 | 164 | 8 | | chrw | 980 | 980 | 0 |
+| helper | 80 | 76 | 4 | | muted | 528 | 520 | 8 |
+| dev | 404 | 396 | 8 | | mutee | 472 | 472 | 0 |
+| midi | 264 | 264 | 0 | | pand | 336 | 336 | 0 |
+| led | 404 | 392 | 12 | | chopv | 280 | 272 | 8 |
+| chra | 320 | 316 | 4 | | chopw | 220 | 216 | 4 |
+| chrb | 156 | 156 | 0 | | chopm | 84 | 84 | 0 |
+| chrd | 768 | 720 | 48 | | chopy | 304 | 296 | 8 |
+| chrf | 332 | 332 | 0 | | chopz | 84 | 80 | 4 |
+| chrg | 232 | 228 | 4 | | polh | 48 | 40 | 8 |
+| chri | 224 | 216 | 8 | | polk | 20 | 20 | 0 |
+| chrk | 100 | 96 | 4 | | polx1 | 300 | 300 | 0 |
+| chrl | 180 | 172 | 8 | | polx2 | 224 | 224 | 0 |
+| chrm | 204 | 196 | 8 | | polf1 | 92 | 84 | 8 |
+| chrp | 72 | 72 | 0 | | polf2 | 1180 | 1152 | 28 |
+| chrq | 60 | 60 | 0 | | polt | 388 | 380 | 8 |
+| chrx | 464 | 464 | 0 | | vt code | 3184 | 3184 | 0 |
+| chry | 396 | 396 | 0 | | vt data | 156 | 84 | 72 |
+| mutea | 328 | 308 | 20 | | | | | |
+| muteb | 204 | 200 | 4 | | **total** | **17,440** | **17,112** | **328** |
+
+(The arrangement note's 408 B free was measured at E3; E3b took the difference.) The linker warns that region `polq`
+is not declared (link.ld names it; nothing is placed in it).
+
+- Host tests (`sh src/tests/run_tests.sh`): all pass, the three stage-A variants included.
+- `placement_poc.py` on the baseline: 105 section attributes stripped, 107 functions placed from the table, 44 loaded
+  sections compared, 0 different.
+- Owner's answers (2026-12-05): `CHOP_STAGE` / `CHROMA_STAGE` retired fully (build switches, the C conditionals, the
+  stage-A host tests), as the first commit; the placement table (1e) before the file cut (1d); DEVELOPMENT.md keeps
+  "How it works" and gets a generated "Patch sites" table.
