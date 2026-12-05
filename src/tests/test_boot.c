@@ -52,7 +52,7 @@ static int starts;
 static int count_playpad(int kind, int pad, int vel) { starts++; return 1; }
 #undef R_PLAYPAD
 #define R_PLAYPAD count_playpad
-#include "vari.c"
+#include "extra.c"
 #include "ratio.c"
 static unsigned mock_ratio_now(int pad) { return chr_ratio(pad, pad_ratio(pad)); }
 

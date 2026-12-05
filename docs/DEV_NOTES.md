@@ -1675,3 +1675,7 @@ is not declared (link.ld names it; nothing is placed in it).
   whose MEMORY block equals the old one area for area (44). A new check fails the build when an allocated input
   section of any object is in neither PLACEMENT nor the discard list (shown: chop_sum taken out -> "vari.o:
   .text.chop_sum is not in PLACEMENT"). `polq` is gone; the linker no longer warns.
+- File cut, step 1 (pure cut, today's order): vari.c becomes extra.c (the only C file compiled; header, roland.h,
+  NOINLINE / SECT) including, in the old order, feat/vari.h, chroma.h, mute.h, pan.h (each feature's state, as the
+  old state sections), feat/vari.c, chroma.c, mute.c, pan.c, core/audio.c (the pragma region, whole), core/store.c,
+  feat/chop.c (git mv of chop.c). Build products are named extra.o / extra.elf / extra.map; the tests include extra.c.

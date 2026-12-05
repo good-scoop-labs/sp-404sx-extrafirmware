@@ -41,7 +41,7 @@ static short knobs[3];
 #define PERSIST
 #define section(x) unused
 #include "mock_chr.h"
-#include "vari.c"
+#include "extra.c"
 static unsigned mock_ratio_now(int pad) { return chr_ratio(pad, pad_ratio(pad)); }
 #include "ratio.c"
 static void setpad(int p,unsigned len,int ch){ memset(padinfo+p*32,0,32); *(unsigned*)(padinfo+p*32+4)=len; padinfo[p*32+22]=ch; padinfo[p*32+21]=1; }

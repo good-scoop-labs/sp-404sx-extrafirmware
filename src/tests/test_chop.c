@@ -1,4 +1,4 @@
-/* Host test: chop mode (chop.c). vari.c is compiled for the PC against a model of the Roland parts chop mode leans
+/* Host test: chop mode (chop.c). extra.c is compiled for the PC against a model of the Roland parts chop mode leans
    on: the PAD_INFO table and the pointer table Roland reaches it through, the per-pad head buffers (file handles,
    the pad they are filled from, Roland's load / fill / close, and the PAD_INFO entry reset the close does by pad
    number), the MARK command (posted by the tick, handled in the "sample task"), Roland's delete / copy / exchange
@@ -146,7 +146,7 @@ static int mock_ui = 1;                                  /* the first page has b
 #undef R_STOPPAD
 #define R_PLAYING multi_playing
 #define R_STOPPAD multi_stop
-#include "vari.c"
+#include "extra.c"
 #include "ratio.c"
 static unsigned mock_ratio_now(int pad) { return chr_ratio(pad, pad_ratio(pad)); }
 

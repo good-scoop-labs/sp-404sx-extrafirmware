@@ -54,8 +54,8 @@ patch.py                      user patcher (Python, no packages)
 docs/index.html               web patcher (GitHub Pages)
 docs/patcher-core.js          patch logic shared by the page and the Node check
 docs/extrafirmware-patch.js   release patch data (generated)
-src/firmware/                 vari.c and chop.c (C), roland.h (Roland's addresses and ids), stubs.S (entry stubs), gen_ratio.py (knob table)
-build/                        build products: link.ld (from build.py's AREAS / PLACEMENT), objects, vari.elf, ratio.c, ...
+src/firmware/                 extra.c (the one C file compiled: includes core/ and feat/), roland.h (Roland's addresses and ids), stubs.S (entry stubs), gen_ratio.py (knob table)
+build/                        build products: link.ld (from build.py's AREAS / PLACEMENT), objects, extra.elf, ratio.c, ...
 src/tools/build.py            builds sp404sx_up.bin from the official file and src/firmware, with safety checks
 src/tools/sp404fw.py          update container: unpack, pack, minimal-change repack (splice)
 src/tools/make_patch_data.py  writes docs/extrafirmware-patch.js from a build
@@ -114,7 +114,7 @@ node src/tools/check_web_patch.js official/sp404sx_up.bin out/sp404sx_up.bin  # 
 python3 patch.py official/sp404sx_up.bin -o /tmp/p/sp404sx_up.bin && cmp /tmp/p/sp404sx_up.bin out/sp404sx_up.bin
 ```
 
-The host tests compile `vari.c` for the PC with Roland's functions replaced by mocks:
+The host tests compile `extra.c` for the PC with Roland's functions replaced by mocks:
 `test_resampler` (bit-exact against a reference), `test_stress` (randomized, sanitizers), `test_chroma` (chromatic mode), `test_persist`
 (`VARISPD.BIN` cases), `test_ui` (TIME/BPM page logic), `test_stream` (card streaming at high speeds),
 `test_mute` (mute group menu, choke, `MUTEGRP.BIN`), `test_pan` (pan menu, LEDs, `PAN.BIN`,

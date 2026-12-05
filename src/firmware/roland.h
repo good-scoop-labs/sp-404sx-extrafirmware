@@ -1,6 +1,6 @@
 /* SP-404SX/A EXTRAfirmware: Roland's side, once. Every address in Roland's official system 1.07 image (functions,
    variables, tables, page vtables), parameter id, button / LED id and object layout the code uses, and the two page
-   structures. Included first by extra.c's code (vari.c today).
+   structures. Included first by extra.c.
    The host tests replace whole groups with mocks: a group inside `#ifndef X` is skipped when the test defines X
    first (src/tests/mock_chr.h). Order matters in one place: PAD_E (pads and voices) picks its form by whether
    PADINFO is defined already, and PADINFO is defined further down (files), as it always was. */

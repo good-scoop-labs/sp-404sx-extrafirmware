@@ -30,11 +30,11 @@ def run(cmd, cwd=WORK):
     return subprocess.run(cmd, cwd=cwd, check=True, capture_output=True, text=True).stdout
 
 
-for f in ('vari.elf', 'vari.map', 'ratio.o', 'stubs.o'):
+for f in ('extra.elf', 'extra.map', 'ratio.o', 'stubs.o'):
     if not os.path.exists(os.path.join(BUILD, f)):
         sys.exit(f'{f} missing in {BUILD}: run build.py first')
 # 1. the source without placement: preprocess, drop every section(".text...") attribute (noinline etc. stay)
-run([GCC, *CF, '-E', os.path.join(FW, 'vari.c'), '-o', os.path.join(WORK, 'vari.i')])
+run([GCC, *CF, '-E', os.path.join(FW, 'extra.c'), '-o', os.path.join(WORK, 'vari.i')])
 src = open(os.path.join(WORK, 'vari.i')).read()
 stripped = 0
 
@@ -55,9 +55,9 @@ for f in ('ratio.o', 'stubs.o'):
 # 2. the table: per output section of the baseline map, its input sections in order; C functions by address
 have = {l.split()[1] for l in run([OBJDUMP, '-h', 'vari_f.o']).splitlines()
         if len(l.split()) > 2 and l.split()[1].startswith('.text.')}
-funcs = [(int(f[0], 16), f[2]) for f in (l.split() for l in run([NM, '-n', os.path.join(BUILD, 'vari.elf')]).splitlines())
+funcs = [(int(f[0], 16), f[2]) for f in (l.split() for l in run([NM, '-n', os.path.join(BUILD, 'extra.elf')]).splitlines())
          if len(f) == 3 and f[1] in 'tT']
-mp = open(os.path.join(BUILD, 'vari.map')).read().splitlines()
+mp = open(os.path.join(BUILD, 'extra.map')).read().splitlines()
 ent, osec, i = {}, None, 0
 while i < len(mp):
     l = mp[i]
@@ -89,7 +89,7 @@ for line in ld.splitlines():
         for k, (name, addr, size, obj) in enumerate(ent[o]):
             if k in used or not fnmatch.fnmatchcase(name, pat) or size == 0: continue
             used.add(k)
-            if obj == 'vari.o' and name.startswith('.text'):
+            if obj == 'extra.o' and name.startswith('.text'):
                 for a, fn in funcs:
                     if addr <= a < addr + size and '.text.' + fn in have:
                         new.append(f'*(.text.{fn})'); placed += 1
@@ -113,7 +113,7 @@ def sections(elf):
     return d
 
 
-base = os.path.join(BUILD, 'vari.elf')
+base = os.path.join(BUILD, 'extra.elf')
 n = bad = 0
 for s, size in sections(base).items():
     if not size: continue

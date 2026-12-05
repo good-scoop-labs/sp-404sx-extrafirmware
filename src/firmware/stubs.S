@@ -402,7 +402,7 @@ pol_lits_end:
         .global playns_stub, rd_stub, rvio_stub, fill_stub, pol_lits, pol_lits_end
 
 #ifdef POL_ASM
-/* ---- chromatic poly: chr_vfind, chr_vstop, chr_vstart by hand, following their C versions in vari.c (the host tests
+/* ---- chromatic poly: chr_vfind, chr_vstop, chr_vstart by hand, following their C versions in feat/ (the host tests
    run those). Called from C: r4..r7 arguments, r0 result, r8..r14 and pr kept, r1..r7, mach, macl free. */
         .section .text.polfind,"ax"
         .balign 2

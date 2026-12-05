@@ -1,5 +1,5 @@
 /* Host test: chromatic mode per bank (menu, MIDI channels, octaves, keys, MIDI notes, releases, loops, pages,
-   saving, pitch). Roland functions are replaced by mocks (mock_chr.h); vari.c is compiled for the PC. */
+   saving, pitch). Roland functions are replaced by mocks (mock_chr.h); extra.c is compiled for the PC. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,7 +43,7 @@ static void cl(int f){} static int cardok(void){return 1;}
 #define R_CLOSE cl
 #define R_CARDOK cardok
 #include "mock_chr.h"
-#include "vari.c"
+#include "extra.c"
 #include "ratio.c"
 static unsigned mock_ratio_now(int pad) { return chr_ratio(pad, pad_ratio(pad)); }
 

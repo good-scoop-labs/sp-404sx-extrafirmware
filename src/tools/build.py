@@ -260,7 +260,7 @@ VSTART_LITS = {0x0C0942A4: (0x0C094046, 0x0C0941D2), 0x0C0945C0: (0x0C09430C, 0x
 # the page is shown, and test mode is off (TEST_GATE). Everything else that points into the block is a literal of
 # test page code that is already known dead (the areas above).
 VT, VT_END = 0x0C12F6B0, 0x0C1303BC
-# Chromatic poly: the voice slot glue by hand (POL_ASM, stubs.S; the host tests use the C reference in vari.c).
+# Chromatic poly: the voice slot glue by hand (POL_ASM, stubs.S; the host tests use the C reference in feat/).
 # The forward feeders' card read 0x0C0D2A80(handle, buffer, bytes) through their own literal, loaded at three sites
 # (refill 0x0C0912C8, first load 0x0C0913A0, buffer 1's load 0x0C091464), r8 = the feeder at each: -> rd_stub (B)
 RD_PTR, RD_FN, RD_LOADS = 0x0C091498, 0x0C0D2A80, (0x0C091314, 0x0C0913C8, 0x0C091476)
@@ -412,7 +412,7 @@ def link_ld():
 CF = '-m4-nofpu -mb -Os -ffreestanding -fno-pic -fno-builtin -nostdlib -fno-asynchronous-unwind-tables -fno-jump-tables'.split()
 # Size flags (chromatic poly build B: the code space ran out): no tail calls (each one copied a whole epilogue), no
 # loop-invariant motion / loop header copying / code hoisting / if-conversion. They change only how the code is laid
-# out. vari.c builds its audio path (fills, resampler, pan) without them (#pragma GCC optimize), as before.
+# out. The C builds its audio path (fills, resampler, pan) without them (#pragma GCC optimize), as before.
 SIZE_FLAGS = '-fno-optimize-sibling-calls -fno-move-loop-invariants -fno-tree-ch -fno-code-hoisting -fno-if-conversion'.split()
 CF += SIZE_FLAGS
 CF += ['-ffunction-sections']                     # each function its own section: PLACEMENT puts it
@@ -433,35 +433,35 @@ def compile_all():
     run(['python3', os.path.join(SRC, 'gen_ratio.py')])
     stage = ['-DPOL_ASM']
     with open(os.path.join(BUILD, 'link.ld'), 'w') as f: f.write(link_ld())
-    for c in (os.path.join(SRC, 'vari.c'), 'ratio.c'):
+    for c in (os.path.join(SRC, 'extra.c'), 'ratio.c'):
         run(['sh4-linux-gnu-gcc', *CF, *stage, '-c', c, '-o', os.path.basename(c)[:-2] + '.o'])
     run(['sh4-linux-gnu-gcc', '-mb', *stage, '-c', os.path.join(SRC, 'stubs.S'), '-o', 'stubs.o'])
     # every allocated input section is in PLACEMENT (or discarded): no function lands anywhere by default
     pats = [placed(it) for _, _, items in PLACEMENT for it in items if placed(it)] + list(DISCARD)
-    for o in ('stubs.o', 'vari.o', 'ratio.o'):
+    for o in ('stubs.o', 'extra.o', 'ratio.o'):
         h = run(['sh4-linux-gnu-objdump', '-h', o]).splitlines()
         for i, l in enumerate(h):
             f = l.split()
             if len(f) == 7 and f[0].isdigit() and int(f[2], 16) and 'ALLOC' in h[i + 1]:
                 assert any(fnmatch.fnmatchcase(f[1], pt) for pt in pats), f'{o}: {f[1]} is not in PLACEMENT'
     run(['sh4-linux-gnu-ld', '-EB', '--no-warn-rwx-segments', '-z', 'noexecstack', '-T', 'link.ld',
-         '-Map', 'vari.map', '-o', 'vari.elf', 'stubs.o', 'vari.o', 'ratio.o'])
-    run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.entry', 'vari.elf', 'cave.bin'])
-    run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.text', 'vari.elf', 'dump.bin'])
+         '-Map', 'extra.map', '-o', 'extra.elf', 'stubs.o', 'extra.o', 'ratio.o'])
+    run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.entry', 'extra.elf', 'cave.bin'])
+    run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.text', 'extra.elf', 'dump.bin'])
     for sec in ('persist', 'wsp', 'helper', 'dev', 'vt', 'vtdata', *(n for n, *_ in EXTRA)):
-        run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.' + sec, 'vari.elf', sec + '.bin'])
+        run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.' + sec, 'extra.elf', sec + '.bin'])
     syms = {}
-    for line in run(['sh4-linux-gnu-nm', 'vari.elf']).splitlines():
+    for line in run(['sh4-linux-gnu-nm', 'extra.elf']).splitlines():
         a, t, n = line.split()
         syms[n] = int(a, 16)
     sizes = {}                                           # objects' sizes, for the checks on where they end
-    for line in run(['sh4-linux-gnu-nm', '-S', '--defined-only', 'vari.elf']).splitlines():
+    for line in run(['sh4-linux-gnu-nm', '-S', '--defined-only', 'extra.elf']).splitlines():
         f = line.split()
         if len(f) == 4: sizes[f[3]] = int(f[1], 16)
     syms['size'] = sizes
-    assert not run(['sh4-linux-gnu-nm', '-u', 'vari.elf']).strip(), 'undefined symbols'
+    assert not run(['sh4-linux-gnu-nm', '-u', 'extra.elf']).strip(), 'undefined symbols'
     code = ('.entry', '.text', '.persist', '.helper', '.dev', '.vt', *('.' + n for n, *_ in EXTRA if n not in CHR_DATA))
-    dis = run(['sh4-linux-gnu-objdump', '-d', *(x for s in code for x in ('-j', s)), 'vari.elf'])
+    dis = run(['sh4-linux-gnu-objdump', '-d', *(x for s in code for x in ('-j', s)), 'extra.elf'])
     rd = lambda n: open(os.path.join(BUILD, n), 'rb').read()
     extra = {n: rd(n + '.bin') for n, *_ in EXTRA}
     extra['vt'], extra['vtdata'] = rd('vt.bin'), rd('vtdata.bin')      # not EXTRA areas: placed and checked on their own

@@ -1,4 +1,4 @@
-/* SP-404SX/A EXTRAfirmware: chop mode (equal slices), included at the end of vari.c.
+/* SP-404SX/A EXTRAfirmware: chop mode (equal slices).
    SHIFT + MARK on the play page opens the mute group menu for the last pad played; in it CTRL 2 chooses OFF / EqL
    (equal slices) and CTRL 3 the number of slices, C 2 .. C12. REC blinks, and confirms: the pad's sample, between
    its start and end points, is cut into that many equal slices on pads 1..n of its bank (MARK closes the menu

@@ -1,5 +1,5 @@
 /* Host test: mute groups (SHIFT + MARK menu on the play page, CTRL 1 OFF / 1..10, MARK blinking, closing by MARK or
-   another pad / button, the edited pad playing, choke on every pad start). Roland functions are mocks; vari.c is
+   another pad / button, the edited pad playing, choke on every pad start). Roland functions are mocks; extra.c is
    compiled for the PC. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,7 +55,7 @@ static int multi_playpad(int kind, int pad, int vel){ started = pad; playing[pad
 #define R_PLAYING multi_playing
 #define R_STOPPAD multi_stop
 #define R_PLAYPAD multi_playpad
-#include "vari.c"
+#include "extra.c"
 #include "ratio.c"
 static unsigned mock_ratio_now(int pad) { return chr_ratio(pad, pad_ratio(pad)); }
 
