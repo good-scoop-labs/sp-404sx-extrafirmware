@@ -9,7 +9,8 @@ maps ~135 section names onto the reclaimed areas by hand. This script shows the 
 It then compares every loaded section of the result with the baseline, byte for byte.
 
 usage: python3 placement_poc.py <a repo tree that has just been built with build.py> <empty work dir>
-Research tool; it changes nothing in the tree. Needs the same cross toolchain as build.py.
+Research tool; it changes nothing in the tree. Needs the same cross toolchain as build.py. (Done since: build.py's
+AREAS / PLACEMENT tables generate build/link.ld; on today's tree there are no attributes left to strip.)
 """
 import fnmatch, os, re, shutil, subprocess, sys
 
@@ -72,7 +73,7 @@ while i < len(mp):
             ent[osec].append((l.strip(), int(m2.group(1), 16), int(m2.group(2), 16), m2.group(3))); i += 1
     i += 1
 # 3. the linker script: each `*(.text.x)` pattern of today's script becomes the functions that landed there
-ld = re.sub(r'\n\s+(\*\(\.text[^\n]*\} > )', r' \1', open(os.path.join(FW, 'link.ld')).read())
+ld = re.sub(r'\n\s+(\*\(\.text[^\n]*\} > )', r' \1', open(os.path.join(BUILD, 'link.ld')).read())
 out, placed = [], 0
 for line in ld.splitlines():
     m = re.match(r'^(\s*)(\.\w+) : \{ (.*)\} > (\w+)(.*)$', line)

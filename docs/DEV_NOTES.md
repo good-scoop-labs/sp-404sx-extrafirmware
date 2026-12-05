@@ -1668,3 +1668,10 @@ is not declared (link.ld names it; nothing is placed in it).
   included first. The `#ifndef` groups the host tests override are moved whole. One order kept on purpose: PAD_E's
   form depends on whether PADINFO is defined yet (in the firmware build it isn't: PADPTR), so PAD_E stays above both
   PADINFO definitions. stubs.S keeps its own addresses (assembly; see the stubs step).
+- Placement table (1e, before the file cut as decided): no section attribute on any function (CHR(x) / MUTE(x) /
+  CHOP(x) / PAN(x) became NOINLINE, the section-only MIDI / LED / DEV / CAVE / PERSIST went; every noinline stayed:
+  94 uses + the 9 written out); data keep their sections. `-ffunction-sections`; build.py's AREAS (name, span,
+  region attributes, kind of proof) and PLACEMENT (output section, area, contents in order) generate build/link.ld,
+  whose MEMORY block equals the old one area for area (44). A new check fails the build when an allocated input
+  section of any object is in neither PLACEMENT nor the discard list (shown: chop_sum taken out -> "vari.o:
+  .text.chop_sum is not in PLACEMENT"). `polq` is gone; the linker no longer warns.

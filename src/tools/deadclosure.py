@@ -10,7 +10,7 @@ part's position-independent calls (`mov.l off,rN; bsrf rN` and `mova; add r0,rN`
 A hit is a candidate by the same standard as build.py's checks, not a proof: each one still needs its entry
 (EXTRA / HELPER_BLOCKS / POOL_HOLES) and the checks that come with it.
 
-usage: python3 src/tools/deadclosure.py out/sp404sx_up.bin src/firmware/link.ld [-v]     (-v: who referenced what)
+usage: python3 src/tools/deadclosure.py out/sp404sx_up.bin build/link.ld [-v]     (-v: who referenced what)
 """
 import re, struct, sys, bisect
 

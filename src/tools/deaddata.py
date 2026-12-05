@@ -7,7 +7,7 @@ area that link.ld has taken (so nothing in a built image points to it any more).
 Candidates only: data can also be reached by an offset from an earlier object, so each block needs its neighbours
 read (what indexes the object before it, and how far) before it is used.
 
-usage: python3 src/tools/deaddata.py official/sp404sx_up.bin src/firmware/link.ld
+usage: python3 src/tools/deaddata.py official/sp404sx_up.bin build/link.ld
 """
 import re,struct,sys,bisect
 

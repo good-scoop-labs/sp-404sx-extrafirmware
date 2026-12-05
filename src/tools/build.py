@@ -43,7 +43,7 @@ Patches on top of stock 1.07 (addresses in the unpacked image, loaded at 0x0C080
 
 usage: python3 src/tools/build.py official/sp404sx_up.bin [-o out/sp404sx_up.bin]
 """
-import argparse, hashlib, os, struct, subprocess, sys
+import argparse, fnmatch, hashlib, os, struct, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import sp404fw
@@ -312,12 +312,110 @@ HEAP_LO, HEAP_HI = 0x0C138F50, 0x0CFA0000
 HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, literal) of the start / limit word's address
 CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
 CHR_DATA = ('chrk', 'chrg')                      # areas holding only chromatic tables, texts and state (no code)
+
+# ---- Where everything goes: two tables, from which build/link.ld is generated (nothing in the C source says where a
+# function goes). AREAS: every area we use, (name, start, end, linker region attributes, kind of proof); link.ld's
+# MEMORY block is made from it. The proof of each kind is the check of that name in build() (the details per area:
+# EXTRA, HELPER_BLOCKS, POOL_HOLES, POOL_SPANS, VT above).
+def _proof(n, slot):
+    if n in HOLE_NAMES: return 'pool hole'                      # gaps between the kept pool words of a dead block
+    if slot is None: return 'helper block'                      # helpers called only from dead test page code
+    return 'test page methods' + (', pool span' if n in POOL_SPANS else '')   # methods reached only via their slots
+AREAS = (('cave', CAVE, CAVE_END, 'rwx', 'free'),                            # free: above vector 255
+         ('dump', DUMP, DUMP_END, 'rx', 'debug dump'),                         # reclaimed hidden PAD_INFO debug dump
+         ('os', OSFN, OSFN_END, 'rx', 'unreferenced routine'),                 # unreferenced OS service routine
+         ('wsp', WSPFN, WSPFN_END, 'r', 'unreferenced routine'),               # unreferenced effects method
+         ('helper', HELPER_CODE, HELPER_END, 'rx', 'dead helper'),             # rest of the dead filename helper
+         ('dev', DEV, DEV_END, 'rx', 'test page method, pool head kept'),      # CPageTestDevice method 5
+         *((n, lo, hi, 'rw' if n in CHR_DATA else 'rx', _proof(n, slot)) for n, lo, hi, slot, _ in EXTRA),
+         ('vt', VT, VT_END, 'rwx', 'vtable block'),                            # the test pages' vtables, types, texts
+         ('chopram', CHOPRAM, CHOPRAM + CHOPRAM_LEN, 'rw', 'heap RAM'))        # taken from the bottom of Roland's heap
+# PLACEMENT: per output section (in link order), its area and what goes in, in order: a C function by name (its
+# section .text.<name> under -ffunction-sections; GCC's clones keep their suffix), an input section (".name": stubs.S's
+# sections, data), or a linker statement (ending in ";"). Each section ends 4-aligned unless it ends in a statement.
+A4 = '. = ALIGN(4);'
+PLACEMENT = (
+    ('.entry', 'cave', ('.entry', '.text.cavestubs', 'vari_display', 'vari_ev', '.rodata.cave', A4, '.cavedata', 'chr_play',
+                        '.text.polfind')),
+    ('.text', 'dump', ('run.constprop.0.isra.0', 'vari_fill', '.rodata', '.rodata.str*', 'chop_fits')),
+    ('.persist', 'os', ('resync', 'vari_tick')),
+    ('.wsp', 'wsp', ('.rodata.wsp',)),
+    ('.helper', 'helper', ('.text.helper', 'chop_live')),
+    ('.midi', 'midi', ('chr_show', 'chop_open')),
+    ('.led', 'led', ('chr_knob',)),
+    ('.dev', 'dev', ('base_bpm', 'cur_pad', 'show_bpm', 'pad_ratio')),
+    ('.chra', 'chra', ('chop_xop',)),
+    ('.chrb', 'chrb', ('tab_load',)),
+    ('.chrd', 'chrd', ('mute_page_event', 'chop_pend')),
+    ('.chrf', 'chrf', ('.text.panstubs', '.text.polstop', 'chr_stop')),
+    ('.chri', 'chri', ('chop_set',)),
+    ('.chrl', 'chrl', ('file_io',)),
+    ('.chrm', 'chrm', ('tm_rate', 'stream_refill', 'ctrl3')),
+    ('.chrp', 'chrp', ('chr_gate', 'chr_gate2')),
+    ('.chrq', 'chrq', ('show_num',)),
+    ('.chrs', 'chrs', ('chr_used',)),
+    ('.chru', 'chru', ('.text.chrstubs', 'chop_plan')),
+    ('.chrv', 'chrv', ('chr_release', 'chop_erase', 'pan_channels')),
+    ('.chrx', 'chrx', ('chr_check', 'chop_confirm', 'chop_count', 'pan_led')),
+    ('.chry', 'chry', ('chr_request', 'chr_page_refresh', 'pol_kept')),
+    ('.chrw', 'chrw', ('chop_tick', 'mute_tick', 'chr_rseek', 'chop_reset')),
+    ('.chrg', 'chrg', ('.rodata.chr', A4, '.mutedata')),
+    ('.mutea', 'mutea', ('pan_event',)),
+    ('.muteb', 'muteb', ('chop_load_pad',)),
+    ('.muted', 'muted', ('vari_show', 'chop_cmd', 'chr_playmask', 'chop_unload')),
+    ('.mutee', 'mutee', ('.rodata.mute', 'chop_apply', 'mute_page_refresh')),
+    ('.pand', 'pand', ('chr_menu_ev', 'chr_padkey', 'chr_holdget', 'chr_save')),
+    ('.chopv', 'chopv', ('vari_xop',)),
+    ('.chopm', 'chopm', ('pan_show',)),
+    ('.chopy', 'chopy', ('.text.chrstubs2', 'chr_rread')),
+    ('.chopz', 'chopz', ('pad_fp',)),
+    ('.chopw', 'chopw', ('vari_event',)),
+    ('.polh', 'polh', ('chop_isopen',)),
+    ('.polk', 'polk', ('chr_bankof',)),
+    ('.polx1', 'polx1', ('chr_open', 'chr_menu')),
+    ('.polx2', 'polx2', ('chr_vratio', 'chop_sum')),
+    ('.polt', 'polt', ('chr_rvio', 'pol_serve', 'chr_off')),
+    ('.polf1', 'polf1', ('vari_save',)),
+    ('.polf2', 'polf2', ('pol_step', 'pol_set', 'pol_piece', 'pan_fill')),
+    ('.vt', 'vt', ('.text.chopstubs', 'chop_find', 'chop_at', 'chop_slot', 'chop_knob', 'mute_show', 'chop_tabs', 'chop_valid',
+                   'chop_kept.constprop.0', 'chop_shut', 'chop_repoint', 'chop_cpath', 'chr_note', 'chr_load', '.text.polstart',
+                   'chr_page_event', 'chr_tick', 'mute_choke', '.text.polstubs', 'chr_cancel.isra.0', 'tab_save', 'chr_keyof',
+                   'chr_keydown', 'pan_pos', 'chr_free', 'chr_page', 'due', 'chr_srcbank', 'pan_open', 'vari_xset',
+                   'chr_page_enter', 'mute_close', 'chr_holdclr', 'chr_fillbrk', '.text.fillstub')),
+    ('.vtdata', 'vt', ('vtdata_start = .;', '.rodata.chop', A4, '.chopdata', A4, 'vtdata_end = .;')),
+    ('.chrk', 'chrk', ('.chrdata',)),
+    # all cleared by the first tick past the UI guard (ram_lo .. ram_hi): chop mode's slots, speeds, resampler state,
+    # pan, pan glide
+    ('.chopram (NOLOAD)', 'chopram', ('ram_lo = .;', '.chopram', A4, '.vbss', A4, '.pandata', A4, '.panram', A4,
+                                      'ram_hi = .;')))
+DISCARD = ('.comment', '.note*', '.eh_frame*', '.data*', '.bss*')
+
+def placed(item):
+    """The input section pattern a PLACEMENT item stands for (None: a linker statement)."""
+    return None if item.endswith(';') else item if item.startswith('.') else '.text.' + item
+
+def link_ld():
+    """build/link.ld, from AREAS and PLACEMENT."""
+    names = [a[0] for a in AREAS]
+    assert len(set(names)) == len(names) and all(r in names for _, r, _ in PLACEMENT), 'PLACEMENT names an unknown area'
+    out = ['/* generated by src/tools/build.py from AREAS and PLACEMENT: do not edit */', 'OUTPUT_FORMAT("elf32-shbig-linux")',
+           'ENTRY(_start)', 'MEMORY {']
+    out += [f'  {n} ({attr}) : ORIGIN = {lo:#010X}, LENGTH = {hi - lo:#X}   /* {kind} */'.replace('0X', '0x')
+            for n, lo, hi, attr, kind in AREAS]
+    out += ['}', 'SECTIONS {']
+    for sec, region, items in PLACEMENT:
+        body = [it if placed(it) is None else f'*({placed(it)})' for it in items]
+        if not items or not items[-1].endswith(';'): body.append(A4)
+        out.append(f'  {sec} : {{ {" ".join(body)} }} > {region}')
+    out += ['  /DISCARD/ : { ' + ' '.join(f'*({d})' for d in DISCARD) + ' }', '}']
+    return '\n'.join(out) + '\n'
 CF = '-m4-nofpu -mb -Os -ffreestanding -fno-pic -fno-builtin -nostdlib -fno-asynchronous-unwind-tables -fno-jump-tables'.split()
 # Size flags (chromatic poly build B: the code space ran out): no tail calls (each one copied a whole epilogue), no
 # loop-invariant motion / loop header copying / code hoisting / if-conversion. They change only how the code is laid
 # out. vari.c builds its audio path (fills, resampler, pan) without them (#pragma GCC optimize), as before.
 SIZE_FLAGS = '-fno-optimize-sibling-calls -fno-move-loop-invariants -fno-tree-ch -fno-code-hoisting -fno-if-conversion'.split()
 CF += SIZE_FLAGS
+CF += ['-ffunction-sections']                     # each function its own section: PLACEMENT puts it
 
 DENY = {'pref', 'movca.l', 'ocbi', 'ocbp', 'ocbwb', 'ldtlb', 'icbi', 'prefi', 'synco', 'movli.l', 'movco.l',
         'fschg', 'frchg', 'fsca', 'fsrra', 'ftrv', 'fipr', 'clrs', 'sets', 'movua.l'}
@@ -334,10 +432,19 @@ def compile_all():
     os.makedirs(BUILD, exist_ok=True)
     run(['python3', os.path.join(SRC, 'gen_ratio.py')])
     stage = ['-DPOL_ASM']
+    with open(os.path.join(BUILD, 'link.ld'), 'w') as f: f.write(link_ld())
     for c in (os.path.join(SRC, 'vari.c'), 'ratio.c'):
         run(['sh4-linux-gnu-gcc', *CF, *stage, '-c', c, '-o', os.path.basename(c)[:-2] + '.o'])
     run(['sh4-linux-gnu-gcc', '-mb', *stage, '-c', os.path.join(SRC, 'stubs.S'), '-o', 'stubs.o'])
-    run(['sh4-linux-gnu-ld', '-EB', '--no-warn-rwx-segments', '-z', 'noexecstack', '-T', os.path.join(SRC, 'link.ld'),
+    # every allocated input section is in PLACEMENT (or discarded): no function lands anywhere by default
+    pats = [placed(it) for _, _, items in PLACEMENT for it in items if placed(it)] + list(DISCARD)
+    for o in ('stubs.o', 'vari.o', 'ratio.o'):
+        h = run(['sh4-linux-gnu-objdump', '-h', o]).splitlines()
+        for i, l in enumerate(h):
+            f = l.split()
+            if len(f) == 7 and f[0].isdigit() and int(f[2], 16) and 'ALLOC' in h[i + 1]:
+                assert any(fnmatch.fnmatchcase(f[1], pt) for pt in pats), f'{o}: {f[1]} is not in PLACEMENT'
+    run(['sh4-linux-gnu-ld', '-EB', '--no-warn-rwx-segments', '-z', 'noexecstack', '-T', 'link.ld',
          '-Map', 'vari.map', '-o', 'vari.elf', 'stubs.o', 'vari.o', 'ratio.o'])
     run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.entry', 'vari.elf', 'cave.bin'])
     run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.text', 'vari.elf', 'dump.bin'])
