@@ -37,5 +37,6 @@
 #include "feat/mute.c"
 #include "feat/pan.c"
 #include "core/audio.c"
+#include "core/voice.c"
 #include "core/store.c"
 #include "feat/chop.c"

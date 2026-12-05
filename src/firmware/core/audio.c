@@ -158,28 +158,6 @@ int vari_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn orig) {
    pan at once). In the RAM taken from Roland's heap, after chop mode's slots (link.ld: .panram), cleared with the
    other tables there (chop_tick). */
 int pan_gl[MAXV][3] SECT(".panram");
-/* Voice start (vstart_stub, Roland's 0x0C0963AC with r5 = the pad's channels): the channels to start it with. */
-NOINLINE int pan_channels(int ch, int pad) {
-    return ch == 1 && (unsigned)pad < 120 && pan_tab.v[pad] ? 2 : ch;
-}
-/* Every voice start (vstart_stub: channels, pad, feeder, Roland's return address), before its first blocks are made: a
-   fresh start (from play_pad, 0x0C093FB8) takes the tag chr_play left for its pad (the note's pitch, its key) or none;
-   restarts (loops, MARK's point edits, FWD / BWD) keep the voice's tag. Then pan's channel count. */
-#ifndef POL_ASM
-NOINLINE int chr_vstart(int ch, int pad, void *fd, u32 ret) {
-    int v = OBJ_I(fd, O_VOICE);
-    struct pvoice *t, *w;
-    if (ret == VS_FRESH && (unsigned)v < MAXV) {
-        t = &chr_pv[v];
-        t->pad = 0;
-        if (chr_st.tpad == pad + 1) {               /* a key moves to this note (its release stops this one) */
-            if (chr_st.tkey < KEY_MIDI) for (w = chr_pv; w < chr_pv + MAXV; w++) if (w->key == chr_st.tkey) w->key = 0;
-            t->pad = chr_st.tpad; t->pitch = chr_st.tpitch; t->key = chr_st.tkey; chr_st.tpad = 0;
-        }
-    }
-    return pan_channels(ch, pad);
-}
-#endif
 /* Forward feeders' card read (rd_stub, through their literal 0x0C091498; r8 = the feeder): two voices of one pad share
    its file handle, and Roland reads on from the handle's position, so a POL source's feeder first seeks to its own next
    chunk (+68 card part start, +12 chunks read, 24 KB each). Every other pad: Roland's read as it was. */
