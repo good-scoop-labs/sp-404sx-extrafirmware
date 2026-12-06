@@ -38,6 +38,11 @@ unsigned char chr_pblk SECT(".vbss");
    cleared. */
 struct pcache { unsigned char n, lim, src, taken; int fd; u32 base, cnt; unsigned short first, spare; };
 struct pcache pol_c[10] SECT(".vbss");
+static int pol_step(int act);                       /* (feat/poly.c) */
+static int pol_kept(int pad);
+/* Roland's copy / exchange of a pad of a bank with a cache (either side): its cache emptied first (Roland loads the
+   pads it touched afterwards; the steps take them back and fill it again). */
+#define pol_drop(pad) do { if ((unsigned)(pad) < 120) pol_c[chr_bankof(pad)].n = 0; } while (0)
 static int chop_find(int b);
 #define S0       64               /* semitone offset in pend / cur */
 #define S_MAX    35               /* highest semitone (just under 8x) */
