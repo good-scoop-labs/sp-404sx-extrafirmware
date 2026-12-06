@@ -1693,3 +1693,21 @@ is not declared (link.ld names it; nothing is placed in it).
     use chop's statics and its two texts, which can't move without reordering .rodata.chr); the POL state (pol_c,
     chr_pv, chr_pblk, chr_lastp) stays in feat/chroma.h (its order in .vbss); each feature's own tick (vari_tick,
     chr_tick, mute_tick) stays with the settings code in core/store.c until the dispatchers (N3).
+- Hook table (1f): build.py's patch sites are rows of HOOKS (name, kind, sites with their exact load sites, stock
+  value, stub or value written, feature, why it can't run before the card update check, and per row: the bytes
+  expected at each load, "only these words hold the stock value", "no branch to it", one named check for the odd
+  ones: the drain's frame, HOLD's macl, the reverse seeks' r6, play_pad's prologue, the heap bounds, the bsr's
+  callers, the test page gate, the version number). check_hooks / apply_hooks replace the code written per site;
+  the area checks are untouched. Same strength, compared on this build: the set of bytes allowed to change (17,338)
+  and the planned entries of the pointer checks (32) are identical to the old build.py's. One reorder: the two
+  literal moves are applied after the dump area is written, so the moved constant is copied from the stock image.
+  The table "Patch sites" in DEVELOPMENT.md is written by `build.py --sites`.
+  Deliberately wrong rows stop the build:
+  - literal (MARK command handler, stock + 4): `0xc08f78c holds 0xc088d78, not 0xc088d7c`
+  - slot (play page event, stock + 4): `0xc12e060 holds 0xc0c5384, not 0xc0c5388`
+  - bsr (PAD_INFO save's table check, `bf14 0009`): `0xc089e1a is not the expected code`
+  - literal, a load site missing (forward card read): the three loads listed
+  - literal, wrong call after the load (pad copy worker, `430b`): `the code at its load 0xc088bd2 (+2: 430b)`
+  Open: rows marked "task not traced" (PAD_INFO load, play request, pad release, note handler, both MIDI gates, the
+  PAD_INFO save's bsr) carry the reason their code is harmless early, not which task runs them. The FAT open's
+  lookup (isopen_stub) may run before the update check; it returns Roland's answer while chop_st.guard is 0.

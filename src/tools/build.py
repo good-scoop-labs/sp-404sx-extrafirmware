@@ -313,6 +313,228 @@ HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, lite
 CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
 CHR_DATA = ('chrk', 'chrg')                      # areas holding only chromatic tables, texts and state (no code)
 
+# ---- Patch sites: one row each, read by the generic checks and patches in build() (and printed into DEVELOPMENT.md by
+# --sites). Fields: name; kind (literal: a pool word Roland's code loads and calls through; slot: a vtable slot;
+# word: a data word; bsr; insn: one instruction; move: a literal moved and its load retargeted; code: bytes replaced);
+# sites: {address: its exact pc-relative load sites, or None: not checked}; stock: the value there now; to: the stub
+# (symbol) or value written; feature; why: why it can't run before the card update check (DEV_NOTES "Power-on order":
+# everything of ours must run after it, or be harmless before it). Optional: at: bytes expected at each load site
+# ((offset, hex) or (0, 'movl'); a dict per load site), only: the stock value is held by these aligned words and no
+# others (True: the sites), nobranch: no branch to stock + (lo, hi), check: (function of the stock image, message),
+# planned (default True): among the planned entries the pointer checks after patching accept, ctx: (offset, hex) the
+# stock bytes around an insn, old / new: an insn's halfwords or a move's ops and literals.
+def _hold2(img):          # release-all: its literal is loaded once into r2, kept in macl, called at four sites
+    return img[HOLD2_MACL - BASE:HOLD2_MACL - BASE + 2] == bytes.fromhex('421a') and \
+        all(img[a - BASE:a - BASE + 8] == bytes.fromhex('011a 6583 410b e426') for a in HOLD2_CALLS)
+def _drain(img):          # the drain's frame (pr 36 bytes above r15 at the call), its epilogue, the main loop's bsr to it
+    bsr = (img[DRAIN_MAIN_CALL - BASE] << 8) | img[DRAIN_MAIN_CALL - BASE + 1]
+    d = bsr & 0xFFF; d = d - 0x1000 if d & 0x800 else d
+    return img[DRAIN_FN - BASE:DRAIN_FN - BASE + len(DRAIN_PROLOGUE)] == DRAIN_PROLOGUE and \
+        img[DRAIN_EXIT - BASE:DRAIN_EXIT - BASE + len(DRAIN_EPILOGUE)] == DRAIN_EPILOGUE and \
+        img[DRAIN_CALL[0] - BASE:DRAIN_CALL[0] - BASE + len(DRAIN_CALL[1])] == DRAIN_CALL[1] and \
+        bsr >> 12 == 0xB and DRAIN_MAIN_CALL + 4 + 2 * d == DRAIN_FN and \
+        img[DRAIN_MAIN_CALL - BASE + 2:DRAIN_MAIN_CALL - BASE + 4] == bytes.fromhex('0009')
+def _seek_r6(img):        # each reverse seek call: mov #0,r7 and mov r7,r6 nearby (rvio_stub: n = 0)
+    return all(bytes.fromhex('e700') in near and bytes.fromhex('6673') in near
+               for lit in (0x0C092188, 0x0C092794) for a, _ in const_loads_into(img, lit, lit + 4, [])
+               for near in [[img[x - BASE:x - BASE + 2] for x in range(a - 6, a + 10, 2)]])
+def _play_on(img):        # play_pad's prologue and where playns_stub goes on
+    return img[PLAY_FN - BASE:PLAY_FN - BASE + len(PLAY_PROLOGUE)] == PLAY_PROLOGUE and \
+        img[PLAY_ON - BASE - 4:PLAY_ON - BASE + 4] == PLAY_ON_CODE
+def _reval(img):          # the bsr alone; its target's only other caller is the PAD_INFO load; no pointer to it
+    return not branches_into(img, REVAL_SITE + 2, REVAL_SITE + 4) and \
+        sorted(int(a, 16) for a, _ in branches_into(img, REVAL_FN - 2, REVAL_FN + 2)) == [REVAL_SITE, 0x0C08A4E0] and \
+        not [i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == REVAL_FN]
+def _first_page(img):     # the test mode's first page is reached only from the gated boot path
+    return [i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == 0x0C0BFC40] == [0x0C0D1978 - BASE]
+def _path_loads(img):     # the copy worker's own literal: all its loads are inside the worker
+    return all(XCOPY_FN <= a < XEXCH_FN for a, _ in const_loads_into(img, PATH_PTR, PATH_PTR + 4, []))
+def _heap(img):           # the heap's bounds: two words read only by the allocator's first-call set-up
+    return u32(img, HEAP_LO + 4) == HEAP_HI and not const_loads_into(img, HEAP_LO, HEAP_LO + 8, []) and \
+        sorted(const_loads_into_value(img, HEAP_LO) + const_loads_into_value(img, HEAP_LO + 4)) == HEAP_LOADS and \
+        [BASE + i for i in range(0, len(img) - 3, 2) if struct.unpack('>I', img[i:i + 4])[0] in (HEAP_LO, HEAP_LO + 4)] == \
+        [t for _, t in HEAP_LOADS]
+def _version(img):
+    return img[0x0C0F1128 - BASE:0x0C0F1128 - BASE + 2] == bytes.fromhex('e06b')
+def _disp(img):           # nothing branches into the trampoline's body or loads from it
+    return not branches_into(img, DISP + 2, DISP + 12) and not const_loads_into(img, DISP, DISP + 12, [])
+
+UI = 'UI task (page methods): started by the start task only after the update check (event 0x8000)'
+SMP = 'sample task: waits for the start task\'s event 0x8000, after the update check'
+UNTRACED = 'task not traced; '
+def H(name, kind, sites, stock, to, feature, why, **kw):
+    return dict(name=name, kind=kind, sites=sites, stock=stock, to=to, feature=feature, why=why, **kw)
+HOOKS = (
+    # ---- core: the entries every feature hangs on
+    H('PAD_INFO load', 'literal', {LOAD_PTR: None}, LOAD_FN, 'load_stub', 'core',
+      UNTRACED + 'load_stub stores one byte (vari_need_load = 2), then Roland\'s load', only=True, planned=False),
+    H('100 ms tick', 'literal', {TICK_PTR: None}, TICK_FN, 'tick_stub', 'core',
+      'tick task, not gated: chop_tick returns at once until the first page is shown (a compare and a byte store before)',
+      only=True, planned=False),
+    H('debug dump callers', 'literal', {a: None for a in DUMP_LITS}, DUMP, 'dump_ok', 'core',
+      UI + '; `return 1`', planned=False),
+    H('TIME/BPM page event', 'slot', {VT_SLOT: None}, VT_OLD, 'ev_stub', 'vari', UI, planned=False),
+    H('TIME/BPM page display', 'code', {DISP: None}, DISP_OLD, 'disp_stub', 'vari', UI, check=(_disp, 'display trampoline')),
+    H('fill (forward)', 'slot', {a: None for a in FILL_SLOTS_FWD}, FILL_FWD, 'fill_fwd', 'vari', SMP, planned=False),
+    H('fill (reverse)', 'slot', {a: None for a in FILL_SLOTS_REV}, FILL_REV, 'fill_rev', 'vari', SMP, planned=False),
+    H('PAD_INFO save literal 1', 'move', {LIT_MOVES[0][0]: None}, LIT_MOVES[0][1], None, 'core',
+      'not a hook: Roland\'s own constant, moved out of the reclaimed dump', old=LIT_MOVES[0]),
+    H('PAD_INFO save literal 2', 'move', {LIT_MOVES[1][0]: None}, LIT_MOVES[1][1], None, 'core',
+      'not a hook: Roland\'s own constant, moved out of the reclaimed dump', old=LIT_MOVES[1]),
+    H('test mode gate', 'insn', {TEST_GATE: None}, None, TEST_GATE_NEW, 'core',
+      'the UI start\'s gate, after its wait for event 0x8000: a constant instead of a register', ctx=(-2, TEST_GATE_OLD),
+      check=(_first_page, 'test-mode first page is reachable from elsewhere')),
+    H('version text (ones)', 'insn', {VERSION_TEXT[0][0]: None}, VERSION_TEXT[0][1], VERSION_TEXT[0][2], 'core',
+      'digits of a text: no code of ours runs', check=(_version, 'version number 107')),
+    H('version text (tens)', 'insn', {VERSION_TEXT[1][0]: None}, VERSION_TEXT[1][1], VERSION_TEXT[1][2], 'core',
+      'digits of a text: no code of ours runs'),
+    H('version text (hundreds)', 'insn', {VERSION_TEXT[2][0]: None}, VERSION_TEXT[2][1], VERSION_TEXT[2][2], 'core',
+      'digits of a text: no code of ours runs'),
+    H('heap start', 'word', {HEAP_LO: None}, CHOPRAM, CHOPRAM + CHOPRAM_LEN, 'core',
+      'read by the allocator\'s first call; the 4 KB below it are ours and cleared only by the tick past the UI guard',
+      check=(_heap, 'heap bounds')),
+    # ---- varispeed
+    H('TIME/BPM LED range', 'insn', {LED_RANGE: None}, None, LED_RANGE_NEW, 'vari', UI, ctx=(0, LED_RANGE_OLD)),
+    H('TIME/BPM refresh range', 'insn', {REFRESH_RANGE: None}, None, REFRESH_NEW, 'vari', UI,
+      ctx=(-2, bytes.fromhex('5381') + REFRESH_OLD)),
+    H('pad copy worker', 'literal', {XCOPY_PTR: (XCOPY_LOAD,)}, XCOPY_FN, 'xcopy_stub', 'vari',
+      'file task, on a copy the UI starts', at=((2, '434b'),), only=True),
+    H('pad exchange worker', 'literal', {XEXCH_PTR: (XEXCH_LOAD,)}, XEXCH_FN, 'xexch_stub', 'vari',
+      'file task, on an exchange the UI starts', at=((2, '434b'),), only=True),
+    # ---- chromatic mode
+    H('play request', 'literal', {REQ_PTR: (REQ_LOAD,)}, REQ_FN, 'req_stub', 'chroma',
+      UNTRACED + 'note handler; chromatic tables are 0 until loaded (no bank on)'),
+    H('pad start', 'literal', {PLAY_PTR: None}, PLAY_FN, 'play_stub', 'chroma',
+      'chr_play starts no voice before chr_st.ram (set by the first tick past the UI guard)', only=True,
+      check=(_play_on, 'play_pad prologue / where playns_stub goes on')),
+    H('pad release', 'literal', {REL_PTR: None}, REL_FN, 'rel_stub', 'chroma',
+      UNTRACED + 'a release finds no key sounding before the first note', only=True),
+    H('play page event', 'slot', {PEV_SLOT: None}, PEV_FN, 'pev_stub', 'chroma', UI, only=True),
+    H('note handler', 'literal', {NOTE_PTR: None}, NOTE_FN, 'note_stub', 'chroma',
+      UNTRACED + 'event loop\'s note handler; chromatic tables are 0 until loaded', only=True),
+    H('MIDI gate (receiver)', 'literal', {GATE_PTR: (GATE_LOAD,)}, GATE_FN, 'gate_stub', 'chroma',
+      UNTRACED + 'reads tables, then Roland\'s gate', at=((2, '434b'),)),
+    H('MIDI gate (note handlers)', 'literal', {GATE2_PTR: GATE2_LOADS}, GATE_FN, 'gate2_stub', 'chroma',
+      UNTRACED + 'reads tables, then Roland\'s gate', at=((2, '434b'),)),
+    H('HOLD GATE lookup', 'literal', {HOLD_PTR: (HOLD_LOAD,)}, 0x0C082B34, 'hold_stub', 'chroma', UI,
+      at=((4, '430b e426'),)),
+    H('HOLD release-all GATE lookup', 'literal', {HOLD2_PTR: (HOLD2_LOAD,)}, 0x0C082B34, 'hold_stub', 'chroma', UI,
+      at=((0, 'd2'),), check=(_hold2, 'HOLD release-all GATE literal')),
+    H('HOLD release-all playing pads', 'literal', {PMASK_PTR: (PMASK_LOAD,)}, PMASK_FN, 'chr_playmask', 'chroma', UI,
+      at=((0, 'd3'), (2, '54f2 430b'), (16, '420a'))),
+    H('TIME/BPM LED blink', 'insn', {LED_BLINK: None}, None, LED_BLINK_NEW, 'chroma', UI, ctx=(0, LED_BLINK_OLD)),
+    H('play page enter', 'slot', {PEN_SLOT: None}, PEN_FN, 'pen_stub', 'chroma', UI, only=True),
+    H('play page refresh', 'slot', {PREF_SLOT: None}, PREF_FN, 'pref_stub', 'chroma', UI, only=True),
+    # ---- pan
+    H('TIME/BPM page enter', 'slot', {PANE_SLOT: None}, PANE_FN, 'pan_enter_stub', 'pan', UI, only=True),
+    H('TIME/BPM page refresh', 'slot', {PANR_SLOT: None}, PANR_FN, 'pan_refresh_stub', 'pan', UI, only=True),
+    H('voice start', 'literal', dict(VSTART_LITS), VSTART_FN, 'vstart_stub', 'pan', SMP, only=True, nobranch=(0, 2)),
+    # ---- chromatic poly
+    H('forward card read', 'literal', {RD_PTR: RD_LOADS}, RD_FN, 'rd_stub', 'poly', SMP, at=((0, 'movl'),)),
+    H('block maker', 'literal', {FILL_PTR: FILL_LOADS}, FILL_FN, 'fill_stub', 'poly', SMP,
+      check=(_drain, 'the block-fill drain\'s frame, epilogue and main loop call')),
+    H('reverse read', 'literal', {lit: ld for lit, (fn, ld) in RV_LITS.items() if fn == RV_READ}, RV_READ, 'rvio_stub',
+      'poly', SMP, at=((0, 'movl'),)),
+    H('reverse seek', 'literal', {lit: ld for lit, (fn, ld) in RV_LITS.items() if fn == RV_SEEK}, RV_SEEK, 'rvio_stub',
+      'poly', SMP, at=((0, 'movl'),), check=(_seek_r6, 'reverse seek: r6 = 0')),
+    # ---- chop mode
+    H('head buffer close: entry reset', 'literal', {RESET_PTR: RESET_LOADS}, RESET_FN, 'reset_stub', 'chop', SMP,
+      at={RESET_LOADS[0]: ((6, '434b'),), RESET_LOADS[1]: ((6, '430b'),)}),
+    H('delete: erase', 'literal', {lit: (site,) for lit, site in ERASE_LITS.items()}, ERASE_FN, 'erase_stub', 'chop',
+      SMP, only=True, nobranch=(-2, 2)),
+    H('MARK command handler', 'literal', {CMD_PTR: (CMD_LOAD,)}, CMD_FN, 'cmd_stub', 'chop', SMP, at=((2, '434b'),),
+      only=True, nobranch=(-2, 2)),
+    H('PAD_INFO save: table check', 'bsr', {REVAL_SITE: None}, REVAL_OLD, 'reval_stub', 'chop',
+      UNTRACED + 'PAD_INFO save; chop_repoint does nothing while no slot is ready (chop_st: 0 in the image)',
+      check=(_reval, 'PAD_INFO table check call')),
+    H('FAT open: open-file lookup', 'literal', {OPEN_PTR: (OPEN_LOAD,)}, OPEN_FN, 'isopen_stub', 'chop',
+      'may run before it (any file open; the updater\'s not ruled out): Roland\'s answer unless chop_st.guard, which is 0 '
+      'in the image and set only in the sample task', at=((6, '430b'),), only=tuple(OPEN_FN_LITS), nobranch=(-2, 2)),
+    H('copy worker: file name', 'literal', {PATH_PTR: tuple(PATH_LOADS)}, PATH_FN, 'path_stub', 'chop',
+      'file task, on a copy the UI starts', at=((0, 'd3'),), check=(_path_loads, 'the copy worker\'s file name literal')),
+)
+
+def hook_value(h, syms):
+    """What a row writes: its stub's address or a plain value."""
+    return syms[h['to']] if isinstance(h['to'], str) else h['to']
+
+def check_hooks(img):
+    """Every row against the stock image: the stock value, the exact load sites and the bytes at each, the words that
+    hold the stock value, the branches to it, and the row's own check."""
+    words = lambda v: [BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == v]
+    for h in HOOKS:
+        n, k, sites, stock = h['name'], h['kind'], h['sites'], h['stock']
+        for s, loads in sites.items():
+            if k in ('literal', 'slot', 'word'):
+                assert u32(img, s) == stock, f'{n}: {s:#x} holds {u32(img, s):#x}, not {stock:#x}'
+            elif k == 'bsr' or k == 'code':
+                assert img[s - BASE:s - BASE + len(stock)] == stock, f'{n}: {s:#x} is not the expected code'
+            elif k == 'insn':
+                o, ctx = h['ctx'] if 'ctx' in h else (0, struct.pack('>H', stock))
+                ctx = bytes.fromhex(ctx) if isinstance(ctx, str) else ctx
+                assert img[s - BASE + o:s - BASE + o + len(ctx)] == ctx, f'{n}: {s:#x} is not the expected instruction'
+            if loads is not None:
+                got = sorted(const_loads_into(img, s, s + 4, []))
+                assert got == sorted((a, s) for a in loads), f'{n}: loads of {s:#x}: {[(hex(a), hex(t)) for a, t in got]}'
+                for a in loads:
+                    at = h.get('at', ())
+                    for o, b in (at.get(a, ()) if isinstance(at, dict) else at):
+                        ok = img[a - BASE] >> 4 == 0xD if b == 'movl' else \
+                            img[a - BASE + o:a - BASE + o + len(bytes.fromhex(b))] == bytes.fromhex(b)
+                        assert ok, f'{n}: the code at its load {a:#x} (+{o}: {b})'
+        if h.get('only'):
+            want = sorted(sites) if h['only'] is True else sorted(h['only'])
+            assert words(stock) == want, f'{n}: {stock:#x} is referenced from {[hex(p) for p in words(stock)]}'
+        if h.get('nobranch'):
+            lo, hi = h['nobranch']
+            assert not branches_into(img, stock + lo, stock + hi), f'{n}: something branches to {stock:#x}'
+        if h.get('check'):
+            fn, msg = h['check']
+            assert fn(img), f'{n}: {msg}'
+
+def apply_hooks(img, new, syms):
+    """Write every row into the new image (each word / instruction checked against its stock value as it is written);
+    the byte offsets each row may change."""
+    changed = set()
+    for h in HOOKS:
+        k, v = h['kind'], hook_value(h, syms) if h['to'] is not None else None
+        for s in h['sites']:
+            o = s - BASE
+            if k in ('literal', 'slot', 'word'):
+                put32(new, s, h['stock'], v); changed |= set(range(o, o + 4))
+            elif k == 'bsr':
+                d = (v - (s + 4)) // 2
+                assert v % 2 == 0 and 0 <= d < 0x800, f"{h['name']}: {h['to']} out of bsr range"
+                new[o:o + 2] = struct.pack('>H', 0xB000 | d); changed |= {o, o + 1}
+            elif k == 'insn':
+                old = bytes(new[o:o + 2]); new[o:o + 2] = struct.pack('>H', v)
+                changed |= {o + i for i in range(2) if old[i] != new[o + i]}
+            elif k == 'move':
+                site, old_op, new_op, old_lit, new_lit = h['old']
+                assert struct.unpack('>H', new[o:o + 2])[0] == old_op
+                assert (site & ~3) + 4 + (new_op & 0xFF) * 4 == new_lit and (new_op & 0xFF00) == (old_op & 0xFF00)
+                new[new_lit - BASE:new_lit - BASE + 4] = img[old_lit - BASE:old_lit - BASE + 4]   # (old_lit: in the dump, ours now)
+                new[o:o + 2] = struct.pack('>H', new_op)
+                changed |= set(range(new_lit - BASE, new_lit - BASE + 4)) | {o, o + 1}
+            elif k == 'code':
+                assert new[o:o + 12] == h['stock']
+                new[o:o + 12] = movl_pc(s, s + 8, 0) + jmp(0) + nop() + nop() + long(v); changed |= set(range(o, o + 12))
+    return changed
+
+def sites_table():
+    """The patch-site table of DEVELOPMENT.md, from HOOKS."""
+    def val(h, x):
+        if isinstance(x, (bytes, bytearray)): return '`' + x.hex(' ', 2) + '`'
+        return f'`{x:#010x}`' if isinstance(x, int) and x > 0xFFFF else f'`{x:#06x}`' if isinstance(x, int) else f'`{x}`'
+    rows = ['| Site | Kind | Address | Stock | Becomes | Feature | Before the card update check |', '|---|---|---|---|---|---|---|']
+    for h in HOOKS:
+        stock = h['old'][1] if h['kind'] == 'move' else h['stock'] if h['stock'] is not None else bytes.fromhex(
+            h['ctx'][1]) if isinstance(h['ctx'][1], str) else h['ctx'][1]
+        to = h['old'][2] if h['kind'] == 'move' else h['to']
+        rows.append(f"| {h['name']} | {h['kind']} | {', '.join(f'`{s:#010x}`' for s in h['sites'])} | {val(h, stock)} | "
+                    f"{val(h, to)} | {h['feature']} | {h['why']} |")
+    return '\n'.join(rows) + '\n'
+
 # ---- Where everything goes: two tables, from which build/link.ld is generated (nothing in the C source says where a
 # function goes). AREAS: every area we use, (name, start, end, linker region attributes, kind of proof); link.ld's
 # MEMORY block is made from it. The proof of each kind is the check of that name in build() (the details per area:
@@ -704,94 +926,11 @@ def build(official):
             f'{a:#x} points into the vtable block ({v:#x}), loaded at {[hex(x) for x in ld]}'
     assert sorted(v for v in TEST_VTABLES) == sorted({u32(img, t) for a in ctor_loads for t in
                                                       [(a & ~3) + 4 + (img[a - BASE + 1]) * 4]}), 'constructors'
-    assert u32(img, RESET_PTR) == RESET_FN and sorted(a for a, _ in const_loads_into(img, RESET_PTR, RESET_PTR + 4, [])) == \
-        sorted(RESET_LOADS) and img[RESET_LOADS[0] - BASE + 6:RESET_LOADS[0] - BASE + 8] == bytes.fromhex('434b') \
-        and img[RESET_LOADS[1] - BASE + 6:RESET_LOADS[1] - BASE + 8] == bytes.fromhex('430b'), 'entry reset literal of the buffer close'
-    assert sorted(BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == ERASE_FN) == \
-        sorted(ERASE_LITS) and not branches_into(img, ERASE_FN - 2, ERASE_FN + 2), 'erase is referenced from elsewhere'
-    for lit, site in ERASE_LITS.items():
-        assert const_loads_into(img, lit, lit + 4, []) == [(site, lit)], f'erase literal {lit:#x}'
-    assert u32(img, CMD_PTR) == CMD_FN and const_loads_into(img, CMD_PTR, CMD_PTR + 4, []) == [(CMD_LOAD, CMD_PTR)] and \
-        img[CMD_LOAD - BASE + 2:CMD_LOAD - BASE + 4] == bytes.fromhex('434b'), 'MARK command handler literal'
-    assert [BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == CMD_FN] == [CMD_PTR] \
-        and not branches_into(img, CMD_FN - 2, CMD_FN + 2), 'the MARK command handler is referenced from elsewhere'
-    assert img[REVAL_SITE - BASE:REVAL_SITE - BASE + 4] == REVAL_OLD and not branches_into(img, REVAL_SITE + 2, REVAL_SITE + 4) \
-        and sorted(int(a, 16) for a, _ in branches_into(img, REVAL_FN - 2, REVAL_FN + 2)) == [REVAL_SITE, 0x0C08A4E0] \
-        and not [i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == REVAL_FN], 'PAD_INFO table check call'
-    assert img[TEST_GATE - BASE - 2:TEST_GATE - BASE + 6] == TEST_GATE_OLD, 'test-mode gate not found'
-    assert [i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == 0x0C0BFC40] == \
-        [0x0C0D1978 - BASE], 'test-mode first page is reachable from elsewhere'
-    # the MIDI note gate is called through two literals; only the MIDI receiver's one (loaded once) is swapped
-    assert u32(img, GATE_PTR) == GATE_FN and const_loads_into(img, GATE_PTR, GATE_PTR + 4, []) == [(GATE_LOAD, GATE_PTR)], \
-        'MIDI gate literal'
-    assert img[GATE_LOAD - BASE + 2:GATE_LOAD - BASE + 4] == bytes.fromhex('434b'), 'MIDI gate call (jsr/n @r3)'
-    # the note handlers' literal: loaded at exactly two sites, each called right after a "kind == 3" test
-    assert u32(img, GATE2_PTR) == GATE_FN and sorted(a for a, _ in const_loads_into(img, GATE2_PTR, GATE2_PTR + 4, [])) == \
-        sorted(GATE2_LOADS), 'note handler MIDI gate literal'
-    for a in GATE2_LOADS:
-        assert img[a - BASE + 2:a - BASE + 4] == bytes.fromhex('434b'), f'MIDI gate call at {a:#x}'
-    assert u32(img, HOLD_PTR) == 0x0C082B34 and const_loads_into(img, HOLD_PTR, HOLD_PTR + 4, []) == [(HOLD_LOAD, HOLD_PTR)] \
-        and img[HOLD_LOAD - BASE + 4:HOLD_LOAD - BASE + 8] == bytes.fromhex('430b e426'), 'HOLD GATE lookup literal'
-    assert u32(img, HOLD2_PTR) == 0x0C082B34 and const_loads_into(img, HOLD2_PTR, HOLD2_PTR + 4, []) == [(HOLD2_LOAD, HOLD2_PTR)] \
-        and img[HOLD2_LOAD - BASE] == 0xD2 and img[HOLD2_MACL - BASE:HOLD2_MACL - BASE + 2] == bytes.fromhex('421a') \
-        and all(img[a - BASE:a - BASE + 8] == bytes.fromhex('011a 6583 410b e426') for a in HOLD2_CALLS), 'HOLD release-all GATE literal'
-    assert u32(img, PMASK_PTR) == PMASK_FN and const_loads_into(img, PMASK_PTR, PMASK_PTR + 4, []) == [(PMASK_LOAD, PMASK_PTR)] \
-        and img[PMASK_LOAD - BASE] == 0xD3 and img[PMASK_LOAD - BASE + 2:PMASK_LOAD - BASE + 6] == bytes.fromhex('54f2 430b') \
-        and img[PMASK_LOAD - BASE + 16:PMASK_LOAD - BASE + 18] == bytes.fromhex('420a'), 'HOLD release-all playing-pads literal'
-    for p, f, ld in ((XCOPY_PTR, XCOPY_FN, XCOPY_LOAD), (XEXCH_PTR, XEXCH_FN, XEXCH_LOAD)):
-        assert u32(img, p) == f and const_loads_into(img, p, p + 4, []) == [(ld, p)] and \
-            img[ld - BASE + 2:ld - BASE + 4] == bytes.fromhex('434b'), f'copy / exchange worker literal {p:#x}'
-        assert [i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == f] == [p - BASE], \
-            f'{f:#x} is referenced from more than {p:#x}'
-    # the play request is called through three literals; only the note handler's one (loaded once) is swapped
-    assert u32(img, REQ_PTR) == REQ_FN and const_loads_into(img, REQ_PTR, REQ_PTR + 4, []) == [(REQ_LOAD, REQ_PTR)], \
-        'play request literal'
-    for p, f in ((LOAD_PTR, LOAD_FN), (TICK_PTR, TICK_FN), (PLAY_PTR, PLAY_FN), (REL_PTR, REL_FN), (PEV_SLOT, PEV_FN),
-                 (NOTE_PTR, NOTE_FN), (PEN_SLOT, PEN_FN), (PREF_SLOT, PREF_FN), (PANE_SLOT, PANE_FN), (PANR_SLOT, PANR_FN)):
-        assert [i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == f] == [p - BASE], \
-            f'{f:#x} is referenced from more than {p:#x}'
-    # chromatic poly: the feeders' read literal, loaded only at its three sites; play_pad's prologue and where
-    # playns_stub goes on
-    assert u32(img, RD_PTR) == RD_FN and sorted(a for a, _ in const_loads_into(img, RD_PTR, RD_PTR + 4, [])) == sorted(RD_LOADS), \
-        'feeder read literal'
-    assert all(img[a - BASE] >> 4 == 0xD for a in RD_LOADS), 'feeder read loads'
-    # test build F: the block maker's literal, loaded only in the drain's loop; the drain's frame (prologue: pr 36 bytes
-    # above r15 at the call, nothing pushed in between), its epilogue, the main loop's bsr to it
-    assert u32(img, FILL_PTR) == FILL_FN and sorted(a for a, _ in const_loads_into(img, FILL_PTR, FILL_PTR + 4, [])) == sorted(FILL_LOADS), \
-        'block maker literal'
-    assert img[DRAIN_FN - BASE:DRAIN_FN - BASE + len(DRAIN_PROLOGUE)] == DRAIN_PROLOGUE, 'drain prologue'
-    for lit, (fn, loads) in RV_LITS.items():                 # test build E3: the reverse classes' read / seek literals
-        assert u32(img, lit) == fn and sorted(a for a, _ in const_loads_into(img, lit, lit + 4, [])) == sorted(loads) and \
-            all(img[a - BASE] >> 4 == 0xD for a in loads), f'reverse literal {lit:#x}'
-        if fn == RV_SEEK:                                    # each seek call: mov #0,r7 and mov r7,r6 (rvio_stub: n = 0)
-            for a in loads:
-                near = [img[x - BASE:x - BASE + 2] for x in range(a - 6, a + 10, 2)]
-                assert bytes.fromhex('e700') in near and bytes.fromhex('6673') in near, f'reverse seek at {a:#x}: r6 = 0'
-    assert img[DRAIN_EXIT - BASE:DRAIN_EXIT - BASE + len(DRAIN_EPILOGUE)] == DRAIN_EPILOGUE, 'drain epilogue'
-    assert img[DRAIN_CALL[0] - BASE:DRAIN_CALL[0] - BASE + len(DRAIN_CALL[1])] == DRAIN_CALL[1], 'drain: the block maker call'
-    bsr = (img[DRAIN_MAIN_CALL - BASE] << 8) | img[DRAIN_MAIN_CALL - BASE + 1]
-    d = bsr & 0xFFF; d = d - 0x1000 if d & 0x800 else d
-    assert bsr >> 12 == 0xB and DRAIN_MAIN_CALL + 4 + 2 * d == DRAIN_FN and \
-        img[DRAIN_MAIN_CALL - BASE + 2:DRAIN_MAIN_CALL - BASE + 4] == bytes.fromhex('0009'), 'main loop: bsr to the drain, nop'
-    assert img[PLAY_FN - BASE:PLAY_FN - BASE + len(PLAY_PROLOGUE)] == PLAY_PROLOGUE, 'play_pad prologue'
-    assert img[PLAY_ON - BASE - 4:PLAY_ON - BASE + 4] == PLAY_ON_CODE, 'play_pad: where playns_stub goes on'
-    # the voice start: reached only through its three literals, each loaded only at its call sites
-    vlits = [BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == VSTART_FN]
-    assert sorted(vlits) == sorted(VSTART_LITS), 'voice start literals'
-    assert not branches_into(img, VSTART_FN, VSTART_FN + 2), 'something branches to the voice start'
-    for lit, sites in VSTART_LITS.items():
-        loads = sorted(a for a, _ in const_loads_into(img, lit, lit + 4, []))
-        assert loads == sorted(sites), f'voice start literal {lit:#x}'
+    check_hooks(img)                                       # every patch site (HOOKS)
     # every constant load from live code into the reclaimed area must be one we relocate
     loads = const_loads_into(img, DUMP, DUMP_END, [(HELPER, DUMP_END)])
     expect = sorted((m[0], m[3]) for m in LIT_MOVES)
     assert sorted(loads) == expect, f'unexpected constant loads into the reclaimed area: {[(hex(a), hex(t)) for a, t in loads]}'
-    for site, old_op, new_op, old_lit, new_lit in LIT_MOVES:
-        so = site - BASE
-        assert struct.unpack('>H', new[so:so + 2])[0] == old_op
-        assert (site & ~3) + 4 + (new_op & 0xFF) * 4 == new_lit and (new_op & 0xFF00) == (old_op & 0xFF00)
-        new[new_lit - BASE:new_lit - BASE + 4] = new[old_lit - BASE:old_lit - BASE + 4]
-        new[so:so + 2] = struct.pack('>H', new_op)
     new[co:co + len(cave)] = cave
     new[do_:do_ + len(dump)] = dump
     new[OSFN - BASE:OSFN - BASE + len(persist)] = persist
@@ -804,69 +943,13 @@ def build(official):
         for s in slots_of(slot): put32(new, s, u32(img, s), ret0)
     new[VT - BASE:VT - BASE + len(vt)] = vt                 # over the test pages' vtables (and the slots set above)
     new[vtd - BASE:vtd - BASE + len(vtdata)] = vtdata
-    assert u32(img, OPEN_PTR) == OPEN_FN and const_loads_into(img, OPEN_PTR, OPEN_PTR + 4, []) == [(OPEN_LOAD, OPEN_PTR)] \
-        and img[OPEN_LOAD - BASE + 6:OPEN_LOAD - BASE + 8] == bytes.fromhex('430b') and \
-        [BASE + i for i in range(0, len(img) - 3, 4) if struct.unpack('>I', img[i:i + 4])[0] == OPEN_FN] == OPEN_FN_LITS \
-        and not branches_into(img, OPEN_FN - 2, OPEN_FN + 2), "the FAT open's open-file lookup literal"
-    assert u32(img, PATH_PTR) == PATH_FN and [a for a, _ in const_loads_into(img, PATH_PTR, PATH_PTR + 4, [])] == PATH_LOADS \
-        and all(XCOPY_FN <= a < XEXCH_FN and img[a - BASE:a - BASE + 1] == b'\xd3' for a in PATH_LOADS), "the copy worker's file name literal"
-    chop_hooks = {RESET_PTR: (RESET_FN, syms['reset_stub']), CMD_PTR: (CMD_FN, syms['cmd_stub']),
-                  OPEN_PTR: (OPEN_FN, syms['isopen_stub']), PATH_PTR: (PATH_FN, syms['path_stub']),
-                  **{lit: (ERASE_FN, syms['erase_stub']) for lit in ERASE_LITS}}
-    for lit, (old, stub) in chop_hooks.items(): put32(new, lit, old, stub)
-    d = (syms['reval_stub'] - (REVAL_SITE + 4)) // 2
-    assert syms['reval_stub'] % 2 == 0 and 0 <= d < 0x800
-    new[REVAL_SITE - BASE:REVAL_SITE - BASE + 2] = struct.pack('>H', 0xB000 | d)   # bsr reval_stub
     # Roland's heap starts CHOPRAM_LEN higher: chop mode's slots and pan's glide state below it (both builds)
-    assert u32(img, HEAP_LO + 4) == HEAP_HI and not const_loads_into(img, HEAP_LO, HEAP_LO + 8, []) and \
-        sorted(const_loads_into_value(img, HEAP_LO) + const_loads_into_value(img, HEAP_LO + 4)) == HEAP_LOADS and \
-        [BASE + i for i in range(0, len(img) - 3, 2) if struct.unpack('>I', img[i:i + 4])[0] in (HEAP_LO, HEAP_LO + 4)] == \
-        [t for _, t in HEAP_LOADS], 'heap bounds'
     # all of it cleared by the first tick past the UI guard (ram_lo .. ram_hi, word-aligned): chop mode's slots first
     assert syms['ram_lo'] == syms['chop_tab'] == CHOPRAM and \
         syms['ram_lo'] % 4 == 0 and syms['ram_hi'] % 4 == 0 and syms['ram_hi'] <= CHOPRAM + CHOPRAM_LEN and \
         all(syms['ram_lo'] <= syms[n] and syms[n] + syms['size'][n] <= syms['ram_hi']
             for n in ('vari_tab', 'vari_dirty_ms', 'vari_vs', 'vari_snap', 'pan_tab', 'pan_gl')), 'heap RAM layout'
-    put32(new, HEAP_LO, CHOPRAM, CHOPRAM + CHOPRAM_LEN)
-    new[TEST_GATE - BASE:TEST_GATE - BASE + 2] = struct.pack('>H', TEST_GATE_NEW)
-    assert img[LED_RANGE - BASE:LED_RANGE - BASE + 6] == LED_RANGE_OLD, 'TIME/BPM LED range check not found'
-    new[LED_RANGE - BASE:LED_RANGE - BASE + 2] = struct.pack('>H', LED_RANGE_NEW)
-    for a, old_op, new_op in VERSION_TEXT:
-        assert struct.unpack('>H', img[a - BASE:a - BASE + 2])[0] == old_op, f'version text {a:#x}'
-        new[a - BASE:a - BASE + 2] = struct.pack('>H', new_op)
-    assert img[0x0C0F1128 - BASE:0x0C0F1128 - BASE + 2] == bytes.fromhex('e06b'), 'version number 107'
-    assert img[REFRESH_RANGE - BASE - 2:REFRESH_RANGE - BASE + 8] == bytes.fromhex('5381') + REFRESH_OLD, 'refresh check'
-    new[REFRESH_RANGE - BASE:REFRESH_RANGE - BASE + 2] = struct.pack('>H', REFRESH_NEW)
-    put32(new, LOAD_PTR, LOAD_FN, load_stub)
-    put32(new, TICK_PTR, TICK_FN, tick_stub)
-    put32(new, REQ_PTR, REQ_FN, syms['req_stub'])
-    put32(new, PLAY_PTR, PLAY_FN, syms['play_stub'])
-    put32(new, REL_PTR, REL_FN, syms['rel_stub'])
-    put32(new, PEV_SLOT, PEV_FN, syms['pev_stub'])
-    put32(new, NOTE_PTR, NOTE_FN, syms['note_stub'])
-    put32(new, GATE_PTR, GATE_FN, syms['gate_stub'])
-    put32(new, GATE2_PTR, GATE_FN, syms['gate2_stub'])
-    put32(new, HOLD_PTR, 0x0C082B34, syms['hold_stub'])
-    put32(new, HOLD2_PTR, 0x0C082B34, syms['hold_stub'])
-    put32(new, PMASK_PTR, PMASK_FN, syms['chr_playmask'])
-    put32(new, XCOPY_PTR, XCOPY_FN, syms['xcopy_stub'])
-    put32(new, XEXCH_PTR, XEXCH_FN, syms['xexch_stub'])
-    assert img[LED_BLINK - BASE:LED_BLINK - BASE + 6] == LED_BLINK_OLD, 'TIME/BPM LED off path not found'
-    new[LED_BLINK - BASE:LED_BLINK - BASE + 2] = struct.pack('>H', LED_BLINK_NEW)
-    put32(new, PEN_SLOT, PEN_FN, syms['pen_stub'])
-    put32(new, PREF_SLOT, PREF_FN, syms['pref_stub'])
-    put32(new, PANE_SLOT, PANE_FN, syms['pan_enter_stub'])
-    put32(new, PANR_SLOT, PANR_FN, syms['pan_refresh_stub'])
-    for lit in VSTART_LITS: put32(new, lit, VSTART_FN, syms['vstart_stub'])
-    put32(new, RD_PTR, RD_FN, syms['rd_stub'])
-    put32(new, FILL_PTR, FILL_FN, syms['fill_stub'])
-    for lit, (fn, _) in RV_LITS.items():
-        put32(new, lit, fn, syms['rvio_stub'])
-    for lit in DUMP_LITS:
-        put32(new, lit, DUMP, dump_ok)
-    put32(new, VT_SLOT, VT_OLD, ev_stub)
-    for s in FILL_SLOTS_FWD: put32(new, s, FILL_FWD, fill_fwd)
-    for s in FILL_SLOTS_REV: put32(new, s, FILL_REV, fill_rev)
+    changed = apply_hooks(img, new, syms)                 # every patch site (HOOKS)
     # no pointer to the dump or fill routines left anywhere except in our own code and stub literals
     for target in (DUMP, FILL_FWD, FILL_REV):
         left = [hex(BASE + i) for i in range(0, len(new) - 3, 4)
@@ -875,11 +958,7 @@ def build(official):
                                                                (HELPER_CODE, HELPER_END), (DEV, DEV_END),
                                                                *((lo, lo + len(extra[n])) for n, lo, *_ in EXTRA)))]
         assert not left, f'{target:#x} still referenced at {left}'
-    o = DISP - BASE
-    assert new[o:o + 12] == DISP_OLD and not branches_into(img, DISP + 2, DISP + 12)   # (calls to DISP itself are fine)
-    assert not const_loads_into(img, DISP, DISP + 12, []), 'constant loads into the display trampoline'
     assert not const_loads_into(img, CAVE, CAVE_END, []), 'constant loads into the free area'
-    new[o:o + 12] = movl_pc(DISP, DISP + 8, 0) + jmp(0) + nop() + nop() + long(disp_stub)
 
     # after patching: no live code outside our areas loads a constant from inside them
     ours = [(CAVE, CAVE_END), (DUMP, DUMP_END), (HELPER, HELPER_END), (DISP, DISP + 12),
@@ -893,10 +972,8 @@ def build(official):
     left = [hex(BASE + i) for i in range(0, len(new) - 3, 4) if DEV_METHOD <= struct.unpack('>I', new[i:i + 4])[0] < DEV_END
             and not any(lo - BASE <= i < hi - BASE for lo, hi in ours)]
     assert not left, f'pointers into the reused test page method: {left}'
-    hooks = {REQ_PTR: syms['req_stub'], PLAY_PTR: syms['play_stub'], REL_PTR: syms['rel_stub'], PEV_SLOT: syms['pev_stub'], NOTE_PTR: syms['note_stub'], GATE_PTR: syms['gate_stub'], GATE2_PTR: syms['gate2_stub'], HOLD_PTR: syms['hold_stub'], HOLD2_PTR: syms['hold_stub'], PMASK_PTR: syms['chr_playmask'], XCOPY_PTR: syms['xcopy_stub'], XEXCH_PTR: syms['xexch_stub'], PEN_SLOT: syms['pen_stub'], PREF_SLOT: syms['pref_stub'], PANE_SLOT: syms['pan_enter_stub'], PANR_SLOT: syms['pan_refresh_stub'],
-             **{lit: syms['vstart_stub'] for lit in VSTART_LITS}, RD_PTR: syms['rd_stub'], FILL_PTR: syms['fill_stub'],
-             **{lit: syms['rvio_stub'] for lit in RV_LITS},
-             **{lit: stub for lit, (_, stub) in chop_hooks.items()}}   # planned entries
+    hooks = {s: hook_value(h, syms) for h in HOOKS if h['kind'] in ('literal', 'slot') and h.get('planned', True)
+             for s in h['sites']}                          # planned entries
     # the vtable block: outside our areas only stock words (checked above: constructors' literals and literals of
     # dead test page code) and our hooks point into it
     left = [hex(BASE + i) for i in range(0, len(new) - 3, 2) for v in [struct.unpack('>I', new[i:i + 4])[0]]
@@ -923,20 +1000,12 @@ def build(official):
     assert sum(out[4:L - 2]) & 0xFFFF == struct.unpack('>H', out[L - 2:L])[0]
     assert out[L:L + 16] == b'Roland MI059APLI' and b'localInfo:' not in out[L - 128:L]
     diff = [i for i in range(len(img)) if img[i] != img2[i]]
-    allowed = (set(range(co, co + len(cave))) | set(range(do_, do_ + len(dump))) | set(range(o, o + 12)) |
-               {a - BASE + k for a in (*DUMP_LITS, VT_SLOT, *FILL_SLOTS_FWD, *FILL_SLOTS_REV) for k in range(4)} |
-               {m[4] - BASE + k for m in LIT_MOVES for k in range(4)} | {m[0] - BASE + k for m in LIT_MOVES for k in range(2)} |
+    allowed = (set(range(co, co + len(cave))) | set(range(do_, do_ + len(dump))) | changed |
                set(range(OSFN - BASE, OSFN - BASE + len(persist))) | set(range(WSPFN - BASE, WSPFN - BASE + len(wsp))) |
                set(range(HELPER_CODE - BASE, HELPER_CODE - BASE + len(helper))) |
-               {a - BASE + k for a in (LOAD_PTR, TICK_PTR, DEV_SLOT, REQ_PTR, PLAY_PTR, REL_PTR, PEV_SLOT, NOTE_PTR, GATE_PTR, GATE2_PTR, HOLD_PTR, HOLD2_PTR, PMASK_PTR, XCOPY_PTR, XEXCH_PTR, PEN_SLOT, PREF_SLOT, PANE_SLOT, PANR_SLOT, *VSTART_LITS) for k in range(4)} |
-               set(range(DEV - BASE, DEV - BASE + len(dev))) |
-               {x - BASE for n, lo, hi, slot, ret0 in EXTRA for x in (*range(lo, lo + len(extra[n])), *(x for s in slots_of(slot) for x in range(s, s + 4)))} | {TEST_GATE - BASE, TEST_GATE - BASE + 1, LED_RANGE - BASE + 1, REFRESH_RANGE - BASE + 1, LED_BLINK - BASE + 1} |
-               {a - BASE + 1 for a, _, _ in VERSION_TEXT} |
-               set(range(VT - BASE, VT - BASE + len(vt))) | set(range(vtd - BASE, vtd - BASE + len(vtdata))) |
-               {a - BASE + k for a in chop_hooks for k in range(4)} |
-               {a - BASE + k for a in (RD_PTR, FILL_PTR, *RV_LITS) for k in range(4)} |
-               set(range(HEAP_LO - BASE, HEAP_LO - BASE + 4)) |
-               {REVAL_SITE - BASE, REVAL_SITE - BASE + 1})
+               {DEV_SLOT - BASE + k for k in range(4)} | set(range(DEV - BASE, DEV - BASE + len(dev))) |
+               {x - BASE for n, lo, hi, slot, ret0 in EXTRA for x in (*range(lo, lo + len(extra[n])), *(x for s in slots_of(slot) for x in range(s, s + 4)))} |
+               set(range(VT - BASE, VT - BASE + len(vt))) | set(range(vtd - BASE, vtd - BASE + len(vtdata))))
     assert set(diff) <= allowed, [hex(BASE + d) for d in diff if d not in allowed]
     info = dict(extra={n: len(b) for n, b in extra.items()}, dev=len(dev), cave=len(cave), dump=len(dump), diff=len(diff), rewritten=rewritten, seen=sorted(seen),
                 stubs=dict(disp=disp_stub, ev=ev_stub, fill_fwd=fill_fwd, fill_rev=fill_rev, dump_ok=dump_ok),
@@ -947,8 +1016,15 @@ def build(official):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
-    ap.add_argument('official'); ap.add_argument('-o', default='out/sp404sx_up.bin')
+    ap.add_argument('official', nargs='?'); ap.add_argument('-o', default='out/sp404sx_up.bin')
+    ap.add_argument('--sites', action='store_true', help="write HOOKS into docs/DEVELOPMENT.md's patch-site table")
     a = ap.parse_args()
+    if a.sites:                                          # the table between its two markers, nothing else
+        doc = os.path.join(HERE, '..', '..', 'docs', 'DEVELOPMENT.md')
+        s, m0, m1 = open(doc).read(), '<!-- patch sites: begin (build.py --sites) -->\n', '<!-- patch sites: end -->\n'
+        open(doc, 'w').write(s[:s.index(m0) + len(m0)] + sites_table() + s[s.index(m1):])
+        sys.exit(0)
+    if not a.official: ap.error('the official sp404sx_up.bin is needed')
     out, info = build(open(a.official, 'rb').read())
     os.makedirs(os.path.dirname(a.o) or '.', exist_ok=True)
     open(a.o, 'wb').write(out)
