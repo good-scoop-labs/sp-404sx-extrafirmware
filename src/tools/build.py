@@ -76,8 +76,9 @@ FILL_SLOTS_REV = (0x0C0F6040, 0x0C0F6120, 0x0C0F6200, 0x0C0F62E0, 0x0C0F64C0)
 # Factory test mode. Boot runs: kind = detect test file / key combo (0x0C0BFDE0); if kind: enter test pages.
 # Gate: 0x0C0D1852 `mov r0,r3` -> `mov #0,r3` (the normal-boot value), so the test pages are never entered.
 TEST_GATE, TEST_GATE_OLD, TEST_GATE_NEW = 0x0C0D1852, bytes.fromhex('6483 6303 2338 890a'), 0xE300
-# CPageTestDevice method 5 (0x0C0CF568..0x0C0CF7B3) is only reachable through its vtable slot. Its first part
-# keeps the page's shared literal pool (0x0C0CF5D0..0x0C0CF61F), so only 0x0C0CF620.. is reused. The slot
+# CPageTestDevice method 5 (0x0C0CF568..0x0C0CF7B3) is only reachable through its vtable slot. Its first part holds
+# the page's shared literal pool (0x0C0CF5D0..0x0C0CF61F), loaded by chrm, chopw and dev's code: 0x0C0CF620.. (dev) was
+# reused first; since step 2 the head is a piece too (cf568: its loaders are all ours). The slot
 # is pointed at the page's own `return 0` method (0x0C0CF7B8) in case the page were ever shown.
 DEV_METHOD, DEV, DEV_END = 0x0C0CF568, 0x0C0CF620, 0x0C0CF7B4
 DEV_SLOT, DEV_RET0 = 0x0C130318, 0x0C0CF7B8
@@ -157,8 +158,9 @@ EXTRA = (('midi', 0x0C0CDDDC, 0x0C0CDEE4, (0x0C12FD24, 0x0C12FD2C, 0x0C12FD34), 
 # it (from other reclaimed areas), the only words that point into it (each loaded only from other reclaimed areas), the
 # pool words that code outside it loads (they stay byte for byte, checked again after patching like every byte outside
 # the planned areas), and the areas in the gaps between them.
-# - 0x0C0BD85C..0x0C0BDA97: helpers that end right before chopy, reached only by the bsr at 0x0C0BDAA0 (chopy); code
-#   before it (0x0C0BD6DC.., 0x0C0BD7FC.., and polh) loads 12 words of one of its pools.
+# - 0x0C0BD85C..0x0C0BDA97: helpers that end right before chopy, reached only by the bsr at 0x0C0BDAA0 (chopy); 12
+#   words of one of its pools (0x0C0BD988..0x0C0BD9B7) are loaded by code before it, which is ours since step 2 (bd764,
+#   bd7c4, polh): no word is kept (None) and the pool words are a piece of their own (bdpool).
 # - 0x0C0EFA3C..0x0C0EFF3F: the factory test mode's two flash tests (0x0C0EFA3C, 0x0C0EFC50) and flash checksum
 #   (0x0C0EFE80) with its two helpers, reached only through the literals 0x0C0C040C / 0x0C0C0410 / 0x0C0C0414, which
 #   only chopw's code loads (CPageTestDevice's helpers); the function before it (0x0C0EF9C8..) loads 3 words of its
@@ -168,7 +170,7 @@ EXTRA = (('midi', 0x0C0CDDDC, 0x0C0CDEE4, (0x0C12FD24, 0x0C12FD2C, 0x0C12FD34), 
 #   chopw's code (0x0C0C03DC..). Reached only through 33 words in the test pages' own pools, each loaded only from a
 #   test page area that is ours; its pool is loaded only by itself and by chopw (keep None: loads from our other areas
 #   don't count, and no word is kept).
-POOL_HOLES = (((0x0C0BD85C, 0x0C0BDA98), (0x0C0BDAA0,), (), ((0x0C0BD988, 48),), ('polx1', 'polx2')),
+POOL_HOLES = (((0x0C0BD85C, 0x0C0BDA98), (0x0C0BDAA0,), (), None, ('polx1', 'bdpool', 'polx2')),
               ((0x0C0EFA3C, 0x0C0EFF40), (), (0x0C0C040C, 0x0C0C0410, 0x0C0C0414), ((0x0C0EFA98, 12),), ('polf1', 'polf2')),
               ((0x0C0C02A8, 0x0C0C042C), (),
                (0x0C0CD324, 0x0C0CD338, 0x0C0CD718, 0x0C0CD728, 0x0C0CD950, 0x0C0CD954, 0x0C0CDA94, 0x0C0CDAC4, 0x0C0CDAD4,
@@ -188,6 +190,7 @@ HELPER_BLOCKS = {'chrw': ((0x0C0CEC9E, 0x0C0CECA8, 0x0C0CECB4, 0x0C0CECB8, 0x0C0
                            0x0C0CF71A, 0x0C0CF73E, 0x0C0CF762, 0x0C0CF786, 0x0C0CF7A6), (0x0C0CF49C, DEV_END), None),
                  # chopw: no branch in; called through the literals 0x0C0CF614 (-> 0x0C0C0298, loaded at 0x0C0CF530 in
                  # chrm and 0x0C0CF5B6) and 0x0C0CF61C (-> 0x0C0C01CC, loaded at 0x0C0CF584), both in method 5's head
+                 # (cf568 since step 2: the span below is ours whole, the proof as it was)
                  'chopw': ((), (0x0C0CF49C, DEV_END), None, (0x0C0CF614, 0x0C0CF61C)),
                  # chopy: three helpers called only through literals in chrx (0x0C0CD6E0, loaded at 0x0C0CD626) and
                  # chry (0x0C0CDFF4 / 0x0C0CDFF8 / 0x0C0CE044, loaded at 0x0C0CDF64 / 0x0C0CDF38 and 0x0C0CDE40 in midi),
@@ -311,6 +314,22 @@ PATH_PTR, PATH_FN, PATH_LOADS = 0x0C087D68, 0x0C0953FC, [0x0C087A92, 0x0C087A9C,
 HEAP_LO, HEAP_HI = 0x0C138F50, 0x0CFA0000
 HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, literal) of the start / limit word's address
 CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
+# Pieces reclaimed in the restructure's step 2 (nothing placed in them yet): Roland code that lost its last reference
+# when the pieces above were taken, the debug dump's texts, and the tables only the reclaimed effects method read.
+# (name, start, end, code / rodata, what it is). Their proofs: dead_code() / dead_data() in build().
+NEW = (('bd764', 0x0C0BD764, 0x0C0BD794, 'code', 'a function called only by the bsr at 0x0C0BDBF4 (bdbc8)'),
+       ('bd7c4', 0x0C0BD7C4, 0x0C0BD834, 'code', 'two functions, no reference but the first falling into the second'),
+       ('bdpool', 0x0C0BD988, 0x0C0BD9B8, 'code', '12 pool words of the dead block 0x0C0BD85C.., loaded only by bd764 / bd7c4 / polh'),
+       ('bdbc8', 0x0C0BDBC8, 0x0C0BDC4C, 'code', 'a function between chopy and chopz, no reference'),
+       ('be258', 0x0C0BE258, 0x0C0BE38C, 'code', "three functions reached only from bdbc8's pool and be510"),
+       ('be404', 0x0C0BE404, 0x0C0BE42C, 'code', 'a function called only from be510'),
+       ('be510', 0x0C0BE510, 0x0C0BE590, 'code', "two functions reached only through bdbc8's pool"),
+       ('bffa0', 0x0C0BFFA0, 0x0C0BFFBC, 'code', "two functions, the first pointed to only from cf568's pool"),
+       ('cd3fc', 0x0C0CD3FC, 0x0C0CD418, 'code', 'CPageTestCompleted: the function after method 2 (chrk), no reference'),
+       ('cf568', DEV_METHOD, DEV, 'code', "CPageTestDevice method 5's head and the pool chrm / chopw / dev load"),
+       ('dumpfmt', 0x0C0F57F4, 0x0C0F581C, 'rodata', "the debug dump's two file name formats"),
+       ('dumptxt', 0x0C0F5834, 0x0C0F5A28, 'rodata', "the debug dump's texts"),
+       ('fxtab', 0x0C129188, 0x0C1299EC, 'rodata', 'eleven tables only the reclaimed effects method (wsp) read'))
 CHR_DATA = ('chrk', 'chrg')                      # areas holding only chromatic tables, texts and state (no code)
 
 # ---- Patch sites: one row each, read by the generic checks and patches in build() (and printed into DEVELOPMENT.md by
@@ -535,23 +554,122 @@ def sites_table():
                     f"{val(h, to)} | {h['feature']} | {h['why']} |")
     return '\n'.join(rows) + '\n'
 
+# ---- The proofs of NEW's pieces. `ours`: every piece we take (PIECES but the heap RAM), as (start, end) pairs.
+_WORDS = {}
+def words_into(img, lo, hi, step):
+    """Addresses of the 32-bit words (at every `step`-th byte offset) whose value is in [lo, hi): one sorted index per
+    image and step, searched by bisection."""
+    import bisect
+    key = (id(img), len(img), step)
+    if key not in _WORDS:
+        b = bytes(img)
+        _WORDS[key] = sorted((struct.unpack_from('>I', b, i)[0], BASE + i) for i in range(0, len(b) - 3, step))
+    w = _WORDS[key]
+    return [a for _, a in w[bisect.bisect_left(w, (lo, 0)):bisect.bisect_left(w, (hi, 0))]]
+
+def _inside(a, ours):
+    return any(lo <= a < hi for lo, hi in ours)
+
+def dead_code(img, lo, hi, ours):
+    """Roland code nothing outside our pieces can reach: no branch into it, no pc-relative load or mova into it, no
+    32-bit word at any even offset pointing into it, and no live code falling into it. (None or a reason.)"""
+    br = [a for a, _ in branches_into(img, lo, hi) if not _inside(int(a, 16), ours)]
+    if br: return f'branches from {br}'
+    ld = [hex(a) for a, _ in const_loads_into(img, lo, hi, ours)]
+    if ld: return f'constant loads from {ld}'
+    pt = [hex(a) for a in words_into(img, lo, hi, 2) if not _inside(a, ours)]
+    if pt: return f'pointers at {pt}'
+    a = lo - 2                                        # what comes before it: ours, data, or an unconditional end
+    while True:
+        op = (img[a - BASE] << 8) | img[a - BASE + 1]
+        if _inside(a, ours) or a in literal_pools(img) or op == 0x006B: return None           # rts/n
+        prev = (img[a - 2 - BASE] << 8) | img[a - 1 - BASE]
+        if prev in (0x000B, 0x002B) or prev >> 12 == 0xA or prev & 0xF0FF in (0x402B, 0x0023): return None   # delay slot
+        if op != 0x0009: return f'live code before {lo:#x} may fall into it ({a:#x}: {op:04x})'
+        a -= 2                                        # nop padding: look further back
+
+# The image's data part starts here (deaddata.py): above it, a halfword that looks like a pc-relative load is data
+# (a text, a table, half a pointer). A mov.l reaches 1,020 B forward at most, so no code below it reaches our data pieces.
+DATA_START = 0x0C0F5000
+
+def dead_data(img, new, lo, hi, ours):
+    """Read-only data nothing outside our pieces reaches: in the built image no 32-bit word at any byte offset outside
+    our pieces points into it, and no pc-relative load or mova from outside them lands in it. (None or a reason.)"""
+    pt = [hex(a) for a in words_into(bytes(new), lo, hi, 1) if not _inside(a, ours)]
+    if pt: return f'pointers at {pt}'
+    ld = [hex(a) for a, _ in const_loads_into(img, lo, hi, ours + [(DATA_START, BASE + len(img))])]
+    if ld: return f'constant loads from {ld}'
+    assert lo - (DATA_START - 2) > 1020 + 4, 'a data piece within reach of code'
+    return None
+
+# fxtab: the live method before it (0x0C0A93A0) reads 36-byte records at 0x0C128E94 + 36 x (7 x mode + n), mode the
+# word 0x0CDA955C, n < 7 (its index table 0x0C128E84: 7 entries and a pad word). The mode is field +4 of an object at
+# 0x0CDA9558 whose three methods (0x0C09BD0C / 0x0C09BD3C / 0x0C09BD84) never use their `this`; it is written only by
+# 0x0C0A5C78: 0 (r5 = 320), 2 (480), else 1. So 3 modes x 7 records end at 0x0C129188, where the dead tables start.
+MODE_WORD, FX_RECORDS, FX_SETTER = 0x0CDA955C, 0x0C128E94, 0x0C0A5C78
+FX_SETTER_CODE = bytes.fromhex('0300 0140 3530 8905 0300 01e0 3530 8905 a005 e301 d231 e300 000b 2232 e302 d22f 2232 006b')
+def _fx_modes(img):
+    """The live table ends where the dead block starts, the method reads it as 7 x mode + n, and the only stores to the
+    mode word (through a register its address or its object's was just loaded into, up to the register's next write or
+    a branch, delay slot included) are the setter's two."""
+    h = lambda a: (img[a - BASE] << 8) | img[a - BASE + 1]
+    if FX_RECORDS + 3 * 7 * 36 != PIECE['fxtab'][0] or u32(img, 0x0C0A9530) != MODE_WORD: return False
+    if img[0x0C0A93FE - BASE:0x0C0A9414 - BASE] != bytes.fromhex('d34c 6332 e407 0437 061a e324 36ac 0367 0a1a d34a 3a3c'):
+        return False                                  # mode -> r3; x 7; + n; x 36; + 0x0C128E94
+    if img[FX_SETTER - BASE:FX_SETTER - BASE + len(FX_SETTER_CODE)] != FX_SETTER_CODE: return False
+    stores = set()
+    for i in range(0, len(img) - 1, 2):
+        op, a = (img[i] << 8) | img[i + 1], BASE + i
+        if op >> 12 != 0xD: continue
+        t = (a & ~3) + 4 + (op & 0xFF) * 4
+        if t + 4 > BASE + len(img) or not MODE_WORD - 60 <= u32(img, t) <= MODE_WORD: continue
+        r, off, x, last = (op >> 8) & 15, MODE_WORD - u32(img, t), a + 2, False
+        while True:
+            o = h(x); n, m, lo4 = (o >> 8) & 15, (o >> 4) & 15, o & 15
+            if (o >> 12 == 2 and n == r and lo4 in (0, 1, 2, 4, 5, 6) and off == 0) or (o >> 12 == 1 and n == r and lo4 * 4 == off) \
+                    or (o >> 8 == 0x80 and m == r and lo4 == off) or (o >> 8 == 0x81 and m == r and lo4 * 2 == off):
+                stores.add(x)
+            if last or (n == r and o >> 12 in (0x3, 0x6, 0x7, 0x9, 0xD, 0xE)): break
+            if o >> 12 in (0xA, 0xB) or o in (0x000B, 0x006B) or o & 0xF0FF in (0x400B, 0x402B, 0x0003, 0x0023, 0x404B):
+                last = o != 0x006B and o & 0xF0FF != 0x404B   # one more: the delay slot
+                if not last: break
+            x += 2
+    return stores == {FX_SETTER + 0x1A, FX_SETTER + 0x20}
+
 # ---- Where everything goes: two tables, from which build/link.ld is generated (nothing in the C source says where a
-# function goes). AREAS: every area we use, (name, start, end, linker region attributes, kind of proof); link.ld's
-# MEMORY block is made from it. The proof of each kind is the check of that name in build() (the details per area:
-# EXTRA, HELPER_BLOCKS, POOL_HOLES, POOL_SPANS, VT above).
+# function goes). PIECES: every piece of the image we take, each with its own proof, (name, start, end, linker region
+# attributes, kind of proof). The proof of each kind is the check of that name in build() (the details per piece:
+# EXTRA, HELPER_BLOCKS, POOL_HOLES, POOL_SPANS, VT, NEW above). AREAS: the pieces that touch merged into one area each:
+# link.ld's MEMORY block. A section keeps its piece's start inside a merged area (PLACEMENT names pieces).
 def _proof(n, slot):
-    if n in HOLE_NAMES: return 'pool hole'                      # gaps between the kept pool words of a dead block
+    if n in HOLE_NAMES: return 'pool hole'                      # gaps between the pool words of a dead block
     if slot is None: return 'helper block'                      # helpers called only from dead test page code
     return 'test page methods' + (', pool span' if n in POOL_SPANS else '')   # methods reached only via their slots
-AREAS = (('cave', CAVE, CAVE_END, 'rwx', 'free'),                            # free: above vector 255
-         ('dump', DUMP, DUMP_END, 'rx', 'debug dump'),                         # reclaimed hidden PAD_INFO debug dump
-         ('os', OSFN, OSFN_END, 'rx', 'unreferenced routine'),                 # unreferenced OS service routine
-         ('wsp', WSPFN, WSPFN_END, 'r', 'unreferenced routine'),               # unreferenced effects method
-         ('helper', HELPER_CODE, HELPER_END, 'rx', 'dead helper'),             # rest of the dead filename helper
-         ('dev', DEV, DEV_END, 'rx', 'test page method, pool head kept'),      # CPageTestDevice method 5
-         *((n, lo, hi, 'rw' if n in CHR_DATA else 'rx', _proof(n, slot)) for n, lo, hi, slot, _ in EXTRA),
-         ('vt', VT, VT_END, 'rwx', 'vtable block'),                            # the test pages' vtables, types, texts
-         ('chopram', CHOPRAM, CHOPRAM + CHOPRAM_LEN, 'rw', 'heap RAM'))        # taken from the bottom of Roland's heap
+PIECES = (('cave', CAVE, CAVE_END, 'rwx', 'free'),                           # free: above vector 255
+          ('dump', DUMP, DUMP_END, 'rx', 'debug dump'),                        # reclaimed hidden PAD_INFO debug dump
+          ('os', OSFN, OSFN_END, 'rx', 'unreferenced routine'),                # unreferenced OS service routine
+          ('wsp', WSPFN, WSPFN_END, 'r', 'unreferenced routine'),              # unreferenced effects method
+          ('helper', HELPER_CODE, HELPER_END, 'rx', 'dead helper'),            # rest of the dead filename helper
+          ('dev', DEV, DEV_END, 'rx', 'test page method'),                     # CPageTestDevice method 5, after its head
+          *((n, lo, hi, 'rw' if n in CHR_DATA else 'rx', _proof(n, slot)) for n, lo, hi, slot, _ in EXTRA),
+          *((n, lo, hi, 'rx' if k == 'code' else 'r', 'dead ' + k) for n, lo, hi, k, _ in NEW),
+          ('vt', VT, VT_END, 'rwx', 'vtable block'),                           # the test pages' vtables, types, texts
+          ('chopram', CHOPRAM, CHOPRAM + CHOPRAM_LEN, 'rw', 'heap RAM'))       # taken from the bottom of Roland's heap
+PIECE = {n: (lo, hi) for n, lo, hi, *_ in PIECES}
+
+def _merge(pieces):
+    """Pieces that touch (one's end is the next one's start) as one area: (name, start, end, attributes, kinds,
+    pieces). A single piece keeps its name; a merged area is named after its first piece, with _m."""
+    out = []
+    for p in sorted(pieces, key=lambda p: p[1]):
+        if out and out[-1][2] == p[1]:
+            n, lo, hi, attr, kinds, names = out[-1]
+            out[-1] = (n, lo, p[2], ''.join(c for c in 'rwx' if c in attr + p[3]), kinds + (p[4],), names + (p[0],))
+        else:
+            out.append((p[0], p[1], p[2], p[3], (p[4],), (p[0],)))
+    return tuple((n + '_m' if len(names) > 1 else n, lo, hi, attr, kinds, names) for n, lo, hi, attr, kinds, names in out)
+AREAS = _merge(PIECES)
+AREA_OF = {p: a for a, *_, names in AREAS for p in names}           # piece -> the area it lies in
 # PLACEMENT: per output section (in link order), its area and what goes in, in order: a C function by name (its
 # section .text.<name> under -ffunction-sections; GCC's clones keep their suffix), an input section (".name": stubs.S's
 # sections, data), or a linker statement (ending in ";"). Each section ends 4-aligned unless it ends in a statement.
@@ -619,18 +737,23 @@ def placed(item):
 def link_ld():
     """build/link.ld, from AREAS and PLACEMENT."""
     names = [a[0] for a in AREAS]
-    assert len(set(names)) == len(names) and all(r in names for _, r, _ in PLACEMENT), 'PLACEMENT names an unknown area'
-    out = ['/* generated by src/tools/build.py from AREAS and PLACEMENT: do not edit */', 'OUTPUT_FORMAT("elf32-shbig-linux")',
-           'ENTRY(_start)', 'MEMORY {']
-    out += [f'  {n} ({attr}) : ORIGIN = {lo:#010X}, LENGTH = {hi - lo:#X}   /* {kind} */'.replace('0X', '0x')
-            for n, lo, hi, attr, kind in AREAS]
+    assert len(set(names)) == len(names) and all(r in PIECE for _, r, _ in PLACEMENT), 'PLACEMENT names an unknown piece'
+    out = ['/* generated by src/tools/build.py from PIECES / AREAS and PLACEMENT: do not edit */',
+           'OUTPUT_FORMAT("elf32-shbig-linux")', 'ENTRY(_start)', 'MEMORY {']
+    for n, lo, hi, attr, kinds, pieces in AREAS:
+        what = ', '.join(f'{p}: {k}' for p, k in zip(pieces, kinds))
+        out.append(f'  {n} ({attr}) : ORIGIN = 0x{lo:08X}, LENGTH = 0x{hi - lo:X}   /* {what} */')
     out += ['}', 'SECTIONS {']
-    for sec, region, items in PLACEMENT:
+    first = set()
+    for sec, piece, items in PLACEMENT:
         body = [it if placed(it) is None else f'*({placed(it)})' for it in items]
         if not items or not items[-1].endswith(';'): body.append(A4)
-        out.append(f'  {sec} : {{ {" ".join(body)} }} > {region}')
+        area = AREA_OF[piece]
+        pin = f' 0x{PIECE[piece][0]:08x}' if area != piece and piece not in first else ''   # its piece's start
+        first.add(piece)
+        out.append(f'  {sec}{pin} : {{ {" ".join(body)} }} > {area}')
     out += ['  /DISCARD/ : { ' + ' '.join(f'*({d})' for d in DISCARD) + ' }', '}']
-    return '\n'.join(out) + '\n'
+    return chr(10).join(out) + chr(10)
 CF = '-m4-nofpu -mb -Os -ffreestanding -fno-pic -fno-builtin -nostdlib -fno-asynchronous-unwind-tables -fno-jump-tables'.split()
 # Size flags (chromatic poly build B: the code space ran out): no tail calls (each one copied a whole epilogue), no
 # loop-invariant motion / loop header copying / code hoisting / if-conversion. They change only how the code is laid
@@ -761,13 +884,13 @@ def const_loads_into(img, lo, hi, skip):
     """Constant loads (mov.l/mov.w @(disp,PC), mova) from code outside `skip` ranges whose target is in [lo, hi)."""
     pools, hits = literal_pools(img), []
     for i in range(0x800, len(img) - 1, 2):
-        a = BASE + i
-        if a in pools or any(s0 <= a < s1 for s0, s1 in skip): continue
         op = (img[i] << 8) | img[i + 1]
+        a = BASE + i
         if op >> 12 == 0xD or op >> 8 == 0xC7: t = (a & ~3) + 4 + (op & 0xFF) * 4
         elif op >> 12 == 0x9: t = a + 4 + (op & 0xFF) * 2
         else: continue
-        if lo <= t < hi: hits.append((a, t))
+        # (the target first: the same hits as testing the pools and `skip` first, much faster)
+        if lo <= t < hi and a not in pools and not any(s0 <= a < s1 for s0, s1 in skip): hits.append((a, t))
     return hits
 
 def const_loads_into_value(img, value):
@@ -835,7 +958,7 @@ def build(official):
     # the pool-sharing blocks: only the listed branches reach each (from other reclaimed areas), only the listed words
     # point into it (each loaded only from other reclaimed areas), and the loads into it from outside land exactly on
     # the kept words; its areas lie inside it, clear of them
-    other = [(l0, h0) for m, l0, h0, _, _ in EXTRA if m not in HOLE_NAMES]
+    other = [(l0, h0) for m, l0, h0, *_ in PIECES if m not in HOLE_NAMES and m != 'chopram']
     inother = lambda a: any(l0 <= a < h0 for l0, h0 in other)
     for (hlo, hhi), srcs, ptrs, keep, names in POOL_HOLES:
         br = sorted(int(a, 16) for a, _ in branches_into(img, hlo, hhi))
@@ -850,7 +973,7 @@ def build(official):
         for a, t in const_loads_into(img, hlo, hhi, [(hlo, hhi)] + (other if keep is None else [])):
             kept.update(range(t, t + (4 if img[a - BASE] >> 4 == 0xD else 2)))
         assert kept == {x for k, n in keep or () for x in range(k, k + n)}, f'pool block {hlo:#x}: loaded words {sorted(kept)}'
-        for n, lo, hi, slot, ret0 in EXTRA:
+        for n, lo, hi, *_ in PIECES:
             if n in names:
                 assert hlo <= lo < hi <= hhi and not any(lo <= x < hi for x in kept) and lo % 4 == 0, f'{n} in the pool block'
     for n, lo, hi, slot, ret0 in EXTRA:
@@ -926,6 +1049,12 @@ def build(official):
             f'{a:#x} points into the vtable block ({v:#x}), loaded at {[hex(x) for x in ld]}'
     assert sorted(v for v in TEST_VTABLES) == sorted({u32(img, t) for a in ctor_loads for t in
                                                       [(a & ~3) + 4 + (img[a - BASE + 1]) * 4]}), 'constructors'
+    ours_all = [(lo, hi) for n, lo, hi, *_ in PIECES if n != 'chopram']
+    for n, lo, hi, kind, _ in NEW:                         # step 2's pieces: code nothing can reach any more
+        if kind == 'code':
+            why = dead_code(img, lo, hi, ours_all)
+            assert why is None, f'{n} ({lo:#x}..{hi:#x}) is not dead: {why}'
+    assert _fx_modes(img), 'fxtab: the live effects table and its mode word'
     check_hooks(img)                                       # every patch site (HOOKS)
     # every constant load from live code into the reclaimed area must be one we relocate
     loads = const_loads_into(img, DUMP, DUMP_END, [(HELPER, DUMP_END)])
@@ -962,12 +1091,14 @@ def build(official):
 
     # after patching: no live code outside our areas loads a constant from inside them
     ours = [(CAVE, CAVE_END), (DUMP, DUMP_END), (HELPER, HELPER_END), (DISP, DISP + 12),
-            (OSFN, OSFN_END), (WSPFN, WSPFN_END), (DEV_METHOD, DEV_END), (VT, VT_END)] + [(lo, hi) for _, lo, hi, _, _ in EXTRA]
+            (OSFN, OSFN_END), (WSPFN, WSPFN_END), (DEV_METHOD, DEV_END), (VT, VT_END)] + [(lo, hi) for _, lo, hi, _, _ in EXTRA] + \
+           [(lo, hi) for _, lo, hi, *_ in NEW]
     for lo, hi in ((DUMP, DUMP_END), (CAVE, CAVE_END), (DISP, DISP + 12), (OSFN, OSFN_END), (WSPFN, WSPFN_END),
-                   (HELPER_CODE, HELPER_END), (DEV, DEV_END), *[(lo, hi) for _, lo, hi, _, _ in EXTRA]):
+                   (HELPER_CODE, HELPER_END), (DEV, DEV_END), *[(lo, hi) for _, lo, hi, _, _ in EXTRA],
+                   *[(lo, hi) for _, lo, hi, *_ in NEW]):
         # a literal-pool word of the stock image stays data even when its only loader was in an area we reused
-        stray = [(a, t) for a, t in const_loads_into(bytes(new), lo, hi, ours) if a not in literal_pools(img)
-                 and not any(s0 <= a < s1 for s0, s1 in POOL_SPANS.values())]
+        stray = [(a, t) for a, t in const_loads_into(bytes(new), lo, hi, ours + ([(DATA_START, BASE + len(new))] if lo >= DATA_START else []))
+                 if a not in literal_pools(img) and not any(s0 <= a < s1 for s0, s1 in POOL_SPANS.values())]
         assert not stray, f'constant loads into {lo:#x}: {[(hex(a), hex(t)) for a, t in stray]}'
     left = [hex(BASE + i) for i in range(0, len(new) - 3, 4) if DEV_METHOD <= struct.unpack('>I', new[i:i + 4])[0] < DEV_END
             and not any(lo - BASE <= i < hi - BASE for lo, hi in ours)]
@@ -990,6 +1121,12 @@ def build(official):
         assert not left, f'pointers into {n}: {left}'
     for site, _, new_op, old_lit, new_lit in LIT_MOVES:
         assert new[new_lit - BASE:new_lit - BASE + 4] == img[old_lit - BASE:old_lit - BASE + 4]
+    for n, lo, hi, kind, _ in NEW:
+        # nothing is placed in step 2's pieces yet (the "area empty" exception): no section, the stock bytes
+        assert n not in {pc for _, pc, _ in PLACEMENT} and new[lo - BASE:hi - BASE] == img[lo - BASE:hi - BASE], f'{n} not empty'
+        if kind == 'rodata':
+            why = dead_data(img, new, lo, hi, ours_all)
+            assert why is None, f'{n} ({lo:#x}..{hi:#x}) is not dead: {why}'
     assert all(new[x - BASE] == img[x - BASE] for _, _, _, keep, _ in POOL_HOLES for k, m in keep or () for x in range(k, k + m)), \
         'a kept pool word of a pool block changed'
 

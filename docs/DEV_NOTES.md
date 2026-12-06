@@ -1723,3 +1723,58 @@ host tests pass at every commit with code changes (from dd4c4eb on, each in a wo
 Free bytes per area: unchanged (the same file). placement_poc.py: 0 sections different. Open for the owner: the rows
 marked "task not traced" in the patch-site table; the FAT open's lookup hook may run before the update check (harmless
 by its code, not by its task).
+
+### Step 2: space (same file: nothing placed in the new pieces)
+- Re-derived on the current build (deadclosure.py on the built file, deaddata.py on the official one, both with the
+  generated link.ld): every address of the arrangement note's candidates matches. The tools also list five runs the
+  note doesn't: code 0x0C0AA5F0..0x0C0AA794 (420 B) and 0x0C0AA7A8..0x0C0AA7C0 (24 B), with no reference at all in
+  the stock image either; code 0x0C0F11A0..0x0C0F11C0 (32 B: seven 4-byte functions pointed to only by the 12 pool
+  words now reclaimed); data 0x0C12D220..0x0C12D248 and 0x0C131BA8..0x0C131BD0 (40 B each). Not added (not in the
+  brief's list); candidates for later, each still to be read.
+- 0x0C0D3198..0x0C0D32E7, left out: it invalidates the whole operand cache (the SH-2A cache address array at
+  0xF0800000: 4 ways x 128 lines, V and U cleared). Nothing in the image branches to it, loads from its pool (but its
+  own 0xF0800000) or points into it, except its own pool word 0x0C0D32CC (its address, beside 0x20000000), which
+  nothing loads. That pair looks made for a caller running it through the uncached alias, from outside this image
+  (boot loader, start-up); if so, overwriting it would break the unit at reset, before the update check.
+- The effects tables (fxtab): the live method 0x0C0A93A0 reads 36-byte records at 0x0C128E94 + 36 x (7 x mode + n),
+  mode = the word 0x0CDA955C. Its writers: 0x0C0A5C78 is the only code that stores through a loaded address of it
+  (0 for r5 = 320, 2 for 480, else 1). The word is field +4 of an object at 0x0CDA9558, which follows a 3-element
+  array of 268-byte objects at 0x0CDA9234 (3 x 268 ends exactly there); the object's three methods (0x0C09BD0C,
+  0x0C09BD3C, 0x0C09BD84) never use their `this` (each overwrites r4 first). So the mode is 0..2 and the live table
+  ends at 0x0C129188, where fxtab starts. Not traced: the bound of the array index itself (a 4th element would
+  overlay that object). build.py checks the arithmetic, the method's read, the setter's code and that the setter's
+  two stores are the only ones (_fx_modes).
+- build.py: PIECES are the proof units (today's areas plus NEW's 13: bd764, bd7c4, bdpool, bdbc8, be258, be404, be510,
+  bffa0, cd3fc, cf568 code; dumpfmt, dumptxt, fxtab read-only data). AREAS merge every run of touching pieces (57
+  pieces -> 35 areas): helper+dump, bd764+polh+bd7c4 (208 B), polx1+bdpool+polx2+chopy+bdbc8+chopz (1,092 B),
+  chopw+polt, chrk+cd3fc, chrs+chrb+chrx, chopm+midi+chry, mutee+chrp+muteb, chrl+chopv+chra, muted+mutea,
+  pand+chrm+cf568+dev (1,128 B). A section keeps its piece's start inside a merged area (link.ld pins it).
+- Proofs: dead_code (on the stock image: no branch, no pc-relative load or mova, no 32-bit word at any even offset
+  from outside our pieces into it; no live code falling into it) for the 10 code pieces; dead_data (on the built
+  image: no 32-bit word at any byte offset outside our pieces points into it; no pc-relative load from code; code ends
+  at 0x0C0F5000, beyond a mov.l's reach of all three) for the 3 data pieces. Restated, not deleted: POOL_HOLES' first
+  block (its 12 pool words are the piece bdpool now, their loaders ours: no word kept); CPageTestDevice method 5's
+  head (cf568; DEV's and chopw's notes). The not-yet-placed exception: NEW's pieces have no section and keep their
+  stock bytes, checked. Every check can fail: a pointer into bd764, a pointer at an odd offset into fxtab, the mode
+  setter storing 3, live code falling into be404: each stops the build with the piece and the reason.
+- const_loads_into tests the target before the skip list (same hits): a build takes ~75 s instead of ~230 s.
+
+| Area | Pieces | Size | Free before | Free after |
+|---|---|---|---|---|
+| bd764_m | bd764+polh+bd7c4 | 208 | 8 | 168 |
+| polx1_m | polx1+bdpool+polx2+chopy+bdbc8+chopz | 1092 | 12 | 192 |
+| be258 | be258 | 308 | 0 | 308 |
+| be404 | be404 | 40 | 0 | 40 |
+| be510 | be510 | 128 | 0 | 128 |
+| bffa0 | bffa0 | 28 | 0 | 28 |
+| chrk_m | chrk+cd3fc | 128 | 4 | 32 |
+| pand_m | pand+chrm+cf568+dev | 1128 | 16 | 200 |
+| dumpfmt | dumpfmt | 40 | 0 | 40 |
+| dumptxt | dumptxt | 500 | 0 | 500 |
+| fxtab | fxtab | 2148 | 0 | 2148 |
+| every other area | | | 288 | 288 |
+| **total** | | | **328** | **4,072** |
+
+Largest contiguous free pieces: 2,148 B fxtab (data), 500 B dumptxt (data), 308 B be258, 192 B 0x0C0CF560..0x0C0CF620
+(pand_m), 140 B 0x0C0BDBC0..0x0C0BDC4C (polx1_m), 128 B be510, 120 B 0x0C0BD7BC..0x0C0BD834 (bd764_m). Code alone:
+1,384 B free (328 + 1,056), data 2,688 B.
