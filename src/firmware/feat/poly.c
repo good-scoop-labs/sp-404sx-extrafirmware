@@ -155,3 +155,40 @@ NOINLINE int pol_serve(int b, void *f, void *dst, u32 off, int n) {
     R_MEMCPY(dst, s + r, n);
     return 1;
 }
+/* ---- POL banks: the source's voices, one per note (Roland's slots; DEV_NOTES "Chromatic poly") */
+/* chr_vfind, chr_vstop, chr_vstart: in stubs.S by hand on the unit (POL_ASM: GCC's code for them didn't fit); these C
+   versions are the reference the host tests run, and the hand-written ones follow them line for line. */
+#ifdef POL_ASM
+int chr_vfind(int src, int pitch, int key);
+void chr_vstop(int pad, int v, int how);
+_Static_assert(__builtin_offsetof(struct chr, tpad) == 38 && __builtin_offsetof(struct chr, tpitch) == 39 &&
+               __builtin_offsetof(struct chr, tkey) == 40 && sizeof(struct pvoice) == 4, "stubs.S: chr_st / chr_pv layout");
+#else
+/* The voice of source pad src playing now (a slot of Roland's playing list with the pad) whose note is `pitch`
+   (key 0), or that key pad + 1 `key` started; -1: none. */
+NOINLINE static int chr_vfind(int src, int pitch, int key) {
+    const unsigned char *s = SLOTS, *e = s + 32 * MAXV;
+    const struct pvoice *t;
+    for (; s < e; s += 32) {
+        if (s[15] != 3 || *(const s16 *)(s + 12) != src) continue;
+        t = &chr_pv[s[23] & 15];
+        if (t->pad == src + 1 && (key ? t->key == key : t->pitch == pitch)) return s[23];
+    }
+    return -1;
+}
+/* Stop voice v of pad: Roland's stop (0x0C084400) for that voice only (its per-slot steps, then the stopping lists'
+   upkeep); the pad's LED (and MARK's pad) only goes off with its last voice. */
+NOINLINE static void chr_vstop(int pad, int v, int how) {
+    unsigned char *s = SLOTS, *e = s + 32 * MAXV;
+    for (; s < e; s += 32)
+        if (s[15] == 3 && *(s16 *)(s + 12) == pad && s[23] == v) {
+            if (!s[22]) R_VSTOP((void *)(VOICES + 24 * v), pad, how);
+            R_LMOVE(s, 7);
+            R_SRESET(s);
+            if (*CURV == (signed char)s[14]) *CURV = -1;
+        }
+    R_VFREE(7);
+    R_VFREE2();
+    if (!R_PLAYING(pad)) R_PADLED(pad, 0);
+}
+#endif
