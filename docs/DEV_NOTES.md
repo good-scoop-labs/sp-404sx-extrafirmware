@@ -1788,3 +1788,40 @@ Largest contiguous free pieces: 2,148 B fxtab (data), 500 B dumptxt (data), 308 
 same.sh -> same at both (default SHA-256 eab8a03e8def74fc...); host tests pass. Free: 328 -> 4,072 B (code 1,384 B,
 read-only data 2,688 B). Open for the owner: 0x0C0D3198 (left out, see above); the effects array's index bound (not
 traced); the five other runs the tools list.
+- Owner (2026-12-06): 0x0C0D3198 stays out for good; the five other runs are read as N1's preparation; the six
+  "task not traced" patch-site rows are traced when those hooks are next touched.
+
+## Diagnostics (branch diagnostics, off restructure at 4f47aa5; step 0: investigation only)
+A recorder for test builds: counters in the heap RAM, written to the card as DIAG.BIN by the tick while nothing
+sounds; switched on by an environment variable (`DIAG=1`; the stage switches are retired and there is no FEATURES
+switch). The default build stays the same file. Brief vs repo: BACKUP_FEASIBILITY.md and RESTRUCTURE_PROMPT.md are not
+in the repo (the backup filter is traced below from the image).
+
+a. The block queue (traced in the image). 0x0C137930 is the write index (s16), 0x0C137932 the read index (s16), the
+   ring 0x0CCAF8F4 holds 256 player pointers. Only two functions touch the indices: the poster 0x0C094B3C (reached
+   only through the literal at 0x0C096B88, the hand-off service: index + 1 mod 256, store, event 2048) and the drain
+   0x0C094DF4 (main loop's bsr 0x0C095234 and the card-read wrappers 0x0C094E7A / 0x0C094E86), which masks interrupts
+   (0x0C0EE8B4, level 15) around each dequeue and checks write == read after each block. Depth = (write - read) & 255.
+   From fill_stub's C side (chr_fillbrk, after each block, inside the drain, sample task) both are aligned 16-bit
+   words: two plain mov.w reads, no side effect; a post racing the read gives the old or the new depth, never a torn
+   value. A drain pass starts with the first block after the queue was seen empty (or after our break): its depth
+   then is the block just made + what is left.
+b. Nothing sounding: Roland's 12 voice slots (0x0CCB7B14 + 32 i, +15 = list: 0 free, 1 allocating, 3 playing,
+   7 stopping, 8 waiting for the hardware; DEV_NOTES "Voice lists"). Silence = every slot on list 0 (12 byte reads,
+   release tails included). Sounding channels = slots on list 3; +23 is the slot's voice: summing our ratio of each
+   playing slot's voice counts a stereo voice twice, which is "speed x channels". The per-voice ratio: one store
+   into our RAM in vari_fill, where the voice and the final ratio (chr_vratio) are known, before the normal-speed
+   shortcut.
+c. Time: left out. Very few I/O-space constants are loaded anywhere (most of those found are small negative numbers),
+   no timer could be identified with confidence, nor a read shown to be side-effect free.
+d. The file: /ROLAND/SP-404SX/DIAG.BIN. The backup's name filter 0x0C08104C (strcmp through its literal 0x0C081138)
+   passes PAD_INFO.BIN, STPINFO.BIN, 12-character "PTN" + ".BIN" / ".bin" names and 12-character ".WAV" / ".AIF"
+   names: DIAG.BIN (8) passes nothing. The folders beside the backup code's strings are SMPL and PTN, so the file is
+   outside both (read from the strings, not traced through the copy / delete code).
+e. Size and place: see the summary to the owner (estimates until built); the heap block uses 2,424 of 4,096 B.
+f. Observer effect: see the summary (estimates until built).
+- Rare paths that fail or give up silently today: VARISPD.BIN / CHROMA.BIN / MUTEGRP.BIN / PAN.BIN / CHOP.BIN missing
+  or invalid at a load (each starts fresh); every settings save (vari_save, file_io writes: create failure and short
+  writes ignored); a POL cache read short (pol_step: cache truncated); chr_rread / chr_rvio returning short or failing;
+  a chop slice's load failing (chop_load_pad); chop mode's command lost and posted again (3 s); a POL note restarted at
+  its own pitch (chr_play stops the sounding one); a note giving up its turn (chr_fillbrk's break).
