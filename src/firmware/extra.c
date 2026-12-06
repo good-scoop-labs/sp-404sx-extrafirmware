@@ -42,3 +42,4 @@
 #include "core/store.c"
 #include "feat/chop.c"
 #include "feat/poly.c"
+#include "core/tick.c"

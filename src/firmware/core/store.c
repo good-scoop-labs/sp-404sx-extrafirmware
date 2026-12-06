@@ -204,12 +204,6 @@ NOINLINE static int due(volatile int *d, int ms) {
     *d = 0;
     return 1;
 }
-/* Everything in Roland's heap RAM (link.ld ram_lo .. ram_hi: chop mode's slots, speeds, resampler state, pan, pan
-   glide), garbage at power-on: cleared by the first tick past the UI guard (chop_tick). */
-#ifndef RAM_CLEAR
-extern u32 ram_lo[], ram_hi[];
-#define RAM_CLEAR() do { u32 *w_ = ram_lo; while (w_ < ram_hi) *w_++ = 0; } while (0)
-#endif
 /* Every 100 ms (tick_stub, through chop_tick), around chromatic mode's and varispeed's: both tables. Nothing at all
    until the first page is shown (the card updater has had its chance, DEV_NOTES "Power-on order"); the first tick past
    that clears the RAM (until then chr_play starts no voice), then every file is loaded (vari_need_load starts at 1). */
