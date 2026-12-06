@@ -1743,7 +1743,8 @@ by its code, not by its task).
   0x0C09BD3C, 0x0C09BD84) never use their `this` (each overwrites r4 first). So the mode is 0..2 and the live table
   ends at 0x0C129188, where fxtab starts. Not traced: the bound of the array index itself (a 4th element would
   overlay that object). build.py checks the arithmetic, the method's read, the setter's code and that the setter's
-  two stores are the only ones (_fx_modes).
+  two stores are the only ones (_fx_modes: from each of the 45 loads of the word's or its object's address it
+  follows every path, both sides of each branch, until the register is written or the function returns).
 - build.py: PIECES are the proof units (today's areas plus NEW's 13: bd764, bd7c4, bdpool, bdbc8, be258, be404, be510,
   bffa0, cd3fc, cf568 code; dumpfmt, dumptxt, fxtab read-only data). AREAS merge every run of touching pieces (57
   pieces -> 35 areas): helper+dump, bd764+polh+bd7c4 (208 B), polx1+bdpool+polx2+chopy+bdbc8+chopz (1,092 B),

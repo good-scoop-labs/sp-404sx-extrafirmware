@@ -560,11 +560,11 @@ def words_into(img, lo, hi, step):
     """Addresses of the 32-bit words (at every `step`-th byte offset) whose value is in [lo, hi): one sorted index per
     image and step, searched by bisection."""
     import bisect
-    key = (id(img), len(img), step)
-    if key not in _WORDS:
+    key = (id(img), step)
+    if key not in _WORDS or _WORDS[key][0] is not img:    # (the object kept with its index: an id is never reused)
         b = bytes(img)
-        _WORDS[key] = sorted((struct.unpack_from('>I', b, i)[0], BASE + i) for i in range(0, len(b) - 3, step))
-    w = _WORDS[key]
+        _WORDS[key] = (img, sorted((struct.unpack_from('>I', b, i)[0], BASE + i) for i in range(0, len(b) - 3, step)))
+    w = _WORDS[key][1]
     return [a for _, a in w[bisect.bisect_left(w, (lo, 0)):bisect.bisect_left(w, (hi, 0))]]
 
 def _inside(a, ours):
@@ -617,23 +617,47 @@ def _fx_modes(img):
     if img[0x0C0A93FE - BASE:0x0C0A9414 - BASE] != bytes.fromhex('d34c 6332 e407 0437 061a e324 36ac 0367 0a1a d34a 3a3c'):
         return False                                  # mode -> r3; x 7; + n; x 36; + 0x0C128E94
     if img[FX_SETTER - BASE:FX_SETTER - BASE + len(FX_SETTER_CODE)] != FX_SETTER_CODE: return False
+    def store(o, r, off):
+        n, m, lo4 = (o >> 8) & 15, (o >> 4) & 15, o & 15
+        return (o >> 12 == 2 and n == r and lo4 in (0, 1, 2, 4, 5, 6) and off == 0) or (o >> 12 == 1 and n == r and lo4 * 4 == off) \
+            or (o >> 8 == 0x80 and m == r and lo4 == off) or (o >> 8 == 0x81 and m == r and lo4 * 2 == off)
+    def disp(o, bits):
+        d = o & ((1 << bits) - 1)
+        return d - (1 << bits) if d >> (bits - 1) else d
     stores = set()
     for i in range(0, len(img) - 1, 2):
         op, a = (img[i] << 8) | img[i + 1], BASE + i
         if op >> 12 != 0xD: continue
         t = (a & ~3) + 4 + (op & 0xFF) * 4
         if t + 4 > BASE + len(img) or not MODE_WORD - 60 <= u32(img, t) <= MODE_WORD: continue
-        r, off, x, last = (op >> 8) & 15, MODE_WORD - u32(img, t), a + 2, False
-        while True:
-            o = h(x); n, m, lo4 = (o >> 8) & 15, (o >> 4) & 15, o & 15
-            if (o >> 12 == 2 and n == r and lo4 in (0, 1, 2, 4, 5, 6) and off == 0) or (o >> 12 == 1 and n == r and lo4 * 4 == off) \
-                    or (o >> 8 == 0x80 and m == r and lo4 == off) or (o >> 8 == 0x81 and m == r and lo4 * 2 == off):
-                stores.add(x)
-            if last or (n == r and o >> 12 in (0x3, 0x6, 0x7, 0x9, 0xD, 0xE)): break
-            if o >> 12 in (0xA, 0xB) or o in (0x000B, 0x006B) or o & 0xF0FF in (0x400B, 0x402B, 0x0003, 0x0023, 0x404B):
-                last = o != 0x006B and o & 0xF0FF != 0x404B   # one more: the delay slot
-                if not last: break
-            x += 2
+        r, off = (op >> 8) & 15, MODE_WORD - u32(img, t)
+        # every path from the load, both sides of each branch, until r is written, the function returns, or (r4..r7)
+        # a call; 400 instructions at most per load
+        todo, seen, budget = [a + 2], set(), 400
+        while todo and budget:
+            x = todo.pop()
+            while budget and x not in seen:
+                seen.add(x); budget -= 1
+                o = h(x)
+                if store(o, r, off): stores.add(x)
+                if (o >> 8) & 15 == r and o >> 12 in (0x3, 0x6, 0x7, 0x9, 0xD, 0xE): break      # r written
+                if o >> 8 in (0x89, 0x8B): todo.append(x + 4 + 2 * disp(o, 8))                  # bt / bf
+                elif o >> 8 in (0x8D, 0x8F):                                                     # bt/s / bf/s
+                    if store(h(x + 2), r, off): stores.add(x + 2)
+                    todo.append(x + 4 + 2 * disp(o, 8))
+                elif o >> 12 == 0xA:                                                             # bra
+                    if store(h(x + 2), r, off): stores.add(x + 2)
+                    todo.append(x + 4 + 2 * disp(o, 12)); break
+                elif o in (0x000B, 0x002B) or o & 0xF0FF in (0x402B, 0x0023):                   # rts, rte, jmp, braf
+                    if store(h(x + 2), r, off): stores.add(x + 2)
+                    break
+                elif o == 0x006B: break                                                          # rts/n
+                elif o >> 12 == 0xB or o & 0xF0FF in (0x400B, 0x0003, 0x404B):                   # bsr, jsr, bsrf, jsr/n
+                    if o & 0xF0FF != 0x404B and store(h(x + 2), r, off): stores.add(x + 2)
+                    if r < 8: break                                                              # (r4..r7: the callee's)
+                    x += 2 if o & 0xF0FF == 0x404B else 4
+                    continue
+                x += 2
     return stores == {FX_SETTER + 0x1A, FX_SETTER + 0x20}
 
 # ---- Where everything goes: two tables, from which build/link.ld is generated (nothing in the C source says where a
