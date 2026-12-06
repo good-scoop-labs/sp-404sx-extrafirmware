@@ -54,7 +54,11 @@ patch.py                      user patcher (Python, no packages)
 docs/index.html               web patcher (GitHub Pages)
 docs/patcher-core.js          patch logic shared by the page and the Node check
 docs/extrafirmware-patch.js   release patch data (generated)
-src/firmware/                 extra.c (the one C file compiled: includes core/ and feat/), roland.h (Roland's addresses and ids), stubs.S (entry stubs), gen_ratio.py (knob table)
+src/firmware/                 extra.c (the one C file compiled: includes the rest in order), roland.h (Roland's
+                              addresses and ids), stubs.S (entry stubs), gen_ratio.py (knob table)
+src/firmware/core/            tick.c, store.c (settings files), voice.c, audio.c (fills, resampler, pan gain),
+                              pages.c (hooked page entries), ui.c
+src/firmware/feat/            vari, chroma, poly, mute, pan, chop (.c; their state in .h)
 build/                        build products: link.ld (from build.py's AREAS / PLACEMENT), objects, extra.elf, ratio.c, ...
 src/tools/build.py            builds sp404sx_up.bin from the official file and src/firmware, with safety checks
 src/tools/sp404fw.py          update container: unpack, pack, minimal-change repack (splice)

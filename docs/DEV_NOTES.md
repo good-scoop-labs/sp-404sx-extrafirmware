@@ -1679,3 +1679,17 @@ is not declared (link.ld names it; nothing is placed in it).
   NOINLINE / SECT) including, in the old order, feat/vari.h, chroma.h, mute.h, pan.h (each feature's state, as the
   old state sections), feat/vari.c, chroma.c, mute.c, pan.c, core/audio.c (the pragma region, whole), core/store.c,
   feat/chop.c (git mv of chop.c). Build products are named extra.o / extra.elf / extra.map; the tests include extra.c.
+- File cut, step 2 (moves, one commit per batch, each the same file): extra.c includes the features' state
+  (feat/vari.h, chroma.h, mute.h, pan.h, chop.h), then core/ui.c (cur_pad, show_num), core/pages.c (chr_page and
+  chr_ok, vari_display, vari_ev), feat/vari.c, chroma.c, mute.c, pan.c, core/audio.c (resampler, fill wrappers,
+  pan_fill), core/voice.c (pan_channels, the C chr_vstart), core/store.c (fingerprints, VARISPD / CHROMA / MUTEGRP /
+  PAN load and save, copy / exchange, file_io, due), feat/chop.c, feat/poly.c (chr_rseek, chr_fillbrk, chr_rread,
+  chr_rvio, a POL bank's cache, the chr_vfind / chr_vstop glue), core/tick.c (chop_tick, RAM_CLEAR). The audio
+  path's `#pragma GCC optimize` region is now three regions (audio.c, voice.c, poly.c) around exactly the same
+  functions; pad_fp's stays in store.c.
+  - Backed out (changed the file): the POL cache in feat/poly.c included *before* feat/chop.c (pol_off then came
+    before chop_path in .rodata.chop). Included after chop.c instead: same file.
+  - Left where they are: mute_show / mute_page_event (the SHIFT + MARK menu is chop mode's as much as mute's; they
+    use chop's statics and its two texts, which can't move without reordering .rodata.chr); the POL state (pol_c,
+    chr_pv, chr_pblk, chr_lastp) stays in feat/chroma.h (its order in .vbss); each feature's own tick (vari_tick,
+    chr_tick, mute_tick) stays with the settings code in core/store.c until the dispatchers (N3).
