@@ -1716,3 +1716,10 @@ is not declared (link.ld names it; nothing is placed in it).
   entries, load_stub, tick_stub, xcopy / xexch (a second argument), vstart_stub, playns_stub, fill_stub, the hand-made
   POL glue and reval_stub (they use SAVE / RESTORE where the shape is the same). stubs.o disassembles identically.
 - 1h (feature switches): nothing left to do; the two stage switches were retired in the first commit.
+
+### Step 1 done (tidy, same file): 18 commits, 384c4ec .. 86e7c7f
+Every commit: `same.sh` -> same (default SHA-256 eab8a03e8def74fc..., MD5 4e4747cf..., 16,799 program bytes changed);
+host tests pass at every commit with code changes (from dd4c4eb on, each in a worktree of its own commit).
+Free bytes per area: unchanged (the same file). placement_poc.py: 0 sections different. Open for the owner: the rows
+marked "task not traced" in the patch-site table; the FAT open's lookup hook may run before the update check (harmless
+by its code, not by its task).
