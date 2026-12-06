@@ -1711,3 +1711,8 @@ is not declared (link.ld names it; nothing is placed in it).
   Open: rows marked "task not traced" (PAD_INFO load, play request, pad release, note handler, both MIDI gates, the
   PAD_INFO save's bsr) carry the reason their code is harmless early, not which task runs them. The FAT open's
   lookup (isopen_stub) may run before the update check; it returns Roland's answer while chop_st.guard is 0.
+- Stub macros (1g): stubs.S gets SAVE / RESTORE (PR, MACH, MACL), CALL_R0 (the shared tail: save, call r0, restore,
+  return; 5 tails) and ENTRY orig, reg, fn, tail (13 entries). Written out still: disp_stub's replay, ev_stub, the fill
+  entries, load_stub, tick_stub, xcopy / xexch (a second argument), vstart_stub, playns_stub, fill_stub, the hand-made
+  POL glue and reval_stub (they use SAVE / RESTORE where the shape is the same). stubs.o disassembles identically.
+- 1h (feature switches): nothing left to do; the two stage switches were retired in the first commit.

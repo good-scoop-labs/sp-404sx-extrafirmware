@@ -1,21 +1,44 @@
 /* Entry stubs (in the free 1 KB at 0x0C080400). Roland's ABI keeps PR, MACH, MACL across calls;
    GCC treats MACH/MACL as scratch, so every entry from Roland code saves them. */
+/* Shapes that repeat (the odd stubs stay written out). Roland's callers keep PR, MACH and MACL across calls; GCC's
+   code treats MACH / MACL as scratch, so every entry from Roland's code saves them. */
+        .macro SAVE                     /* push PR, MACH, MACL */
+        sts.l   pr,@-r15
+        sts.l   mach,@-r15
+        sts.l   macl,@-r15
+        .endm
+        .macro RESTORE                  /* pop them */
+        lds.l   @r15+,macl
+        lds.l   @r15+,mach
+        lds.l   @r15+,pr
+        .endm
+        .macro CALL_R0                  /* the shared tail: call r0 with r4..r7 as they are, keep PR / MACH / MACL */
+        SAVE
+        jsr     @r0
+        nop
+        RESTORE
+        rts
+        nop
+        .endm
+        .macro ENTRY orig, reg, fn, tail   /* Roland's original into reg, our C function into r0, on to a tail */
+        mov.l   \orig,\reg
+        mov.l   \fn,r0
+        bra     \tail
+        nop
+        .endm
+
         .section .entry,"ax"
         .global _start
 _start:
 /* ---- TIME/BPM display hook: trampoline at 0x0C0CB5D4 jumps here with r4 = page */
 disp_stub:
-        sts.l   pr,@-r15
-        sts.l   mach,@-r15
-        sts.l   macl,@-r15
+        SAVE
         mov.l   r4,@-r15
         mov.l   .Lc_disp,r0
         jsr     @r0
         nop
         mov.l   @r15+,r4
-        lds.l   @r15+,macl
-        lds.l   @r15+,mach
-        lds.l   @r15+,pr
+        RESTORE
         tst     r0,r0
         bt      1f
         rts
@@ -32,9 +55,7 @@ disp_stub:
 
 /* ---- TIME/BPM event hook: CPageSmplEdit vtable entry, r4 = page, r5 = event */
 ev_stub:
-        sts.l   pr,@-r15
-        sts.l   mach,@-r15
-        sts.l   macl,@-r15
+        SAVE
         mov.l   r4,@-r15
         mov.l   r5,@-r15
         mov.l   .Lc_ev,r0
@@ -42,9 +63,7 @@ ev_stub:
         nop
         mov.l   @r15+,r5
         mov.l   @r15+,r4
-        lds.l   @r15+,macl
-        lds.l   @r15+,mach
-        lds.l   @r15+,pr
+        RESTORE
         tst     r0,r0
         bt      2f
         rts
@@ -62,18 +81,14 @@ fill_fwd:
 fill_rev:
         mov.l   .Lfill_rev_orig,r0
 3:      mov.l   @r15,r1           /* 5th arg: frames* */
-        sts.l   pr,@-r15
-        sts.l   mach,@-r15
-        sts.l   macl,@-r15
+        SAVE
         mov.l   r0,@-r15          /* 6th arg for C: original fill */
         mov.l   r1,@-r15          /* 5th arg for C: frames*       */
         mov.l   .Lc_fill,r0
         jsr     @r0
         nop
         add     #8,r15
-        lds.l   @r15+,macl
-        lds.l   @r15+,mach
-        lds.l   @r15+,pr
+        RESTORE
         rts
         nop
 
@@ -110,9 +125,7 @@ load_stub:                       /* run Roland's load, THEN flag a reload for th
         nop
 /* replaces the pointer to Roland's 100 ms PAD_INFO auto-save 0x0C08A700 (r4 = elapsed ms) */
 tick_stub:
-        sts.l   pr,@-r15
-        sts.l   mach,@-r15
-        sts.l   macl,@-r15
+        SAVE
         mov.l   r4,@-r15
         mov.l   .Ltick_orig,r0
         jsr     @r0
@@ -122,9 +135,7 @@ tick_stub:
         mov.l   .Lc_tick,r0
         jsr     @r0
         nop
-        lds.l   @r15+,macl
-        lds.l   @r15+,mach
-        lds.l   @r15+,pr
+        RESTORE
         rts
         nop
         .balign 4
@@ -149,16 +160,7 @@ play_stub:
         nop
 rel_stub:
         mov.l   .Lc_rel,r0
-5:      sts.l   pr,@-r15
-        sts.l   mach,@-r15
-        sts.l   macl,@-r15
-        jsr     @r0
-        nop
-        lds.l   @r15+,macl
-        lds.l   @r15+,mach
-        lds.l   @r15+,pr
-        rts
-        nop
+5:      CALL_R0
         .balign 4
 chr_lits:
 .Lc_req:        .long chr_request
@@ -172,36 +174,18 @@ chr_lits_end:
         .section .text.chrstubs2,"ax"
         .balign 2
 pev_stub:                        /* play page event */
-        mov.l   .Lpev_orig,r6
-        mov.l   .Lc_pev,r0
-        bra     6f
-        nop
+        ENTRY   .Lpev_orig, r6, .Lc_pev, 6f
 note_stub:                       /* note handler (event) */
-        mov.l   .Lnote_orig,r5
-        mov.l   .Lc_note,r0
-        bra     6f
-        nop
+        ENTRY   .Lnote_orig, r5, .Lc_note, 6f
 gate_stub:                       /* MIDI receive gate (no arguments; the event is in Roland's r8) */
         mov     r8,r4
-        mov.l   .Lgate_orig,r5
-        mov.l   .Lc_gate,r0
-        bra     6f
-        nop
+        ENTRY   .Lgate_orig, r5, .Lc_gate, 6f
 gate2_stub:                      /* note handlers' MIDI gate (no arguments) */
-        mov.l   .Lgate_orig,r4
-        mov.l   .Lc_gate2,r0
-        bra     6f
-        nop
+        ENTRY   .Lgate_orig, r4, .Lc_gate2, 6f
 hold_stub:                       /* HOLD's GATE lookup: R_GET(id, pad) */
-        mov.l   .Lhold_orig,r6
-        mov.l   .Lc_hold,r0
-        bra     6f
-        nop
+        ENTRY   .Lhold_orig, r6, .Lc_hold, 6f
 pen_stub:                        /* play page enter: Roland's enter, then C.ON due */
-        mov.l   .Lpen_orig,r5
-        mov.l   .Lc_pen,r0
-        bra     6f
-        nop
+        ENTRY   .Lpen_orig, r5, .Lc_pen, 6f
 xcopy_stub:                      /* pad copy worker (no arguments; pads in params 60 / 61) */
         mov.l   .Lxcopy_orig,r4
         mov     #0,r5
@@ -217,16 +201,7 @@ xexch_stub:                      /* pad exchange worker (no arguments; pads in p
 pref_stub:                       /* play page refresh: Roland's refresh, then C.ON if due */
         mov.l   .Lpref_orig,r5
         mov.l   .Lc_pref,r0
-6:      sts.l   pr,@-r15
-        sts.l   mach,@-r15
-        sts.l   macl,@-r15
-        jsr     @r0
-        nop
-        lds.l   @r15+,macl
-        lds.l   @r15+,mach
-        lds.l   @r15+,pr
-        rts
-        nop
+6:      CALL_R0
         .balign 4
 chr_lits2:
 .Lc_pev:        .long mute_page_event   /* then chr_page_event */
@@ -255,31 +230,17 @@ chr_lits2_end:
         .section .text.panstubs,"ax"
         .balign 2
 pan_enter_stub:
-        mov.l   .Lpan_enter_orig,r5
-        mov.l   .Lc_pan_led,r0
-        bra     7f
-        nop
+        ENTRY   .Lpan_enter_orig, r5, .Lc_pan_led, 7f
 pan_refresh_stub:
         mov.l   .Lpan_refresh_orig,r5
         mov.l   .Lc_pan_led,r0
-7:      sts.l   pr,@-r15
-        sts.l   mach,@-r15
-        sts.l   macl,@-r15
-        jsr     @r0
-        nop
-        lds.l   @r15+,macl
-        lds.l   @r15+,mach
-        lds.l   @r15+,pr
-        rts
-        nop
+7:      CALL_R0
 /* ---- voice start (Roland's 0x0C0963AC through its three literals): player r4, channels r5, pad r6, feeder r7,
    one more argument on the stack. r5 = chr_vstart(r5, r6, r7, return address): chromatic poly's tag for a fresh start,
    then pan's channels (a panned mono pad: 2); everything else as it came, then Roland's start. */
         .balign 2
 vstart_stub:
-        sts.l   pr,@-r15
-        sts.l   mach,@-r15
-        sts.l   macl,@-r15
+        SAVE
         mov.l   r4,@-r15
         mov.l   r6,@-r15
         mov.l   r7,@-r15
@@ -294,9 +255,7 @@ vstart_stub:
         mov.l   @r15+,r7
         mov.l   @r15+,r6
         mov.l   @r15+,r4
-        lds.l   @r15+,macl
-        lds.l   @r15+,mach
-        lds.l   @r15+,pr
+        RESTORE
         mov.l   .Lvstart_orig,r0
         jmp     @r0
         nop
@@ -348,16 +307,7 @@ rvio_stub:
         mov.l   .Lc_rvio,r0
         mov     r8,r7
 rv_body:
-        sts.l   pr,@-r15
-        sts.l   mach,@-r15
-        sts.l   macl,@-r15
-        jsr     @r0
-        nop
-        lds.l   @r15+,macl
-        lds.l   @r15+,mach
-        lds.l   @r15+,pr
-        rts
-        nop
+        CALL_R0
 /* fill_stub (test build F): Roland's block-fill drain 0x0C094DF4 calls its block maker 0x0C096F2C(player) through
    its literal 0x0C09511C (loaded only at 0x0C094E18, in the drain's loop). The block is made as before; then
    chr_fillbrk(the drain's own return address: its frame is r8..r13, gbr, mach, macl, pr, r14 from r15, so pr at +36,
@@ -367,9 +317,7 @@ rv_body:
         .section .text.fillstub,"ax"
         .balign 2
 fill_stub:
-        sts.l   pr,@-r15
-        sts.l   mach,@-r15
-        sts.l   macl,@-r15
+        SAVE
         mov.l   .Lfill_orig,r0
         jsr     @r0
         nop
@@ -626,38 +574,17 @@ pv_lits_end:
         .section .text.chopstubs,"ax"
         .balign 2
 isopen_stub:                            /* the FAT open's "open already?" lookup (vol, cluster, out), orig in r7 */
-        mov.l   .Lisopen_orig,r7
-        mov.l   .Lc_isopen,r0
-        bra     8f
-        nop
+        ENTRY   .Lisopen_orig, r7, .Lc_isopen, 8f
 path_stub:                              /* the copy worker's file name (buf, pad), orig in r6 */
-        mov.l   .Lpath_orig,r6
-        mov.l   .Lc_cpath,r0
-        bra     8f
-        nop
+        ENTRY   .Lpath_orig, r6, .Lc_cpath, 8f
 reset_stub:
-        mov.l   .Lreset_orig,r5
-        mov.l   .Lc_reset,r0
-        bra     8f
-        nop
+        ENTRY   .Lreset_orig, r5, .Lc_reset, 8f
 erase_stub:
-        mov.l   .Lerase_orig,r5
-        mov.l   .Lc_erase,r0
-        bra     8f
-        nop
+        ENTRY   .Lerase_orig, r5, .Lc_erase, 8f
 cmd_stub:
         mov.l   .Lcmd_orig,r5
         mov.l   .Lc_cmd,r0
-8:      sts.l   pr,@-r15
-        sts.l   mach,@-r15
-        sts.l   macl,@-r15
-        jsr     @r0
-        nop
-        lds.l   @r15+,macl
-        lds.l   @r15+,mach
-        lds.l   @r15+,pr
-        rts
-        nop
+8:      CALL_R0
         .balign 4
 .Lc_reset:      .long chop_reset
 .Lreset_orig:   .long 0x0C089BFC
@@ -677,9 +604,7 @@ cmd_stub:
         .section .text.helper,"ax"
         .balign 2
 reval_stub:
-        sts.l   pr,@-r15
-        sts.l   mach,@-r15
-        sts.l   macl,@-r15
+        SAVE
         mov.l   .Lreval_orig,r0
         jsr     @r0
         nop
@@ -688,9 +613,7 @@ reval_stub:
         jsr     @r0
         nop
         mov.l   @r15+,r0
-        lds.l   @r15+,macl
-        lds.l   @r15+,mach
-        lds.l   @r15+,pr
+        RESTORE
         rts
         nop
         .balign 4
