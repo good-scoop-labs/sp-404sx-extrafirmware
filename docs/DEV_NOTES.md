@@ -1779,3 +1779,12 @@ by its code, not by its task).
 Largest contiguous free pieces: 2,148 B fxtab (data), 500 B dumptxt (data), 308 B be258, 192 B 0x0C0CF560..0x0C0CF620
 (pand_m), 140 B 0x0C0BDBC0..0x0C0BDC4C (polx1_m), 128 B be510, 120 B 0x0C0BD7BC..0x0C0BD834 (bd764_m). Code alone:
 1,384 B free (328 + 1,056), data 2,688 B.
+- With the new link.ld the tools list: code 0x0C0AA5F0..0x0C0AA794, 0x0C0AA7A8..0x0C0AA7C0 and the left-out
+  0x0C0D3198..0x0C0D32E7; data 0x0C120D0B..0x0C120E12 (263 B), 0x0C12D220..0x0C12D2C0 (160 B, grown: pointed to only
+  from the pieces claimed now) and 0x0C131BA8..0x0C131BD0. 0x0C0F11A0..0x0C0F11BF is no longer listed (deadclosure's
+  function bounds come partly from link.ld's areas; not looked into). All of them candidates only, to be read.
+
+### Step 2 done: 2 commits, f134d59 .. c7c7018
+same.sh -> same at both (default SHA-256 eab8a03e8def74fc...); host tests pass. Free: 328 -> 4,072 B (code 1,384 B,
+read-only data 2,688 B). Open for the owner: 0x0C0D3198 (left out, see above); the effects array's index bound (not
+traced); the five other runs the tools list.
