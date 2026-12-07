@@ -27,6 +27,7 @@ NOINLINE int chop_tick(int ret, int ms) {
         RAM_CLEAR();
         chop_st.init = chr_st.ram = 1;
     }
+    DIAG_TICK(ms);
     load = chop_st.need;
     if (load) {
         chop_st.go = 0; chop_st.ready = 0;

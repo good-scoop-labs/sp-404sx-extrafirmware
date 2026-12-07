@@ -52,6 +52,7 @@ static int evsets; static void evset(int t, int b) { evsets++; }
 #include "extra.c"
 #include "ratio.c"
 
+static unsigned mock_ratio_now(int pad) { return 0x10000u; }   /* (mock_chr.h: no voice starts here) */
 static int fails;
 #define CHECK(c, m) do { if (!(c)) { fails++; printf("FAIL: %s\n", m); } } while (0)
 #define U 0x10000u

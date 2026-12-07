@@ -1,0 +1,37 @@
+DIAG.BIN format 1, build host-test, 648 B (little-endian)
+since power-on: 415 ticks (41.5 s), written 4 times, 22 intervals (last 16 kept)
+totals: blocks 19, drain passes 8, passes with >1 waiting 7, >4 5, >16 2; queue max 21; voices max 6; speed x channels max 9.50; sounding 18.4 s
+intervals (oldest first):
+  #7       0.2 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00
+  #8       0.3 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00
+  #9       0.4 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00
+  #10      0.5 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00
+  #11      0.6 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00
+  #12      0.7 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00
+  #13      0.8 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00
+  #14      0.9 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00
+  #15      1.0 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00
+  #16      1.1 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00
+  #17      1.2 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00
+  #18      1.3 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00
+  #19      1.4 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00
+  #20      1.5 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00
+  #21      1.6 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00
+  #22      0.4 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00
+counters:
+  a note gave up its turn (drain break)          2
+  POL note restarted at its own pitch            0
+  forward card read short or failed (rd hook)    0
+  reverse card read short or failed (rvio hook)  0
+  POL cache piece read short                     0
+  settings saves done                            1
+  settings saves failed                          1
+  settings loads (after PAD_INFO)                0
+  VARISPD.BIN missing or invalid at a load       0
+  CHROMA.BIN missing or invalid at a load        1
+  MUTEGRP.BIN missing or invalid at a load       0
+  PAN.BIN missing or invalid at a load           0
+  CHOP.BIN missing or invalid at a load          0
+  chop slice load failed                         0
+  chop command lost, posted again                0
+  DIAG.BIN writes failed                         1

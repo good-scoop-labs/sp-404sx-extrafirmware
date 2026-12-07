@@ -31,6 +31,7 @@
 #include "feat/mute.h"
 #include "feat/pan.h"
 #include "feat/chop.h"
+#include "feat/diag.h"
 #include "core/ui.c"
 #include "core/pages.c"
 #include "feat/vari.c"
@@ -42,4 +43,5 @@
 #include "core/store.c"
 #include "feat/chop.c"
 #include "feat/poly.c"
+#include "feat/diag.c"
 #include "core/tick.c"

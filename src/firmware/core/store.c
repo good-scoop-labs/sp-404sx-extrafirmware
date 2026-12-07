@@ -130,6 +130,7 @@ NOINLINE static void chr_load(void) {
     struct ctab *t = &chr_tab;
     int n = file_io(chr_path, 0, t, sizeof *t, 0, 0), b;
     if (n != (int)sizeof *t || t->magic != CHR_MAGIC) {
+        DIAG_N(DC_BAD_CHROMA);
         u32 *w = (u32 *)t;
         for (b = 0; b < (int)(sizeof *t / 4); b++) w[b] = 0;
         t->magic = CHR_MAGIC;
@@ -177,6 +178,7 @@ NOINLINE static int file_io(const char *path, int write, void *a, int n, void *b
         R_CLOSE(fd);
     }
     R_UNLOCK(14);
+    DIAG_SAVE(write, k == n + m);
     return k;
 }
 /* A missing or invalid file, a value outside lo..hi, or a pad whose sample isn't the one the value was set with: 0. */

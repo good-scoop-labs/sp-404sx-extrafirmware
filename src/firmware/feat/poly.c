@@ -22,8 +22,9 @@ int pol_serve(int b, void *f, void *dst, u32 off, int n);
 NOINLINE int chr_fillbrk(unsigned pr) {
     int f = chr_pblk;
     chr_pblk = 0;
-    if (!f || pr != DRAIN_MAIN) return 0;
+    if (!f || pr != DRAIN_MAIN) { DIAG_BLOCK(0); return 0; }
     R_EVSET(1, 2048);
+    DIAG_BLOCK(1);
     return 1;
 }
 NOINLINE int chr_rread(int fd, void *dst, int n, void *f) {

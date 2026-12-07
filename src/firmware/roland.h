@@ -133,6 +133,10 @@ struct event { int type; unsigned char id; s8 val; };
 #define O_HANDLE 60
 #define O_CARD   68
 #define O_CREAD  12
+#ifndef BLKQ                      /* the sample task's block queue: [0] write, [1] read index (s16; ring 0x0CCAF8F4,
+                                     256 player pointers; posted by 0x0C094B3C, drained by 0x0C094DF4) */
+#define BLKQ     ((volatile const s16 *)0x0C137930)
+#endif
 #ifndef R_EVSET
 #define R_EVSET ((void (*)(int task, int bits))0x0C0EE780)
 #endif
