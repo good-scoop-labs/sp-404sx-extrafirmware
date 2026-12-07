@@ -21,16 +21,16 @@ intervals (oldest first):
 counters:
   a note gave up its turn (drain break)          2
   POL note restarted at its own pitch            0
-  forward card read short or failed (rd hook)    0
+  forward card read short or failed (rd hook)    1
   reverse card read short or failed (rvio hook)  0
   POL cache piece read short                     0
-  settings saves done                            1
-  settings saves failed                          1
-  settings loads (after PAD_INFO)                0
-  VARISPD.BIN missing or invalid at a load       0
+  settings saves done                            2
+  settings saves failed                          2
+  settings loads (after PAD_INFO)                1
+  VARISPD.BIN missing or invalid at a load       1
   CHROMA.BIN missing or invalid at a load        1
-  MUTEGRP.BIN missing or invalid at a load       0
-  PAN.BIN missing or invalid at a load           0
+  MUTEGRP.BIN missing or invalid at a load       1
+  PAN.BIN missing or invalid at a load           1
   CHOP.BIN missing or invalid at a load          0
   chop slice load failed                         0
   chop command lost, posted again                0

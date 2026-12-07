@@ -58,6 +58,15 @@ NOINLINE void diag_block(int brk) {
     if (brk) d->f.cnt[DC_BRK]++;
 }
 
+NOINLINE int diag_ret(int k, int n, int i) {
+    if (k < n) diag.f.cnt[i]++;
+    return k;
+}
+NOINLINE int diag_wr(int k, int n) {
+    diag.f.cnt[k == n ? DC_SAVE_OK : DC_SAVE_FAIL]++;
+    return k;
+}
+
 static void diag_write(struct diag_ram *d) {
     struct diag_file *f = &d->f;
     int i, k;

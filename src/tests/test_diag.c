@@ -31,7 +31,7 @@ static unsigned char written[4096]; static int written_n;
 static void lk(int n) {}
 static int cr(const char *p) { creates++; return card_full ? -1 : 3; }
 static int op(const char *p, int m) { return -1; }
-static int rd(int f, void *b, int n) { return 0; }
+static int rd_ret; static int rd(int f, void *b, int n) { return rd_ret; }
 static int wr(int f, const void *b, int n) { if (n <= (int)sizeof written) { memcpy(written, b, n); written_n = n; } writes_ok++; return n; }
 static void cl(int f) {}
 static int cardok(void) { return 1; }
@@ -144,6 +144,21 @@ int main(int argc, char **argv) {
       CHECK(diag.f.cnt[DC_SAVE_OK] == n0 + 1, "settings save counted"); card_full = 1; chr_save();
       CHECK(diag.f.cnt[DC_SAVE_FAIL] == 1, "  a failed save counted"); card_full = 0; }
     { u32 n0 = diag.f.cnt[DC_BAD_CHROMA]; chr_load(); CHECK(diag.f.cnt[DC_BAD_CHROMA] == n0 + 1, "a missing CHROMA.BIN counted"); }
+
+    /* ---- the card-read hook: a failure counted on any pad (a short read is a sample's end there) */
+    { int fd[32] = {0}; unsigned char buf[16];
+      fd[7] = 5;                                                         /* +28: pad 5, not a chromatic source */
+      rd_ret = 8; chr_rread(1, buf, 16, fd); CHECK(diag.f.cnt[DC_RD_SHORT] == 0, "card read: short on a plain pad, not counted");
+      rd_ret = -1; chr_rread(1, buf, 16, fd); CHECK(diag.f.cnt[DC_RD_SHORT] == 1, "  a failure counted");
+      rd_ret = 0; }
+    /* ---- VARISPD.BIN's own save, and a settings load with every file missing */
+    card_full = 1; vari_save(); card_full = 0;
+    CHECK(diag.f.cnt[DC_SAVE_FAIL] == 2, "VARISPD.BIN save failing counted");
+    { u32 ok0 = diag.f.cnt[DC_SAVE_OK]; vari_save(); CHECK(diag.f.cnt[DC_SAVE_OK] == ok0 + 1, "  and done"); }
+    vari_need_load = 1; vari_tick(0, 100);
+    tab_load(MUTE_T, mute_path, MUTE_MAGIC, 0, 10); tab_load(PAN_T, pan_path, PAN_MAGIC, -50, 50);
+    CHECK(diag.f.cnt[DC_LOAD] == 1 && diag.f.cnt[DC_BAD_VARI] == 1 && diag.f.cnt[DC_BAD_MUTE] == 1 &&
+          diag.f.cnt[DC_BAD_PAN] == 1, "a load with the files missing: each counted");
 
     /* ---- the file image: header first, the last write's bytes */
     slot(0, 3, 0); ticks(4); silence(); ticks(11);                       /* the write is the last tick */

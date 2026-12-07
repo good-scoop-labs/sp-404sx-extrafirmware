@@ -34,12 +34,16 @@ struct diag_ram { struct diag_file f; struct diag_iv cur; u32 vr[16]; int due; u
 extern struct diag_ram diag;
 void diag_block(int brk);
 void diag_tick(int ms);
+int diag_ret(int k, int n, int i);
+int diag_wr(int k, int n);
 #define DIAG_N(i)         (diag.f.cnt[i]++)
 #define DIAG_IF(c, i)     do { if (c) diag.f.cnt[i]++; } while (0)
 #define DIAG_VR(v, r)     (diag.vr[(v) & 15] = (r))
 #define DIAG_BLOCK(brk)   diag_block(brk)
 #define DIAG_TICK(ms)     diag_tick(ms)
 #define DIAG_SAVE(w, ok)  do { if ((w) && !diag.writing) diag.f.cnt[(ok) ? DC_SAVE_OK : DC_SAVE_FAIL]++; } while (0)
+#define DIAG_RET(x, n, i) diag_ret((x), (n), (i))     /* x, counted as i when below n (n = 0: a failure only) */
+#define DIAG_WR(x, n)     diag_wr((x), (n))           /* a settings write's result x of n bytes: done / failed */
 #else
 #define DIAG_N(i)         ((void)0)
 #define DIAG_IF(c, i)     ((void)0)
@@ -47,4 +51,6 @@ void diag_tick(int ms);
 #define DIAG_BLOCK(brk)   ((void)0)
 #define DIAG_TICK(ms)     ((void)0)
 #define DIAG_SAVE(w, ok)  ((void)0)
+#define DIAG_RET(x, n, i) (x)
+#define DIAG_WR(x, n)     (x)
 #endif

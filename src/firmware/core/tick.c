@@ -48,7 +48,7 @@ NOINLINE int chop_tick(int ret, int ms) {
             chop_tabs(0, t->cur, t->bank * 12, t->n);
             if (pad_fp(t->src) != t->fp) { chop_st.r_src = t->src; chop_st.r_mode = 0; chop_st.go = 1; }
         }
-    if (chop_st.posted && ++chop_st.posted > 30) chop_st.posted = 0;      /* 3 s: lost, post again */
+    if (chop_st.posted && ++chop_st.posted > 30) { chop_st.posted = 0; DIAG_N(DC_CHOP_REPOST); }   /* 3 s: lost, post again */
     if (!chop_st.posted && ((chop_st.go | chop_st.todo[0] | chop_st.todo[1] | chop_st.todo[2] | chop_st.todo[3]) || pol_step(0))) {
         chop_st.posted = 1;
         R_POSTMARK(0, CHOP_ARG);

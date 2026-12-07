@@ -324,7 +324,7 @@ NOINLINE static void chop_load_pad(int pad) {
         if (R_LOADPAD(buf, chop_tab.s[chop_at(pad)].src) && *(int *)(buf + HB_FILE) >= 0) {
             buf[HB_PAD] = (unsigned char)pad;
             R_FILLHEAD(buf);
-        }
+        } else DIAG_N(DC_CHOP_LOAD_FAIL);
         buf[HB_PAD] = (unsigned char)pad;
         chop_st.guard = 0;
     } else {
@@ -431,6 +431,7 @@ NOINLINE static int chop_fits(const struct chop *t) {
 }
 NOINLINE static void chop_valid(int n, u32 sum) {
     int ok = n == (int)sizeof chop_tab + 4 && chop_tab.magic == CHOP_MAGIC && sum == chop_sum(), s;
+    DIAG_IF(!ok, DC_BAD_CHOP);
     for (s = 0; s < CHOP_SLOTS; s++) {
         struct chop *t = &chop_tab.s[s];
         if (!ok || t->on != 1) t->on = 0;           /* (the checksum: a table this code wrote) */

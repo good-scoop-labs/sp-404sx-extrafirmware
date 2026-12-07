@@ -40,7 +40,8 @@ __attribute__((noinline)) static int resync(void) {
 __attribute__((noinline)) static void vari_save(void) {
     R_LOCK(14);
     int fd = R_CREATE(vari_path);
-    if (fd >= 0) { R_WRITE(fd, &vari_tab, sizeof vari_tab); R_CLOSE(fd); }
+    if (fd >= 0) { DIAG_WR(R_WRITE(fd, &vari_tab, sizeof vari_tab), (int)sizeof vari_tab); R_CLOSE(fd); }
+    DIAG_IF(fd < 0, DC_SAVE_FAIL);
     R_UNLOCK(14);
 }
 
@@ -51,11 +52,13 @@ int vari_tick(int ret, int ms) {
     if (vari_need_load) {                       /* PAD_INFO was (re)loaded: read our file, never write here */
         int n = 0, fd;
         vari_need_load = 0;
+        DIAG_N(DC_LOAD);
         R_LOCK(14);
         fd = R_OPEN(vari_path, 1);
         if (fd >= 0) { n = R_READ(fd, t, sizeof *t); R_CLOSE(fd); }
         R_UNLOCK(14);
         if (n != (int)sizeof *t || t->magic != 0x56535031) {              /* missing/invalid: start fresh */
+            DIAG_N(DC_BAD_VARI);
             u32 *w = (u32 *)t;
             for (unsigned i = 0; i < sizeof *t / 4; i++) w[i] = 0;
             t->magic = 0x56535031;                                       /* "VSP1" */
@@ -185,6 +188,7 @@ NOINLINE static int file_io(const char *path, int write, void *a, int n, void *b
 NOINLINE static void tab_load(struct stab *t, const char *path, u32 magic, int lo, int hi) {
     unsigned char fp[120];
     int n = file_io(path, 0, t, TAB_HEAD, fp, 120), p, v;
+    DIAG_IF(n != TAB_HEAD + 120 || t->magic != magic, magic == MUTE_MAGIC ? DC_BAD_MUTE : DC_BAD_PAN);
     for (p = 0; p < 120; p++) {
         v = t->v[p];
         if (n != TAB_HEAD + 120 || t->magic != magic || v < lo || v > hi || !fp[p] || fp[p] != pad_fp(p)) t->v[p] = 0;

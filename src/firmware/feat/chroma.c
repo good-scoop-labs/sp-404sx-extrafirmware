@@ -318,6 +318,7 @@ NOINLINE int chr_play(int kind, int pad, int vel) {
             if (POL(b)) {                           /* a key or a MIDI note of a POL bank */
                 pol = 1;
                 if ((v = chr_vfind(pad, p, 0)) >= 0) {
+                    DIAG_N(DC_POL_RESTART);
                     chr_vstop(pad, v, 0);
                     if (!PAD_E(pad)[19] && PAD_E(pad)[18] == 1) return 1;
                 }

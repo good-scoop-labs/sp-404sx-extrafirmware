@@ -31,7 +31,7 @@ NOINLINE int chr_rread(int fd, void *dst, int n, void *f) {
     int b = chr_srcbank(OBJ_I(f, O_PAD));
     if (b >= 0 && POL(b) && pol_serve(b, f, dst, OBJ_I(f, O_CARD) + 24576 * OBJ_I(f, O_CREAD), n)) return n;
     chr_rseek(f);
-    return R_READ(fd, dst, n);
+    return DIAG_RET(R_READ(fd, dst, n), b >= 0 && POL(b) ? n : 0, DC_RD_SHORT);
 }
 /* Test build E3: the reverse classes' seek 0x0C0D2DD4(handle, offset, 0, 0) and reverse read 0x0C0D2AD8(handle,
    buffer, n), both through rvio_stub on their literals (f = the feeder; a seek comes as n = 0, its offset in dst).
@@ -43,13 +43,13 @@ u32 chr_vpos[MAXV] SECT(".vbss");
 NOINLINE int chr_rvio(int fd, void *dst, int n, void *f) {
     int b = chr_srcbank(OBJ_I(f, O_PAD)), v = OBJ_I(f, O_VOICE);
     u32 q;
-    if (b < 0 || !POL(b) || (unsigned)v >= MAXV) return n ? R_RREAD(fd, dst, n) : R_SEEK(fd, (int)dst, 0, 0);
+    if (b < 0 || !POL(b) || (unsigned)v >= MAXV) return n ? DIAG_RET(R_RREAD(fd, dst, n), 0, DC_RV_SHORT) : R_SEEK(fd, (int)dst, 0, 0);
     q = chr_vpos[v];
     if (!n) { chr_vpos[v] = (u32)dst; return 0; }
     chr_vpos[v] = q - n;
     if (pol_serve(b, f, dst, q + 512 - n, n)) return n;
     R_SEEK(fd, (int)q, 0, 0);
-    return R_RREAD(fd, dst, n);
+    return DIAG_RET(R_RREAD(fd, dst, n), n, DC_RV_SHORT);
 }
 /* ---- a POL bank's cache (chromatic poly, test build E1). A note of a long sample at a high pitch reads several
    24 KB card pieces at once (the feeders' card buffers, DEV_NOTES "Issue #1"); a chord of them is more than the card
@@ -131,7 +131,7 @@ NOINLINE static int pol_step(int act) {
             R_SEEK(fd, base + PIECE * (first + k), 0, 0);
             for (p = 0; p < 3 && k < c->lim; p++, k++) {
                 unsigned char *d = pol_piece(b, k);
-                if (!d || R_READ(fd, d, PIECE) != PIECE) { c->lim = (unsigned char)k; break; }
+                if (!d || R_READ(fd, d, PIECE) != PIECE) { DIAG_IF(d, DC_CACHE_SHORT); c->lim = (unsigned char)k; break; }
             }
             c->n = (unsigned char)k;
             return 1;
