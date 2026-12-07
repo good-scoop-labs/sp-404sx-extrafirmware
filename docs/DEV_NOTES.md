@@ -1825,3 +1825,67 @@ f. Observer effect: see the summary (estimates until built).
   writes ignored); a POL cache read short (pol_step: cache truncated); chr_rread / chr_rvio returning short or failing;
   a chop slice's load failing (chop_load_pad); chop mode's command lost and posted again (3 s); a POL note restarted at
   its own pitch (chr_play stops the sounding one); a note giving up its turn (chr_fillbrk's break).
+
+### Diagnostics: step 1, built (untested on hardware)
+- Owner's answers (2026-12-06): plain reads of Roland's queue indices and voice slots from the drain hook allowed; the
+  diagnostics build may use step 2's code pieces and move functions; "POL stolen" = our chr_play same-pitch restarts
+  only (no patch site for Roland's steal 0x0C0846E0); the identity is the commit. No new patch site.
+- Switch: `DIAG=1 python3 src/tools/build.py official/sp404sx_up.bin -o out/diag/sp404sx_up.bin`. Without it every hook
+  is empty: the default build is the same file (same.sh), the build asserts no `diag` symbol exists, and run_tests.sh
+  checks an object built without DIAG has none.
+- The recorder: feat/diag.h (the file image, struct diag_file, format 1, 628 B, header first, byte order marked) and
+  feat/diag.c. diag_block after every drained block (fill_stub -> chr_fillbrk): queue depth (write - read) & 255 + 1,
+  passes (a pass starts after the queue was seen empty or after a break) and those with more than 1 / 4 / 16 waiting,
+  the channels playing (voice slots on list 3) and speed x channels (each playing slot's voice's ratio, kept by
+  vari_fill through DIAG_VRET). diag_tick on every tick past the UI guard: busy = any slot not free (release tails
+  included); an interval opens when something sounds (drain or tick) and closes at silence into a ring of 16; the file
+  is written 1 s after the close if still silent (R_CARDOK, file_io: lock 14, create, write, close); a failed write is
+  counted and waits for the next interval.
+- Counters (format 1, in order): a note giving up its turn (chr_fillbrk's break); a POL note restarted at its own pitch
+  (chr_play); forward and reverse card-read hooks: a failure on any pad, a short read on a POL source (a short read
+  is a sample's end otherwise); a POL cache piece read short (pol_step); settings saves done / failed (file_io writes,
+  VARISPD.BIN's own write); settings loads (after PAD_INFO); VARISPD.BIN / CHROMA.BIN missing or invalid at a load;
+  DIAG.BIN writes failed. Tried and dropped for code space: MUTEGRP / PAN / CHOP.BIN invalid, a chop slice's load
+  failing, chop's command posted again.
+- Time (the brief's item 6): left out (step 0 c).
+- src/tools/diag.py DIAG.BIN [--csv]: identity, totals, one line per interval, counters by name; refuses another
+  format. Host test test_diag (DIAG=1): passes and thresholds, the queue wrapping, voices and speed x channels (mono,
+  stereo, POL), intervals and the ring, no write while sounding, the write a second after silence, a failed write
+  counted and retried at the next silence only, the counters in the hooks; run_tests.sh decodes its file image with
+  diag.py against diag_expected.txt and checks format 2 is refused. Every existing test unchanged.
+- Placement (diagnostics builds only): the recorder is 988 B in 12 functions + 42 B data, the counters add 200 B to
+  existing functions, and the default layout has 328 B free in old areas + 1,056 B in step 2's code pieces in many
+  small holes. So in diagnostics builds a merged area's sections follow one another (helper_m keeps its pins), every
+  section is written where it was linked (equal to its piece's start in the default build, asserted), and DIAG_MOVES
+  (found by a search that moves the least existing code) moves vari_ev, chop_fits, chr_rseek, chr_off and vari_save
+  (412 B) and puts the recorder's parts in the holes. The read-only data pieces stay untouched (checked). Every build
+  check passes on the diagnostics build too (allow-list, area and hook proofs, changed-byte audit).
+- RAM: the heap block uses 3,156 of 4,096 B in the diagnostics build (recorder 732 B: the file image, the open
+  interval, 16 voice ratios), cleared with the rest at the first tick past the UI guard.
+- Observer effect (from the code, instructions executed): per fill, one call storing the ratio (~10); per drained block,
+  diag_block with its 12-slot scan and two pass updates (~270); per tick, the scan (~150). A block of 4,096 frames
+  costs Roland and the resampler far more than 10^5 instructions: well under 1 %. The write runs only in silence.
+
+| Build (commit f76f3fd) | MD5 | SHA-256 | Program bytes changed | Code free |
+|---|---|---|---|---|
+| default | `4e4747cf12902ff4139f872aff5d2548` | `eab8a03e8def74fc1b9e28782c0872f92815012dccaebe9995c5de69d5e1b279` (= baseline) | 16,799 | 1,384 B |
+| `DIAG=1` (identity f76f3fd) | `a5da1c7d7648b1ef440a40ae5aaf46d7` | `ffd5f6ab9071e7c03072991baf0432d85f2ea3fcb83486b230a6a1e9ee9cb8e8` | 17,954 | 192 B |
+
+(A diagnostics file carries its commit: built from another commit, its hash differs.)
+
+### Diagnostics: hardware checklist
+- Default build: nothing to test, the same file.
+- Diagnostics build: boots and behaves as the baseline; after the first sound and a second of silence
+  /ROLAND/SP-404SX/DIAG.BIN appears; it decodes (`python3 src/tools/diag.py DIAG.BIN`); a power cycle starts the
+  counters again (ticks, intervals from 0).
+- One test per interval, a few seconds of silence between: one pad; 12 mono pads; 6 stereo pads; a long sample
+  streaming from the card; a pad at +12 and at the top of the speed range; Time Modify on; a POL chord of 6 at octave
+  0, then at +2; POL with a stereo source; a chopped bank; a pattern playing while pads are played.
+- By ear, the same tests on the default build and on the diagnostics build: the recorder must not be audible
+  (dropouts, late releases).
+- Card full or write-protected: the unit carries on; the failure is counted (and the next write after a fix shows it).
+- The decoded report of this checklist on the baseline layout is the reference for every later one.
+
+### Hardware checklist template (every test build from now on)
+- Every later test build (N1..N3 and each feature stage) is also built with the recorder on (`DIAG=1`); the hardware
+  report includes the decoded DIAG.BIN (`python3 src/tools/diag.py DIAG.BIN`) of its checklist.

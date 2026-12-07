@@ -123,6 +123,7 @@ src/tools/sh.py, deadcode.py  research tools (disassembly, unreferenced-code fin
 src/tools/deadclosure.py      research: Roland code left with no reference by our areas, transitively (on a built file)
 src/tools/deaddata.py         research: read-only data that only reclaimed code pointed to (on the official file)
 src/tools/placement_poc.py    research: rebuilds the code with placement from a table and compares every section
+src/tools/diag.py             decodes DIAG.BIN, the diagnostics build's recorder file
 src/tools/same.sh             restructure check: rebuilds and compares with the recorded hashes ("same" or a list)
 src/tests/                    host tests for the C code (run_tests.sh)
 official/                     put Roland's sp404sx_up.bin here (gitignored)
@@ -163,6 +164,11 @@ before writing:
 
 The packer keeps Roland's compressed stream and rewrites only the tokens that touch changed bytes, so the
 file differs from Roland's as little as possible.
+
+Diagnostics build (test builds only, never a release): `DIAG=1 python3 src/tools/build.py official/sp404sx_up.bin -o
+out/diag/sp404sx_up.bin` adds a recorder that writes `/ROLAND/SP-404SX/DIAG.BIN` (queue depth, voices, rare paths, in
+intervals between silences); `python3 src/tools/diag.py DIAG.BIN [--csv]` decodes it. See "Diagnostics" in
+`docs/DEV_NOTES.md`.
 
 ## Tests
 
