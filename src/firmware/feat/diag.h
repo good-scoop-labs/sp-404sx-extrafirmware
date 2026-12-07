@@ -10,14 +10,15 @@
 #define DIAG_VERSION 1
 #define DIAG_RING    16
 /* the counters (src/tools/diag.py names them in this order) */
+/* (MUTEGRP / PAN / CHOP.BIN found invalid, a chop slice's load failing and chop's command posted again were tried and
+   left out: the code space of the diagnostics build; DEV_NOTES "Diagnostics") */
 enum { DC_BRK, DC_POL_RESTART, DC_RD_SHORT, DC_RV_SHORT, DC_CACHE_SHORT, DC_SAVE_OK, DC_SAVE_FAIL, DC_LOAD,
-       DC_BAD_VARI, DC_BAD_CHROMA, DC_BAD_MUTE, DC_BAD_PAN, DC_BAD_CHOP, DC_CHOP_LOAD_FAIL, DC_CHOP_REPOST,
-       DC_DIAG_FAIL, DC_N };
+       DC_BAD_VARI, DC_BAD_CHROMA, DC_DIAG_FAIL, DC_N };
 /* One interval (or the totals): ticks with something sounding, blocks made, drain passes and those that found more
    than 1 / 4 / 16 blocks waiting, the most speed x channels (16.16: 12 mono voices at normal speed = 12.0), the
    deepest queue, the most channels playing. 32 B. */
 struct diag_iv { u32 ticks, blocks, passes, p1, p4, p16, smax; u16 qmax; unsigned char vmax, spare; };
-/* The file, written verbatim (header first; byte order: bom as written). 648 B. */
+/* The file, written verbatim (header first; byte order: bom as written). 628 B. */
 struct diag_file {
     char magic[4];                      /* "DIAG" */
     u16 bom, version, size, ncnt;       /* 0x0102, DIAG_VERSION, sizeof, DC_N */
@@ -36,18 +37,22 @@ void diag_block(int brk);
 void diag_tick(int ms);
 int diag_ret(int k, int n, int i);
 int diag_wr(int k, int n);
-#define DIAG_N(i)         (diag.f.cnt[i]++)
-#define DIAG_IF(c, i)     do { if (c) diag.f.cnt[i]++; } while (0)
-#define DIAG_VR(v, r)     (diag.vr[(v) & 15] = (r))
+void diag_n(int i);
+void diag_save(int ok);
+u32 diag_vret(u32 r, int v);
+/* (each a call: the hooks grow by a few instructions, not by an inline counter's address and arithmetic) */
+#define DIAG_N(i)         diag_n(i)
+#define DIAG_IF(c, i)     do { if (c) diag_n(i); } while (0)
+#define DIAG_VRET(r, v)   diag_vret((r), (v))          /* r, kept as voice v's speed */
 #define DIAG_BLOCK(brk)   diag_block(brk)
 #define DIAG_TICK(ms)     diag_tick(ms)
-#define DIAG_SAVE(w, ok)  do { if ((w) && !diag.writing) diag.f.cnt[(ok) ? DC_SAVE_OK : DC_SAVE_FAIL]++; } while (0)
+#define DIAG_SAVE(w, ok)  do { if (w) diag_save(ok); } while (0)
 #define DIAG_RET(x, n, i) diag_ret((x), (n), (i))     /* x, counted as i when below n (n = 0: a failure only) */
 #define DIAG_WR(x, n)     diag_wr((x), (n))           /* a settings write's result x of n bytes: done / failed */
 #else
 #define DIAG_N(i)         ((void)0)
 #define DIAG_IF(c, i)     ((void)0)
-#define DIAG_VR(v, r)     ((void)0)
+#define DIAG_VRET(r, v)   (r)
 #define DIAG_BLOCK(brk)   ((void)0)
 #define DIAG_TICK(ms)     ((void)0)
 #define DIAG_SAVE(w, ok)  ((void)0)

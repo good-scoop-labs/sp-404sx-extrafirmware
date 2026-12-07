@@ -156,9 +156,7 @@ int main(int argc, char **argv) {
     CHECK(diag.f.cnt[DC_SAVE_FAIL] == 2, "VARISPD.BIN save failing counted");
     { u32 ok0 = diag.f.cnt[DC_SAVE_OK]; vari_save(); CHECK(diag.f.cnt[DC_SAVE_OK] == ok0 + 1, "  and done"); }
     vari_need_load = 1; vari_tick(0, 100);
-    tab_load(MUTE_T, mute_path, MUTE_MAGIC, 0, 10); tab_load(PAN_T, pan_path, PAN_MAGIC, -50, 50);
-    CHECK(diag.f.cnt[DC_LOAD] == 1 && diag.f.cnt[DC_BAD_VARI] == 1 && diag.f.cnt[DC_BAD_MUTE] == 1 &&
-          diag.f.cnt[DC_BAD_PAN] == 1, "a load with the files missing: each counted");
+    CHECK(diag.f.cnt[DC_LOAD] == 1 && diag.f.cnt[DC_BAD_VARI] == 1, "a load with VARISPD.BIN missing: counted");
 
     /* ---- the file image: header first, the last write's bytes */
     slot(0, 3, 0); ticks(4); silence(); ticks(11);                       /* the write is the last tick */

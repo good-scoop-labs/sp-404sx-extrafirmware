@@ -188,7 +188,6 @@ NOINLINE static int file_io(const char *path, int write, void *a, int n, void *b
 NOINLINE static void tab_load(struct stab *t, const char *path, u32 magic, int lo, int hi) {
     unsigned char fp[120];
     int n = file_io(path, 0, t, TAB_HEAD, fp, 120), p, v;
-    DIAG_IF(n != TAB_HEAD + 120 || t->magic != magic, magic == MUTE_MAGIC ? DC_BAD_MUTE : DC_BAD_PAN);
     for (p = 0; p < 120; p++) {
         v = t->v[p];
         if (n != TAB_HEAD + 120 || t->magic != magic || v < lo || v > hi || !fp[p] || fp[p] != pad_fp(p)) t->v[p] = 0;

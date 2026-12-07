@@ -263,6 +263,17 @@ VSTART_LITS = {0x0C0942A4: (0x0C094046, 0x0C0941D2), 0x0C0945C0: (0x0C09430C, 0x
 # the page is shown, and test mode is off (TEST_GATE). Everything else that points into the block is a literal of
 # test page code that is already known dead (the areas above).
 VT, VT_END = 0x0C12F6B0, 0x0C1303BC
+# Diagnostics build (DIAG=1): the recorder (feat/diag.c) and its counters; DIAG.BIN on the card (docs/DEV_NOTES.md
+# "Diagnostics"). Never a release. Its identity in the file: the commit, '+' when tracked files differ from it.
+DIAG = os.environ.get('DIAG', '') == '1'
+def diag_id():
+    root = os.path.join(HERE, '..', '..')
+    try:
+        h = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=root, capture_output=True, text=True, check=True).stdout.strip()
+        dirty = subprocess.run(['git', 'diff', '--quiet', 'HEAD', '--'], cwd=root).returncode != 0
+    except (OSError, subprocess.CalledProcessError):
+        return 'nogit'
+    return (h + ('+' if dirty else ''))[:15]
 # Chromatic poly: the voice slot glue by hand (POL_ASM, stubs.S; the host tests use the C reference in feat/).
 # The forward feeders' card read 0x0C0D2A80(handle, buffer, bytes) through their own literal, loaded at three sites
 # (refill 0x0C0912C8, first load 0x0C0913A0, buffer 1's load 0x0C091464), r8 = the feeder at each: -> rd_stub (B)
@@ -752,6 +763,38 @@ PLACEMENT = (
     # pan, pan glide
     ('.chopram (NOLOAD)', 'chopram', ('ram_lo = .;', '.chopram', A4, '.vbss', A4, '.pandata', A4, '.panram', A4,
                                       'ram_hi = .;')))
+# Diagnostics builds only. The recorder's code doesn't fit one place, and the counters make some functions outgrow
+# their area: a function that no longer fits moves to free space, the recorder fills the holes (step 2's code pieces
+# allowed, owner 2026-12-06; never a read-only data piece). Found by a search that moves the least existing code
+# (412 B); the linker and the checks below hold it to the areas. section: (items taken out, items added at its end).
+DIAG_MOVES = {'.entry': (('vari_ev',), ('diag_pass', '.rodata.diag')),
+              '.text': (('chop_fits',), ('diag_wr',)),
+              '.chrw': (('chr_rseek',), ('diag_scan.constprop.0',)),
+              '.polt': (('chr_off',), ()),
+              '.polf1': (('vari_save',), ('chr_rseek',)),
+              '.pand': ((), ('diag_block',)),
+              '.polx2': ((), ('diag_write.constprop.0',)),
+              '.polh': ((), ('vari_ev', 'diag_vret')),
+              '.chrd': ((), ('diag_save',)),
+              '.chrk': ((), ('chr_off',)),
+              '.muted': ((), ('diag_words.constprop.0',)),
+              '.polf2': ((), ('diag_n',))}
+DIAG_PLACEMENT = (('.be258', 'be258', ('diag_tick', 'diag_ret')), ('.be510', 'be510', ('vari_save',)),
+                  ('.be404', 'be404', ('chop_fits',)))
+def _diag_moved(sec, items):
+    out, add = list(items), DIAG_MOVES.get(sec, ((), ()))
+    for it in add[0]: out.remove(it)
+    tail = []                                            # (added before a trailing linker statement)
+    while out and out[-1].endswith(';'): tail.insert(0, out.pop())
+    return tuple(out) + tuple(add[1]) + tuple(tail)
+if DIAG:
+    assert all(any(sec == x for x, _, _ in PLACEMENT) for sec in DIAG_MOVES), 'DIAG_MOVES names an unknown section'
+    PLACEMENT = tuple((sec, pc, _diag_moved(sec, items)) for sec, pc, items in PLACEMENT) + DIAG_PLACEMENT
+# Diagnostics builds: in these merged areas the sections follow one another instead of starting at their pieces (the
+# space is shared: every piece of an area is ours, each with its own proof). The default build pins every section.
+DIAG_UNPIN = {a for a, *_, names in AREAS if len(names) > 1} - {'helper_m'}
+NEW_USED = tuple(pc for _, pc, _ in PLACEMENT if pc in {n for n, *_ in NEW})      # NEW pieces holding code
+assert all(k == 'code' for n, _, _, k, _ in NEW if n in NEW_USED), 'code in a read-only data piece'
 DISCARD = ('.comment', '.note*', '.eh_frame*', '.data*', '.bss*')
 
 def placed(item):
@@ -773,7 +816,8 @@ def link_ld():
         body = [it if placed(it) is None else f'*({placed(it)})' for it in items]
         if not items or not items[-1].endswith(';'): body.append(A4)
         area = AREA_OF[piece]
-        pin = f' 0x{PIECE[piece][0]:08x}' if area != piece and piece not in first else ''   # its piece's start
+        pinned = area != piece and not (DIAG and area in DIAG_UNPIN)
+        pin = f' 0x{PIECE[piece][0]:08x}' if pinned and piece not in first else ''   # its piece's start
         first.add(piece)
         out.append(f'  {sec}{pin} : {{ {" ".join(body)} }} > {area}')
     out += ['  /DISCARD/ : { ' + ' '.join(f'*({d})' for d in DISCARD) + ' }', '}']
@@ -800,7 +844,7 @@ def run(cmd, **kw):
 def compile_all():
     os.makedirs(BUILD, exist_ok=True)
     run(['python3', os.path.join(SRC, 'gen_ratio.py')])
-    stage = ['-DPOL_ASM']
+    stage = ['-DPOL_ASM'] + (['-DDIAG=1', f'-DDIAG_ID="{diag_id()}"'] if DIAG else [])
     with open(os.path.join(BUILD, 'link.ld'), 'w') as f: f.write(link_ld())
     for c in (os.path.join(SRC, 'extra.c'), 'ratio.c'):
         run(['sh4-linux-gnu-gcc', *CF, *stage, '-c', c, '-o', os.path.basename(c)[:-2] + '.o'])
@@ -817,7 +861,7 @@ def compile_all():
          '-Map', 'extra.map', '-o', 'extra.elf', 'stubs.o', 'extra.o', 'ratio.o'])
     run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.entry', 'extra.elf', 'cave.bin'])
     run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.text', 'extra.elf', 'dump.bin'])
-    for sec in ('persist', 'wsp', 'helper', 'dev', 'vt', 'vtdata', *(n for n, *_ in EXTRA)):
+    for sec in ('persist', 'wsp', 'helper', 'dev', 'vt', 'vtdata', *(n for n, *_ in EXTRA), *NEW_USED):
         run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.' + sec, 'extra.elf', sec + '.bin'])
     syms = {}
     for line in run(['sh4-linux-gnu-nm', 'extra.elf']).splitlines():
@@ -828,11 +872,18 @@ def compile_all():
         f = line.split()
         if len(f) == 4: sizes[f[3]] = int(f[1], 16)
     syms['size'] = sizes
+    vma = {}                                             # where each output section landed
+    for line in run(['sh4-linux-gnu-objdump', '-h', 'extra.elf']).splitlines():
+        f = line.split()
+        if len(f) == 7 and f[0].isdigit(): vma[f[1][1:]] = int(f[3], 16)
+    syms['vma'] = vma
     assert not run(['sh4-linux-gnu-nm', '-u', 'extra.elf']).strip(), 'undefined symbols'
-    code = ('.entry', '.text', '.persist', '.helper', '.dev', '.vt', *('.' + n for n, *_ in EXTRA if n not in CHR_DATA))
+    code = ('.entry', '.text', '.persist', '.helper', '.dev', '.vt', *('.' + n for n, *_ in EXTRA if n not in CHR_DATA),
+            *('.' + n for n in NEW_USED))
     dis = run(['sh4-linux-gnu-objdump', '-d', *(x for s in code for x in ('-j', s)), 'extra.elf'])
     rd = lambda n: open(os.path.join(BUILD, n), 'rb').read()
     extra = {n: rd(n + '.bin') for n, *_ in EXTRA}
+    extra.update({n: rd(n + '.bin') for n in NEW_USED})              # (diagnostics builds: step 2's code pieces)
     extra['vt'], extra['vtdata'] = rd('vt.bin'), rd('vtdata.bin')      # not EXTRA areas: placed and checked on their own
     return rd('cave.bin'), rd('dump.bin'), rd('persist.bin'), rd('wsp.bin'), rd('helper.bin'), rd('dev.bin'), extra, syms, dis
 
@@ -948,10 +999,21 @@ def build(official):
     assert syms['_start'] == CAVE and CAVE + len(cave) <= CAVE_END
     assert DUMP + len(dump) <= DUMP_END and OSFN + len(persist) <= OSFN_END
     assert WSPFN + len(wsp) <= WSPFN_END and HELPER_CODE + len(helper) <= HELPER_END
-    assert DEV + len(dev) <= DEV_END and syms['base_bpm'] == DEV
+    start = lambda n: syms['vma'][n]                    # a piece's section: where it landed
+    def limit(n):                                        # its end: the piece's, or in an unpinned area the area's
+        a = AREA_OF[n]
+        return next(hi for m, lo, hi, *_ in AREAS if m == a) if DIAG and a in DIAG_UNPIN else PIECE[n][1]
+    placed_pieces = [pc for _, pc, _ in PLACEMENT if pc in syms['vma'] and pc not in ('vt', 'chopram')]
+    if not DIAG:
+        assert all(start(pc) == PIECE[pc][0] for pc in placed_pieces if AREA_OF[pc] != pc or pc in ('dev',)), \
+            'a section away from its piece start'
+    assert start('dev') + len(dev) <= limit('dev') and syms['base_bpm'] == start('dev')
     for n, lo, hi, slot, ret0 in EXTRA:
-        assert lo + len(extra[n]) <= hi and (extra[n] or n in HOLE_NAMES), f'{n} empty or too big'
+        assert start(n) + len(extra[n]) <= limit(n) and (extra[n] or n in HOLE_NAMES or DIAG), f'{n} empty or too big'
     assert syms['vari_path'] >= WSPFN and syms['reval_stub'] == HELPER_CODE and syms['resync'] >= OSFN
+    assert DIAG == any(n.startswith('diag') for n in syms), 'the recorder is in the build exactly when DIAG=1'
+    for n in NEW_USED:
+        assert start(n) + len(extra[n]) <= limit(n), f'{n} too big'
     vt, vtdata, vtd = extra.pop('vt'), extra.pop('vtdata'), syms['vtdata_start']
     assert vt and vtdata and VT + len(vt) <= vtd and vtd % 4 == 0 and vtd + len(vtdata) == syms['vtdata_end'] <= VT_END
     assert vtd <= syms['chop_st'] and syms['chop_st'] + syms['size']['chop_st'] <= syms['vtdata_end'], 'chop_st in the block'
@@ -1089,13 +1151,15 @@ def build(official):
     new[OSFN - BASE:OSFN - BASE + len(persist)] = persist
     new[WSPFN - BASE:WSPFN - BASE + len(wsp)] = wsp
     new[HELPER_CODE - BASE:HELPER_CODE - BASE + len(helper)] = helper
-    new[DEV - BASE:DEV - BASE + len(dev)] = dev
+    new[start('dev') - BASE:start('dev') - BASE + len(dev)] = dev
     put32(new, DEV_SLOT, DEV_METHOD, DEV_RET0)
     for n, lo, hi, slot, ret0 in EXTRA:
-        new[lo - BASE:lo - BASE + len(extra[n])] = extra[n]
+        new[start(n) - BASE:start(n) - BASE + len(extra[n])] = extra[n]
         for s in slots_of(slot): put32(new, s, u32(img, s), ret0)
     new[VT - BASE:VT - BASE + len(vt)] = vt                 # over the test pages' vtables (and the slots set above)
     new[vtd - BASE:vtd - BASE + len(vtdata)] = vtdata
+    for n in NEW_USED:
+        new[start(n) - BASE:start(n) - BASE + len(extra[n])] = extra[n]
     # Roland's heap starts CHOPRAM_LEN higher: chop mode's slots and pan's glide state below it (both builds)
     # all of it cleared by the first tick past the UI guard (ram_lo .. ram_hi, word-aligned): chop mode's slots first
     assert syms['ram_lo'] == syms['chop_tab'] == CHOPRAM and \
@@ -1109,7 +1173,8 @@ def build(official):
                 if struct.unpack('>I', new[i:i + 4])[0] == target and not any(
                     lo - BASE <= i < hi - BASE for lo, hi in ((CAVE, CAVE_END), (DUMP, DUMP_END), (OSFN, OSFN_END),
                                                                (HELPER_CODE, HELPER_END), (DEV, DEV_END),
-                                                               *((lo, lo + len(extra[n])) for n, lo, *_ in EXTRA)))]
+                                                               *((start(n), start(n) + len(extra[n])) for n, *_ in EXTRA),
+                                                               *((start(n), start(n) + len(extra[n])) for n in NEW_USED)))]
         assert not left, f'{target:#x} still referenced at {left}'
     assert not const_loads_into(img, CAVE, CAVE_END, []), 'constant loads into the free area'
 
@@ -1147,6 +1212,7 @@ def build(official):
         assert new[new_lit - BASE:new_lit - BASE + 4] == img[old_lit - BASE:old_lit - BASE + 4]
     for n, lo, hi, kind, _ in NEW:
         # nothing is placed in step 2's pieces yet (the "area empty" exception): no section, the stock bytes
+        if DIAG and kind == 'code': continue               # (diagnostics builds: code may use step 2's code pieces)
         assert n not in {pc for _, pc, _ in PLACEMENT} and new[lo - BASE:hi - BASE] == img[lo - BASE:hi - BASE], f'{n} not empty'
         if kind == 'rodata':
             why = dead_data(img, new, lo, hi, ours_all)
@@ -1164,9 +1230,10 @@ def build(official):
     allowed = (set(range(co, co + len(cave))) | set(range(do_, do_ + len(dump))) | changed |
                set(range(OSFN - BASE, OSFN - BASE + len(persist))) | set(range(WSPFN - BASE, WSPFN - BASE + len(wsp))) |
                set(range(HELPER_CODE - BASE, HELPER_CODE - BASE + len(helper))) |
-               {DEV_SLOT - BASE + k for k in range(4)} | set(range(DEV - BASE, DEV - BASE + len(dev))) |
-               {x - BASE for n, lo, hi, slot, ret0 in EXTRA for x in (*range(lo, lo + len(extra[n])), *(x for s in slots_of(slot) for x in range(s, s + 4)))} |
-               set(range(VT - BASE, VT - BASE + len(vt))) | set(range(vtd - BASE, vtd - BASE + len(vtdata))))
+               {DEV_SLOT - BASE + k for k in range(4)} | set(range(start('dev') - BASE, start('dev') - BASE + len(dev))) |
+               {x - BASE for n, lo, hi, slot, ret0 in EXTRA for x in (*range(start(n), start(n) + len(extra[n])), *(x for s in slots_of(slot) for x in range(s, s + 4)))} |
+               set(range(VT - BASE, VT - BASE + len(vt))) | set(range(vtd - BASE, vtd - BASE + len(vtdata))) |
+               {x - BASE for n in NEW_USED for x in range(start(n), start(n) + len(extra[n]))})
     assert set(diff) <= allowed, [hex(BASE + d) for d in diff if d not in allowed]
     info = dict(extra={n: len(b) for n, b in extra.items()}, dev=len(dev), cave=len(cave), dump=len(dump), diff=len(diff), rewritten=rewritten, seen=sorted(seen),
                 stubs=dict(disp=disp_stub, ev=ev_stub, fill_fwd=fill_fwd, fill_rev=fill_rev, dump_ok=dump_ok),

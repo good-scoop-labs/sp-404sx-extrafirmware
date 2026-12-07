@@ -87,8 +87,7 @@ int vari_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn orig) {
     if (vi < 0 || vi >= MAXV || pad < 0 || pad >= 120 || F <= 0)
         return orig(obj, L, R, flag, frames);
     struct vstate *s = &vari_vs[vi];
-    u32 r = chr_vratio(pad, vi, pad_ratio(pad));
-    DIAG_VR(vi, r);
+    u32 r = DIAG_VRET(chr_vratio(pad, vi, pad_ratio(pad)), vi);
     if (r == UNITY) {                                    /* normal speed: exactly stock */
         s->nxt = 0;
         return orig(obj, L, R, flag, frames);

@@ -26,11 +26,6 @@ COUNTERS = (('brk', 'a note gave up its turn (drain break)'),
             ('load', 'settings loads (after PAD_INFO)'),
             ('bad_vari', 'VARISPD.BIN missing or invalid at a load'),
             ('bad_chroma', 'CHROMA.BIN missing or invalid at a load'),
-            ('bad_mute', 'MUTEGRP.BIN missing or invalid at a load'),
-            ('bad_pan', 'PAN.BIN missing or invalid at a load'),
-            ('bad_chop', 'CHOP.BIN missing or invalid at a load'),
-            ('chop_load_fail', 'chop slice load failed'),
-            ('chop_repost', 'chop command lost, posted again'),
             ('diag_fail', 'DIAG.BIN writes failed'))
 
 

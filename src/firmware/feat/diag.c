@@ -13,7 +13,7 @@ static void diag_words(u32 *d, const u32 *s, int n) { while (n--) *d++ = s ? *s+
 
 /* Roland's 12 voice slots: busy = any not free (playing, stopping, waiting for the hardware); the channels playing
    and the sum of their voices' speeds (a stereo voice: two slots, two channels). */
-static unsigned diag_scan(const struct diag_ram *d, u32 *sum, unsigned *busy) {
+NOINLINE static unsigned diag_scan(const struct diag_ram *d, u32 *sum, unsigned *busy) {
     const unsigned char *s = SLOTS, *e = s + 32 * 12;
     unsigned n = 0, b = 0; u32 x = 0;
     for (; s < e; s += 32) {
@@ -55,19 +55,22 @@ NOINLINE void diag_block(int brk) {
     diag_pass(&d->f.total, depth, start, n, sum);
     if (d->open) diag_pass(&d->cur, depth, start, n, sum);
     d->inpass = depth > 1 && !brk;
-    if (brk) d->f.cnt[DC_BRK]++;
+    if (brk) diag_n(DC_BRK);
 }
 
+NOINLINE void diag_n(int i) { diag.f.cnt[i]++; }
 NOINLINE int diag_ret(int k, int n, int i) {
-    if (k < n) diag.f.cnt[i]++;
+    if (k < n) diag_n(i);
     return k;
 }
+NOINLINE void diag_save(int ok) { if (!diag.writing) diag_n(ok ? DC_SAVE_OK : DC_SAVE_FAIL); }
 NOINLINE int diag_wr(int k, int n) {
-    diag.f.cnt[k == n ? DC_SAVE_OK : DC_SAVE_FAIL]++;
+    diag_save(k == n);
     return k;
 }
+NOINLINE u32 diag_vret(u32 r, int v) { diag.vr[v & 15] = r; return r; }
 
-static void diag_write(struct diag_ram *d) {
+NOINLINE static void diag_write(struct diag_ram *d) {
     struct diag_file *f = &d->f;
     int i, k;
     f->magic[0] = 'D'; f->magic[1] = 'I'; f->magic[2] = 'A'; f->magic[3] = 'G';
@@ -77,7 +80,7 @@ static void diag_write(struct diag_ram *d) {
     d->writing = 1;
     k = file_io(diag_path, 1, f, sizeof *f, 0, 0);
     d->writing = 0;
-    if (k != (int)sizeof *f) { f->writes--; f->cnt[DC_DIAG_FAIL]++; }
+    if (k != (int)sizeof *f) { f->writes--; diag_n(DC_DIAG_FAIL); }
 }
 
 /* Every tick past the UI guard (chop_tick). */
