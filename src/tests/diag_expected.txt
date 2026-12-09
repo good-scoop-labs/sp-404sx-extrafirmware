@@ -1,6 +1,6 @@
 DIAG.BIN format 1, build host-test, 628 B (little-endian)
-since power-on: 415 ticks (41.5 s), written 4 times, 22 intervals (last 16 kept)
-totals: blocks 19, drain passes 8, passes with >1 waiting 7, >4 5, >16 2; queue max 21; voices max 6; speed x channels max 9.50; sounding 18.4 s
+since power-on: 842 ticks (84.2 s), written 4 times, 22 intervals (last 16 kept)
+totals: blocks 19, drain passes 8, passes with >1 waiting 7, >4 5, >16 2; queue max 21; voices max 6; speed x channels max 9.50; sounding 18.6 s
 intervals (oldest first):
   #7       0.2 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00
   #8       0.3 s  blocks      0  passes     0  >1     0  >4     0  >16     0  queue max   0  voices  1  speed x ch   1.00

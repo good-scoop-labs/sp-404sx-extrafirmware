@@ -778,8 +778,9 @@ DIAG_MOVES = {'.entry': (('vari_ev',), ('diag_pass', '.rodata.diag')),
               '.chrd': ((), ('diag_save',)),
               '.chrk': ((), ('chr_off',)),
               '.muted': ((), ('diag_words.constprop.0',)),
-              '.polf2': ((), ('diag_n',))}
-DIAG_PLACEMENT = (('.be258', 'be258', ('diag_tick', 'diag_ret')), ('.be510', 'be510', ('vari_save',)),
+              '.polf2': ((), ('diag_n',)),
+              '.vt': ((), ('diag_ret',))}
+DIAG_PLACEMENT = (('.be258', 'be258', ('diag_tick',)), ('.be510', 'be510', ('vari_save',)),
                   ('.be404', 'be404', ('chop_fits',)))
 def _diag_moved(sec, items):
     out, add = list(items), DIAG_MOVES.get(sec, ((), ()))

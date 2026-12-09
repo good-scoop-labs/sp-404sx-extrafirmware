@@ -56,6 +56,7 @@ static unsigned mock_ratio_now(int pad) { return 0x10000u; }   /* (mock_chr.h: n
 static int fails;
 #define CHECK(c, m) do { if (!(c)) { fails++; printf("FAIL: %s\n", m); } } while (0)
 #define U 0x10000u
+#define Q 20                                             /* ticks of silence that close an interval (2 s) */
 
 static void slot(int i, int list, int voice) { mock_slots[32 * i + 15] = (unsigned char)list; mock_slots[32 * i + 23] = (unsigned char)voice; }
 static void silence(void) { int i; for (i = 0; i < 12; i++) slot(i, 0, i); }
@@ -102,8 +103,12 @@ int main(int argc, char **argv) {
     silence(); slot(9, 7, 9);                                            /* a release tail: still sounding */
     ticks(5);
     CHECK(diag.open && creates == 0, "  a stopping voice keeps the interval open");
-    silence(); ticks(1);
-    CHECK(!diag.open && diag.f.closed == 1 && diag.f.ring[0].ticks == 35 && diag.f.ring[0].vmax == 6, "  closed at silence");
+    silence(); ticks(10); slot(0, 3, 0); ticks(2);                      /* 1 s between two notes: the same interval */
+    CHECK(diag.open && diag.f.closed == 0 && diag.cur.ticks == 37, "  a gap of 1 s doesn't close it");
+    silence(); ticks(Q - 1);
+    CHECK(diag.open && creates == 0, "  1.9 s of silence: still open");
+    ticks(1);
+    CHECK(!diag.open && diag.f.closed == 1 && diag.f.ring[0].ticks == 37 && diag.f.ring[0].vmax == 6, "  closed after 2 s of silence");
     ticks(9);
     CHECK(creates == 0, "  not before a second");
     ticks(2);
@@ -112,26 +117,26 @@ int main(int argc, char **argv) {
     CHECK(creates == 1, "  and only once");
 
     /* ---- a voice that starts and ends between two drain passes: the tick opens the interval */
-    slot(0, 3, 0); ticks(3); silence(); ticks(1);
+    slot(0, 3, 0); ticks(3); silence(); ticks(Q);
     CHECK(diag.f.closed == 2 && diag.f.ring[1].ticks == 3 && diag.f.ring[1].vmax == 1, "the tick opens an interval too");
     /* sound again before the write: no write; it closes again and writes a second after that */
     ticks(5); slot(0, 3, 0); ticks(2);
     CHECK(creates == 1, "  sound before the second: no write");
-    silence(); ticks(12);
+    silence(); ticks(Q + 10);
     CHECK(creates == 2 && diag.f.writes == 2 && diag.f.closed == 3, "  written after the next silence");
 
     /* ---- a failed write: counted, retried only at the next silence, never in a loop */
     card_full = 1;
-    slot(0, 3, 0); ticks(2); silence(); ticks(12);
+    slot(0, 3, 0); ticks(2); silence(); ticks(Q + 10);
     CHECK(creates == 3 && diag.f.writes == 2 && diag.f.cnt[DC_DIAG_FAIL] == 1, "card full: counted, not a write");
     ticks(100);
     CHECK(creates == 3, "  no retry in a loop");
     card_full = 0;
-    slot(0, 3, 0); ticks(2); silence(); ticks(12);
+    slot(0, 3, 0); ticks(2); silence(); ticks(Q + 10);
     CHECK(creates == 4 && diag.f.writes == 3, "  retried at the next silence");
 
     /* ---- the ring of 16 wraps */
-    { int i; for (i = 0; i < 16; i++) { slot(0, 3, 0); ticks(i + 1); silence(); ticks(1); } }
+    { int i; for (i = 0; i < 16; i++) { slot(0, 3, 0); ticks(i + 1); silence(); ticks(Q); } }
     CHECK(diag.f.closed == 21 && diag.f.ring[(21 - 1) & 15].ticks == 16 && diag.f.ring[(21 - 16) & 15].ticks == 1,
           "the ring keeps the last 16 intervals");
 
@@ -159,7 +164,7 @@ int main(int argc, char **argv) {
     CHECK(diag.f.cnt[DC_LOAD] == 1 && diag.f.cnt[DC_BAD_VARI] == 1, "a load with VARISPD.BIN missing: counted");
 
     /* ---- the file image: header first, the last write's bytes */
-    slot(0, 3, 0); ticks(4); silence(); ticks(11);                       /* the write is the last tick */
+    slot(0, 3, 0); ticks(4); silence(); ticks(Q + 10);                       /* the write is the last tick */
     CHECK(!memcmp(written, "DIAG", 4) && *(unsigned short *)(written + 4) == 0x0102 &&
           *(unsigned short *)(written + 6) == DIAG_VERSION && *(unsigned short *)(written + 8) == sizeof diag.f &&
           *(unsigned short *)(written + 10) == DC_N && !strcmp((char *)written + 12, "host-test"), "file header");

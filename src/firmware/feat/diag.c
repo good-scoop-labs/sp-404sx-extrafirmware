@@ -1,7 +1,7 @@
 /* SP-404SX/A EXTRAfirmware: the diagnostics recorder (DIAG=1 builds only; one translation unit: included by extra.c).
    diag_block: after every block the sample task's drain makes (fill_stub -> chr_fillbrk): the queue's depth, drain
    passes, the channels playing and their speed. diag_tick: every 100 ms tick past the UI guard: an interval opens
-   when something sounds and closes at silence (every voice slot free); the file is written a second after that, while
+   when something sounds and closes after 2 s of silence (every voice slot free); the file is written a second after that, while
    still silent, with the settings saves' file call and lock; a failed write is counted and tried again only after the
    next interval. Nothing here calls Roland from the drain: plain reads and writes. */
 #if DIAG
@@ -97,7 +97,9 @@ NOINLINE void diag_tick(int ms) {
         diag_voices(&d->cur, n, sum); diag_voices(&d->f.total, n, sum);
         return;
     }
-    if (d->open) {                                  /* silence: the interval closes, the file is due in a second */
+    if (d->open) {                                  /* silence: 2 s of it close the interval, the file is due a second later */
+        d->due += ms;
+        if (d->due < DIAG_QUIET) return;
         diag_words((u32 *)&d->f.ring[d->f.closed & (DIAG_RING - 1)], (const u32 *)&d->cur, sizeof d->cur / 4);
         d->f.closed++;
         d->open = 0;

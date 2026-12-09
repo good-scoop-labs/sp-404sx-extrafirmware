@@ -9,6 +9,7 @@
 #endif
 #define DIAG_VERSION 1
 #define DIAG_RING    16
+#define DIAG_QUIET   2000              /* ms of silence that close an interval (the pauses between a checklist's tests) */
 /* the counters (src/tools/diag.py names them in this order) */
 /* (MUTEGRP / PAN / CHOP.BIN found invalid, a chop slice's load failing and chop's command posted again were tried and
    left out: the code space of the diagnostics build; DEV_NOTES "Diagnostics") */
@@ -29,8 +30,8 @@ struct diag_file {
     struct diag_iv ring[DIAG_RING];     /* interval k (1, 2, ...) at ring[(k - 1) % 16] */
 };
 /* In Roland's heap RAM (.vbss), cleared with the rest by the first tick past the UI guard. vr: each voice's last
-   speed (16.16, vari_fill). open: an interval is running (cur); inpass: the drain is in a pass; due: ms since the last
-   interval closed (0: no write pending); writing: our own write (not a settings save). */
+   speed (16.16, vari_fill). open: an interval is running (cur); inpass: the drain is in a pass; due: while open, ms
+   of silence, then ms since the interval closed (0: no write pending); writing: our own write (not a settings save). */
 struct diag_ram { struct diag_file f; struct diag_iv cur; u32 vr[16]; int due; unsigned char open, inpass, writing, spare; };
 extern struct diag_ram diag;
 void diag_block(int brk);
