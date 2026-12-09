@@ -338,6 +338,11 @@ NEW = (('bd764', 0x0C0BD764, 0x0C0BD794, 'code', 'a function called only by the 
        ('bffa0', 0x0C0BFFA0, 0x0C0BFFBC, 'code', "two functions, the first pointed to only from cf568's pool"),
        ('cd3fc', 0x0C0CD3FC, 0x0C0CD418, 'code', 'CPageTestCompleted: the function after method 2 (chrk), no reference'),
        ('cf568', DEV_METHOD, DEV, 'code', "CPageTestDevice method 5's head and the pool chrm / chopw / dev load"),
+       # effects driver functions with no reference anywhere in the stock image either (deadclosure.py; read 2026-12-09:
+       # three functions calling 0x0C0A55CC / 0x0C0A55F8 / 0x0C0A5598, plain prologues, their pools after them, shared
+       # with live code and untouched); the function between them (0x0C0AA794) is live
+       ('aa5f0', 0x0C0AA5F0, 0x0C0AA794, 'code', 'three unreferenced effects driver functions'),
+       ('aa7a8', 0x0C0AA7A8, 0x0C0AA7C0, 'code', 'an unreferenced effects driver function'),
        ('dumpfmt', 0x0C0F57F4, 0x0C0F581C, 'rodata', "the debug dump's two file name formats"),
        ('dumptxt', 0x0C0F5834, 0x0C0F5A28, 'rodata', "the debug dump's texts"),
        ('fxtab', 0x0C129188, 0x0C1299EC, 'rodata', 'eleven tables only the reclaimed effects method (wsp) read'))
@@ -581,6 +586,33 @@ def words_into(img, lo, hi, step):
 def _inside(a, ours):
     return any(lo <= a < hi for lo, hi in ours)
 
+_PIC = {}
+def pic_calls(img):
+    """Position-independent calls and jumps (the C library part of the image calls itself so): `mov.l off,rN` ...
+    `bsrf rN` / `braf rN` within 10 instructions -> the bsrf + 4 + off; `mov.l off,rN` ... `mova L,r0` ... `add r0,rN`
+    -> L + off (deadclosure.py's rule). (site, target) pairs, once per image."""
+    key = (id(img), len(img))
+    if key in _PIC and _PIC[key][0] is img: return _PIC[key][1]
+    pools, out = literal_pools(img), []
+    for i in range(0x800, len(img) - 1, 2):
+        a = BASE + i; op = (img[i] << 8) | img[i + 1]
+        if a in pools or op >> 12 != 0xD: continue
+        rn, t = (op >> 8) & 15, (a & ~3) + 4 + (op & 0xFF) * 4
+        if t + 4 > BASE + len(img): continue
+        v = struct.unpack('>i', img[t - BASE:t - BASE + 4])[0]
+        if not -0x40000 < v < 0x40000: continue
+        b, mova = a + 2, None
+        for _ in range(10):
+            if b in pools or b + 2 > BASE + len(img): break
+            o = (img[b - BASE] << 8) | img[b - BASE + 1]
+            if o & 0xF0FF in (0x0003, 0x0023) and (o >> 8) & 15 == rn: out.append((b, b + 4 + v)); break
+            if o >> 8 == 0xC7: mova = (b & ~3) + 4 + (o & 0xFF) * 4
+            if o & 0xF0FF == 0x300C and (o >> 8) & 15 == rn and mova is not None: out.append((b, mova + v)); break
+            if o >> 12 in (0xE, 0xD, 0x9) and (o >> 8) & 15 == rn: break
+            b += 2
+    _PIC[key] = (img, out)
+    return out
+
 def dead_code(img, lo, hi, ours):
     """Roland code nothing outside our pieces can reach: no branch into it, no pc-relative load or mova into it, no
     32-bit word at any even offset pointing into it, and no live code falling into it. (None or a reason.)"""
@@ -590,6 +622,8 @@ def dead_code(img, lo, hi, ours):
     if ld: return f'constant loads from {ld}'
     pt = [hex(a) for a in words_into(img, lo, hi, 2) if not _inside(a, ours)]
     if pt: return f'pointers at {pt}'
+    pic = [hex(a) for a, t in pic_calls(img) if lo <= t < hi and not _inside(a, ours)]
+    if pic: return f'position-independent calls from {pic}'
     a = lo - 2                                        # what comes before it: ours, data, or an unconditional end
     while True:
         op = (img[a - BASE] << 8) | img[a - BASE + 1]
@@ -766,22 +800,22 @@ PLACEMENT = (
 # Diagnostics builds only. The recorder's code doesn't fit one place, and the counters make some functions outgrow
 # their area: a function that no longer fits moves to free space, the recorder fills the holes (step 2's code pieces
 # allowed, owner 2026-12-06; never a read-only data piece). Found by a search that moves the least existing code
-# (412 B); the linker and the checks below hold it to the areas. section: (items taken out, items added at its end).
-DIAG_MOVES = {'.entry': (('vari_ev',), ('diag_pass', '.rodata.diag')),
-              '.text': (('chop_fits',), ('diag_wr',)),
-              '.chrw': (('chr_rseek',), ('diag_scan.constprop.0',)),
+# (232 B); the linker and the checks below hold it to the areas. section: (items taken out, items added at its end).
+DIAG_MOVES = {'.entry': (('.text.polfind',), ('diag_pass',)),
+              '.text': (('chop_fits',), ('diag_voices',)),
+              '.chrw': (('chop_reset',), ()),
               '.polt': (('chr_off',), ()),
-              '.polf1': (('vari_save',), ('chr_rseek',)),
               '.pand': ((), ('diag_block',)),
-              '.polx2': ((), ('diag_write.constprop.0',)),
-              '.polh': ((), ('vari_ev', 'diag_vret')),
-              '.chrd': ((), ('diag_save',)),
+              '.polh': ((), ('chop_reset', 'diag_scan.constprop.0', 'chop_fits')),
+              '.vtdata': ((), ('.rodata.diag',)),
               '.chrk': ((), ('chr_off',)),
-              '.muted': ((), ('diag_words.constprop.0',)),
-              '.polf2': ((), ('diag_n',)),
-              '.vt': ((), ('diag_ret',))}
-DIAG_PLACEMENT = (('.be258', 'be258', ('diag_tick',)), ('.be510', 'be510', ('vari_save',)),
-                  ('.be404', 'be404', ('chop_fits',)))
+              '.chrd': ((), ('diag_ret',)),
+              '.chopv': ((), ('diag_vret',)),
+              '.polf2': ((), ('diag_n',))}
+DIAG_PLACEMENT = (('.aa5f0', 'aa5f0', ('diag_watch.constprop.0', '.text.polfind')),
+                  ('.be258', 'be258', ('diag_tick', 'diag_words')),
+                  ('.be510', 'be510', ('diag_write.constprop.0',)),
+                  ('.be404', 'be404', ('diag_hang',)))
 def _diag_moved(sec, items):
     out, add = list(items), DIAG_MOVES.get(sec, ((), ()))
     for it in add[0]: out.remove(it)

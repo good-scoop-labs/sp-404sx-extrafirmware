@@ -41,7 +41,7 @@ __attribute__((noinline)) static void vari_save(void) {
     R_LOCK(14);
     int fd = R_CREATE(vari_path);
     if (fd >= 0) { DIAG_WR(R_WRITE(fd, &vari_tab, sizeof vari_tab), (int)sizeof vari_tab); R_CLOSE(fd); }
-    DIAG_IF(fd < 0, DC_SAVE_FAIL);
+    DIAG_SET_IF(fd < 0, DC_SAVE_FAIL);
     R_UNLOCK(14);
 }
 
@@ -52,13 +52,13 @@ int vari_tick(int ret, int ms) {
     if (vari_need_load) {                       /* PAD_INFO was (re)loaded: read our file, never write here */
         int n = 0, fd;
         vari_need_load = 0;
-        DIAG_N(DC_LOAD);
+        DIAG_SET(DC_LOAD);
         R_LOCK(14);
         fd = R_OPEN(vari_path, 1);
         if (fd >= 0) { n = R_READ(fd, t, sizeof *t); R_CLOSE(fd); }
         R_UNLOCK(14);
         if (n != (int)sizeof *t || t->magic != 0x56535031) {              /* missing/invalid: start fresh */
-            DIAG_N(DC_BAD_VARI);
+            DIAG_SET(DC_BAD_VARI);
             u32 *w = (u32 *)t;
             for (unsigned i = 0; i < sizeof *t / 4; i++) w[i] = 0;
             t->magic = 0x56535031;                                       /* "VSP1" */
@@ -133,7 +133,7 @@ NOINLINE static void chr_load(void) {
     struct ctab *t = &chr_tab;
     int n = file_io(chr_path, 0, t, sizeof *t, 0, 0), b;
     if (n != (int)sizeof *t || t->magic != CHR_MAGIC) {
-        DIAG_N(DC_BAD_CHROMA);
+        DIAG_SET(DC_BAD_CHROMA);
         u32 *w = (u32 *)t;
         for (b = 0; b < (int)(sizeof *t / 4); b++) w[b] = 0;
         t->magic = CHR_MAGIC;

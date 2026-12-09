@@ -31,7 +31,7 @@ NOINLINE int chr_rread(int fd, void *dst, int n, void *f) {
     int b = chr_srcbank(OBJ_I(f, O_PAD));
     if (b >= 0 && POL(b) && pol_serve(b, f, dst, OBJ_I(f, O_CARD) + 24576 * OBJ_I(f, O_CREAD), n)) return n;
     chr_rseek(f);
-    return DIAG_RET(R_READ(fd, dst, n), b >= 0 && POL(b) ? n : 0, DC_RD_SHORT);
+    return DIAG_RET(R_READ(fd, dst, n), 0, DC_RD_SHORT);   /* (a failure: short reads are a sample's end) */
 }
 /* Test build E3: the reverse classes' seek 0x0C0D2DD4(handle, offset, 0, 0) and reverse read 0x0C0D2AD8(handle,
    buffer, n), both through rvio_stub on their literals (f = the feeder; a seek comes as n = 0, its offset in dst).

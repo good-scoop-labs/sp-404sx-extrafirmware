@@ -59,6 +59,8 @@ static int fails;
 #define Q 20                                             /* ticks of silence that close an interval (2 s) */
 
 static void slot(int i, int list, int voice) { mock_slots[32 * i + 15] = (unsigned char)list; mock_slots[32 * i + 23] = (unsigned char)voice; }
+static void slot2(int i, int list, int voice, int ch, int pad) {      /* + the channel within the voice, the pad */
+    slot(i, list, voice); mock_slots[32 * i + 22] = (unsigned char)ch; *(short *)(mock_slots + 32 * i + 12) = (short)pad; }
 static void silence(void) { int i; for (i = 0; i < 12; i++) slot(i, 0, i); }
 static void queue(int waiting) { mock_q[1] = 100; mock_q[0] = (short)((100 + waiting) & 255); }   /* write - read */
 static void block(int waiting) { queue(waiting); diag_block(0); }
@@ -140,15 +142,40 @@ int main(int argc, char **argv) {
     CHECK(diag.f.closed == 21 && diag.f.ring[(21 - 1) & 15].ticks == 16 && diag.f.ring[(21 - 16) & 15].ticks == 1,
           "the ring keeps the last 16 intervals");
 
+    /* ---- format 2: slots hanging on the stopping / waiting lists, a lone channel, the snapshot */
+    CHECK(diag.f.snap.why == 1, "the voices test left slot 6 on list 7 for 3 s: a snapshot was taken then (why 1)");
+    memset(&diag.f.snap, 0, sizeof diag.f.snap);             /* (cleared, to watch it again below) */
+    { int i; for (i = 0; i < 12; i++) slot2(i, 0, i, 0, 0); }
+    chr_pv[2].pad = 51; chr_pv[2].pitch = 88; chr_pv[2].key = 49;
+    ticks(Q);
+    slot2(0, 3, 0, 0, 50); slot2(1, 7, 1, 0, 50); ticks(1); slot2(1, 0, 1, 0, 0); ticks(3);   /* a stop: one tick on 7 */
+    CHECK(diag.cur.hang_n == 1 && diag.cur.hang_ms == 100 && !diag.f.snap.why, "a stop passing through list 7: seen, no snapshot");
+    slot2(2, 8, 2, 0, 50); slot2(3, 8, 2, 1, 50); ticks(11);                                  /* two slots waiting 1.1 s */
+    CHECK(diag.cur.hang_n == 2 && diag.cur.hang_ms == 1100 && diag.f.total.hang_ms >= 3000,
+          "  two slots waiting 1.1 s: the most at once, the longest (the total keeps the 3 s)");
+    CHECK(diag.f.snap.why == 1 && diag.f.snap.tick == diag.f.ticks - 1, "  a snapshot when it reached a second");
+#define SNAP(i, o) (((unsigned char *)diag.f.snap.slots)[32 * (i) + (o)])
+    CHECK(SNAP(0, 15) == 3 && *(short *)&SNAP(0, 12) == 50 && SNAP(3, 15) == 8 && SNAP(3, 22) == 1 &&
+          SNAP(3, 23) == 2 && diag.f.snap.pv[2][0] == 51 && diag.f.snap.pv[2][1] == 88 && diag.f.snap.pv[2][2] == 49,
+          "  the slots (list, pad, channel, voice) and our POL tags in it");
+    { int i; for (i = 0; i < 12; i++) slot2(i, 0, i, 0, 0); } ticks(Q);
+    slot2(4, 3, 4, 1, 50); ticks(5);                         /* a voice's second channel playing, its first not */
+    CHECK(diag.cur.lone == 5 && diag.f.snap.why == 1, "a lone channel counted (the snapshot stays the first one)");
+    slot2(5, 3, 4, 0, 50); ticks(2);
+    CHECK(diag.cur.lone == 5, "  with its first channel playing: not lone");
+    { int i; for (i = 0; i < 12; i++) slot2(i, 0, i, 0, 0); } ticks(Q);
+
     /* ---- counters wired into the hooks */
     chr_pblk = 1; queue(4);
     CHECK(chr_fillbrk(DRAIN_MAIN) == 1 && diag.f.cnt[DC_BRK] == 2 && evsets == 1, "chr_fillbrk: a break counted");
     queue(3); CHECK(chr_fillbrk(0) == 0 && diag.f.cnt[DC_BRK] == 2, "  no break: not counted");
     { unsigned b0 = diag.f.total.blocks; queue(0); chr_fillbrk(0); CHECK(diag.f.total.blocks == b0 + 1, "  every block recorded"); }
+#if DIAG_SETTINGS
     { u32 n0 = diag.f.cnt[DC_SAVE_OK]; card_full = 0; chr_save();
       CHECK(diag.f.cnt[DC_SAVE_OK] == n0 + 1, "settings save counted"); card_full = 1; chr_save();
       CHECK(diag.f.cnt[DC_SAVE_FAIL] == 1, "  a failed save counted"); card_full = 0; }
     { u32 n0 = diag.f.cnt[DC_BAD_CHROMA]; chr_load(); CHECK(diag.f.cnt[DC_BAD_CHROMA] == n0 + 1, "a missing CHROMA.BIN counted"); }
+#endif
 
     /* ---- the card-read hook: a failure counted on any pad (a short read is a sample's end there) */
     { int fd[32] = {0}; unsigned char buf[16];
@@ -157,11 +184,17 @@ int main(int argc, char **argv) {
       rd_ret = -1; chr_rread(1, buf, 16, fd); CHECK(diag.f.cnt[DC_RD_SHORT] == 1, "  a failure counted");
       rd_ret = 0; }
     /* ---- VARISPD.BIN's own save, and a settings load with every file missing */
+#if DIAG_SETTINGS
     card_full = 1; vari_save(); card_full = 0;
     CHECK(diag.f.cnt[DC_SAVE_FAIL] == 2, "VARISPD.BIN save failing counted");
     { u32 ok0 = diag.f.cnt[DC_SAVE_OK]; vari_save(); CHECK(diag.f.cnt[DC_SAVE_OK] == ok0 + 1, "  and done"); }
     vari_need_load = 1; vari_tick(0, 100);
     CHECK(diag.f.cnt[DC_LOAD] == 1 && diag.f.cnt[DC_BAD_VARI] == 1, "a load with VARISPD.BIN missing: counted");
+#else
+    card_full = 1; vari_save(); card_full = 0; vari_save(); chr_save(); chr_load(); vari_need_load = 1; vari_tick(0, 100);
+    CHECK(!diag.f.cnt[DC_SAVE_OK] && !diag.f.cnt[DC_SAVE_FAIL] && !diag.f.cnt[DC_LOAD] && !diag.f.cnt[DC_BAD_VARI] &&
+          !diag.f.cnt[DC_BAD_CHROMA], "without DIAG_SETTINGS: saves and loads not counted (their places at 0)");
+#endif
 
     /* ---- the file image: header first, the last write's bytes */
     slot(0, 3, 0); ticks(4); silence(); ticks(Q + 10);                       /* the write is the last tick */
