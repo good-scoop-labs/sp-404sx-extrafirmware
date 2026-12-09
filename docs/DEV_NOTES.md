@@ -1934,3 +1934,27 @@ f. Observer effect: see the summary (estimates until built).
   MIDI notes refused). The chromatic menu's OFF stops the whole pad through Roland's stop and frees those lists.
 - Next: the recorder's format 2 (slots stuck on the stopping / waiting lists, POL voices without an owner, a one-time
   snapshot of the 12 slots and our tags the first time something hangs for a second).
+
+### Diagnostics format 2 (commit 7f2ac93; for the stuck POL note)
+- Per interval, besides format 1's: the most slots at once on Roland's stopping / waiting lists (7 / 8), the longest any
+  slot stayed there (ms), the ticks with a lone channel (a playing slot whose voice's first channel isn't playing).
+  The first time since power-on that a slot stays on 7 / 8 for a second, or a channel plays alone for a second: a
+  snapshot of Roland's 12 voice slots (raw, 32 B each) and our 12 POL tags, with its tick. File 1,136 B.
+- Space for it in the diagnostics build (owner's choices, 2026-12-09): the settings counters off (DIAG_SETTINGS=1
+  builds them; run_tests.sh tests both ways), the forward card-read counter counts failures only, and two new code
+  pieces: the effects driver's unreferenced functions at 0x0C0AA5F0..0x0C0AA793 (three, 420 B) and
+  0x0C0AA7A8..0x0C0AA7BF (one, 24 B), read and proved like step 2's (no branch, load, pointer, fall-in; the dead-code
+  proof now also checks position-independent calls: 108 in the image, none into them). Their pools lie after them,
+  shared with live code, untouched; the function between them (0x0C0AA794) is live. DIAG_MOVES moves 232 B of
+  existing code. The default build: the same file.
+
+| Build (commit 7f2ac93) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| default | `4e4747cf12902ff4139f872aff5d2548` | `eab8a03e8def74fc1b9e28782c0872f92815012dccaebe9995c5de69d5e1b279` (= baseline) | 16,799 |
+| `DIAG=1` (identity 7f2ac93) | `bfee25c081f09dd41148261c21eeddb3` | `6c3f856ab26afea9612b37690c1fe1bc9bae825c593a406e78debbe547449e22` | 18,154 |
+
+- Heap RAM in the diagnostics build: 3,696 of 4,096 B.
+- To check on hardware: as before, plus reverse POL chords (8..12 notes, octave +2, a long stereo source, GATE and LOOP
+  on) until a note sticks. Then, before anything else, press a mono pad of a non-chromatic bank (does it play? does the
+  stuck note stop?); then free the unit as before (chromatic menu, CTRL 2 OFF) and leave 4 s of silence, so DIAG.BIN
+  is written with the snapshot (nothing is written while anything sounds).
