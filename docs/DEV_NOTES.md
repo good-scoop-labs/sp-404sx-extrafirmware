@@ -1889,3 +1889,25 @@ f. Observer effect: see the summary (estimates until built).
 ### Hardware checklist template (every test build from now on)
 - Every later test build (N1..N3 and each feature stage) is also built with the recorder on (`DIAG=1`); the hardware
   report includes the decoded DIAG.BIN (`python3 src/tools/diag.py DIAG.BIN`) of its checklist.
+
+### Diagnostics: first hardware run (build f76f3fd; owner, 2026-12-08)
+- Works on hardware: DIAG.BIN written 22 times, no write failed, decoded. The owner heard nothing off in the
+  checklist's tests.
+- Totals over 373 s (234 s sounding): 3,285 blocks in 3,238 drain passes; passes finding more than 1 block waiting
+  446, more than 4: 30, more than 16: none; queue max 8 (of 256); voices max 12; speed x channels max 56.3 (12
+  channels at ~4.7x). A note gave up its turn 1,135 times (build F's break). No card-read failure, no short POL cache
+  read, POL restarts 0; settings saves 39 done, 0 failed; 1 settings load; VARISPD / CHROMA.BIN valid.
+- Load: no ceiling seen. At 56 units, past the 25..45 that gave late releases before build F, the queue still emptied
+  within a few blocks, and nothing was heard. The arrangement note's "cap the load, not the voices" is not needed on
+  this evidence: not built.
+- Recorder fault found: 322 intervals. An interval closed at the first tick with every voice slot free, so the gaps
+  between short notes split each test into many, and the ring kept only the last 16. Fixed in 1f11ed6: an interval
+  closes after 2 s of silence (DIAG_QUIET); the write follows a second later. The reference report is the next run.
+
+| Build (commit 1f11ed6) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| default | `4e4747cf12902ff4139f872aff5d2548` | `eab8a03e8def74fc1b9e28782c0872f92815012dccaebe9995c5de69d5e1b279` (= baseline) | 16,799 |
+| `DIAG=1` (identity 1f11ed6) | `5491344c69e2ee5675041aabdf8fa692` | `cf986769af60db551c99cd6ec6240a2f2878f0a8c8f435dc5238564947b0abc8` | 17,975 |
+
+- Next run: the checklist with at least 4 s of silence between tests (2 s close the interval, the write follows 1 s
+  later); one line per test; that report is the reference.
