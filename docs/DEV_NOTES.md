@@ -1911,3 +1911,26 @@ f. Observer effect: see the summary (estimates until built).
 
 - Next run: the checklist with at least 4 s of silence between tests (2 s close the interval, the write follows 1 s
   later); one line per test; that report is the reference.
+
+### Stuck POL note (second diagnostics run, build 1f11ed6; owner, 2026-12-08)
+- Report: many POL notes at octave +2 on a long stereo source, reverse on, GATE on, LOOP on, no HOLD, 8..12 notes, not
+  reproducible at will: one note kept sounding; pads (other banks too, as far as tried) and MIDI notes didn't play;
+  out only through the chromatic menu (SHIFT + TIME/BPM, CTRL 2 OFF), after ~12 s.
+- The recorder: interval #12 is the stuck note: 12.4 s with exactly one channel on Roland's playing list, at 4.0x
+  (a +2 note at its own pitch), one voice's worth of blocks (11.5 a second), the queue empty. The source is stereo, so
+  a whole voice would be two channels: half a stereo voice went on playing. #11 and #13 around it: the reverse POL
+  chords, queue max 19 / 18, 178 passes with more than 16 waiting (none in the first run).
+- Traced so far: the release path (chr_release -> chr_vfind by key -> chr_vstop) and the voice start's tag hand-over;
+  the hand-written chr_vfind / chr_vstop / chr_vstart (stubs.S) match their C references line by line. Roland's
+  one-voice stop 0x0C084B9C does what chr_vstop does (slots matched by pad +12 and voice +23, the voice object
+  stopped through the first channel's slot only, at 24 x its +14).
+- The host model (test_poly's voice slots, steals, restarts, stops), 20,000 random sequences of presses, releases,
+  loop restarts and queued fills on a stereo GATE + LOOP source in a POL bank at +2 (~170,000 voice stops, steals
+  included): nothing left sounding once every key is up. So not a logic fault the model can show: what it lacks is
+  concurrency between the note path and the sample task, Roland's own stops from the fills, and the reverse feeder's
+  loop and end handling.
+- Leading hypothesis: one channel of a stereo POL voice stays on the playing list while its partner left it, and the
+  other channels hang on the stopping / waiting lists, which the allocator counts neither free nor playing (stereo and
+  MIDI notes refused). The chromatic menu's OFF stops the whole pad through Roland's stop and frees those lists.
+- Next: the recorder's format 2 (slots stuck on the stopping / waiting lists, POL voices without an owner, a one-time
+  snapshot of the 12 slots and our tags the first time something hangs for a second).
