@@ -731,7 +731,7 @@ PIECES = (('cave', CAVE, CAVE_END, 'rwx', 'free'),                           # f
           ('helper', HELPER_CODE, HELPER_END, 'rx', 'dead helper'),            # rest of the dead filename helper
           ('dev', DEV, DEV_END, 'rx', 'test page method'),                     # CPageTestDevice method 5, after its head
           *((n, lo, hi, 'rw' if n in CHR_DATA else 'rx', _proof(n, slot)) for n, lo, hi, slot, _ in EXTRA),
-          *((n, lo, hi, 'rx' if k == 'code' else 'r', 'dead ' + k) for n, lo, hi, k, _ in NEW),
+          *((n, lo, hi, 'rx', 'dead ' + k) for n, lo, hi, k, _ in NEW),   # (rx: the data pieces may hold code, N1)
           ('vt', VT, VT_END, 'rwx', 'vtable block'),                           # the test pages' vtables, types, texts
           ('chopram', CHOPRAM, CHOPRAM + CHOPRAM_LEN, 'rw', 'heap RAM'))       # taken from the bottom of Roland's heap
 PIECE = {n: (lo, hi) for n, lo, hi, *_ in PIECES}
@@ -838,8 +838,11 @@ if DIAG:
 # Diagnostics builds: in these merged areas the sections follow one another instead of starting at their pieces (the
 # space is shared: every piece of an area is ours, each with its own proof). The default build pins every section.
 DIAG_UNPIN = {a for a, *_, names in AREAS if len(names) > 1} - {'helper_m'}
-NEW_USED = tuple(pc for _, pc, _ in PLACEMENT if pc in {n for n, *_ in NEW})      # NEW pieces holding code
-assert all(k == 'code' for n, _, _, k, _ in NEW if n in NEW_USED), 'code in a read-only data piece'
+NEW_USED = tuple(pc for _, pc, _ in PLACEMENT if pc in {n for n, *_ in NEW})      # NEW pieces holding sections
+# Read-only data pieces overwritten whole (N1, owner 2026-12-12): the bytes their sections don't cover become FILL_BYTE,
+# so the hardware checklist tests every byte (if a table were live, what reads it gets zeros: an effect sounds wrong).
+FILL, FILL_BYTE = (), 0x00
+assert all(k == 'rodata' for n, _, _, k, _ in NEW if n in FILL), 'only data pieces are filled'
 DISCARD = ('.comment', '.note*', '.eh_frame*', '.data*', '.bss*')
 
 def placed(item):
@@ -1203,6 +1206,8 @@ def build(official):
         for s in slots_of(slot): put32(new, s, u32(img, s), ret0)
     new[VT - BASE:VT - BASE + len(vt)] = vt                 # over the test pages' vtables (and the slots set above)
     new[vtd - BASE:vtd - BASE + len(vtdata)] = vtdata
+    for n in FILL:                                      # a filled piece: all of it, then its sections over it
+        new[PIECE[n][0] - BASE:PIECE[n][1] - BASE] = bytes([FILL_BYTE]) * (PIECE[n][1] - PIECE[n][0])
     for n in NEW_USED:
         new[start(n) - BASE:start(n) - BASE + len(extra[n])] = extra[n]
     # Roland's heap starts CHOPRAM_LEN higher: chop mode's slots and pan's glide state below it (both builds)
@@ -1257,8 +1262,9 @@ def build(official):
         assert new[new_lit - BASE:new_lit - BASE + 4] == img[old_lit - BASE:old_lit - BASE + 4]
     for n, lo, hi, kind, _ in NEW:
         # nothing is placed in step 2's pieces yet (the "area empty" exception): no section, the stock bytes
-        if DIAG and kind == 'code': continue               # (diagnostics builds: code may use step 2's code pieces)
-        assert n not in {pc for _, pc, _ in PLACEMENT} and new[lo - BASE:hi - BASE] == img[lo - BASE:hi - BASE], f'{n} not empty'
+        used = n in NEW_USED or n in FILL or (DIAG and kind == 'code')   # (diagnostics builds: code flows into them)
+        if not used:
+            assert n not in {pc for _, pc, _ in PLACEMENT} and new[lo - BASE:hi - BASE] == img[lo - BASE:hi - BASE], f'{n} not empty'
         if kind == 'rodata':
             why = dead_data(img, new, lo, hi, ours_all)
             assert why is None, f'{n} ({lo:#x}..{hi:#x}) is not dead: {why}'
@@ -1278,7 +1284,8 @@ def build(official):
                {DEV_SLOT - BASE + k for k in range(4)} | set(range(start('dev') - BASE, start('dev') - BASE + len(dev))) |
                {x - BASE for n, lo, hi, slot, ret0 in EXTRA for x in (*range(start(n), start(n) + len(extra[n])), *(x for s in slots_of(slot) for x in range(s, s + 4)))} |
                set(range(VT - BASE, VT - BASE + len(vt))) | set(range(vtd - BASE, vtd - BASE + len(vtdata))) |
-               {x - BASE for n in NEW_USED for x in range(start(n), start(n) + len(extra[n]))})
+               {x - BASE for n in NEW_USED for x in range(start(n), start(n) + len(extra[n]))} |
+               {x - BASE for n in FILL for x in range(*PIECE[n])})
     assert set(diff) <= allowed, [hex(BASE + d) for d in diff if d not in allowed]
     info = dict(extra={n: len(b) for n, b in extra.items()}, dev=len(dev), cave=len(cave), dump=len(dump), diff=len(diff), rewritten=rewritten, seen=sorted(seen),
                 stubs=dict(disp=disp_stub, ev=ev_stub, fill_fwd=fill_fwd, fill_rev=fill_rev, dump_ok=dump_ok),
