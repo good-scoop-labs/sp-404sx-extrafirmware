@@ -2009,3 +2009,42 @@ Read in the official image, for the cause of the stuck note. Not found yet; what
 - The reference report (owner, 2026-12-12): no separate run on the baseline layout; the first N1 run's decoded
   DIAG.BIN of the full checklist is the reference for later test builds. (The second run holds the stuck note, the
   third has 5 intervals.) N1 changes placement only, so its numbers stand for the baseline's.
+
+## N1: placement only (branch n1, off diagnostics at 69c29f8; step 0: investigation, nothing moved)
+Base checked: same.sh -> same (E3b), host tests pass.
+
+a. The candidates the tools still list, read:
+   - code 0x0C0F11A0..0x0C0F11BF (32 B): seven 4..8-byte "return a constant" functions beside live ones of the same
+     kind; referenced only by pool words in bdpool (ours), loaded only by bd764 / bd7c4 code (ours); after an rts/n.
+     Provable with dead_code.
+   - data 0x0C131BA8..0x0C131BCF (40 B): ten pointers to the bank letters "A".."J" (0x0C0F581C..0x0C0F582F, 2 B each),
+     the table pointed to only from the debug dump's pool (0x0C08A134, ours). The letters are pointed to only by the
+     table. Both provable with dead_data; the letters join dumpfmt (0x0C0F57F4..0x0C0F5830: 60 B). The 4 bytes at
+     0x0C0F5830 are live (0x0C08A67C points to them), so dumpfmt and dumptxt stay two blocks.
+   - data 0x0C12D220..0x0C12D2BF (160 B): a 40 B table and copies of the backup folder strings, pointed to only from
+     bdpool / bdbc8 (ours); the backup code uses its own copies (0x0C12D2D0..). Provable with dead_data.
+   - data 0x0C120D0B..0x0C120E11 (263 B): left out. Its only "pointer" is two bytes inside fxtab's tables that happen
+     to read as an odd address; no object boundary there.
+b. What can run before the card update check (the rule "nothing early moves into a new area", as a list):
+   - the tick task (not gated by the start task's event 0x8000): tick_stub, then chop_tick up to its `if (!CURPAGE)`
+     guard (a compare and a byte store); everything chop_tick calls runs past the guard;
+   - the MIDI receive task (entry 0x0C0F2810: sets up, then waits for MIDI events, never for 0x8000): gate_stub ->
+     chr_gate and what it calls;
+   - any task opening a file, the updater possibly: isopen_stub -> chop_isopen;
+   - the PAD_INFO save's table check (reval_stub -> chop_repoint): the save can run from the tick task's auto-save,
+     which tick_stub calls before chop_tick's guard.
+   - Not early: load_stub (the PAD_INFO load is a command of the sample task's command switch 0x0C08F518; the start
+     task's post of it, 0x0C0F16B4, is only acted on by the sample task, which waits for 0x8000); the note path, card
+     reads, fills and voice starts (sample task); copy / exchange / delete / MARK (file and sample tasks); pages (UI).
+c. Call graph of our code (default build): UI task only 3,144 B (mute_page_event 532, chr_knob 392, pan_event 308,
+   vari_event 216, chr_open 192, vari_display 188, vari_ev 148, chr_menu_ev 148, chop_confirm 136, chr_playmask 128,
+   chr_menu 108, chr_used 92, pan_show 84, chr_padkey 80, pan_pos 72, chr_free 72, chr_holdget 64, pan_led 60,
+   pan_open 52, mute_close 40, chr_off 32); the tick past its guard only: chop_valid 208. chr_playmask stays (Roland
+   calls it through a patched literal: moving it changes a patch site). So ~3.2 KB may go into the data blocks.
+d. Free today (default build): 4,516 B; largest pieces fxtab 2,148, dumptxt 500, aa5f0 420, be258 308, 192, 140 B.
+e. Executing from the data blocks, what the build must change (none of it changes a byte of the image by itself):
+   their region attributes r -> rx; their sections in the instruction allow-list's disassembly and in the
+   changed-byte audit; the "NEW pieces keep their stock bytes" check skips pieces that hold sections; the pieces'
+   dead_data proof stays (it is on the stock image and on what lies outside our areas, which N1 doesn't touch).
+f. The diagnostics build on N1's layout: the UI code leaving the old areas frees ~3 KB there; the recorder (1,278 B)
+   and its moves fit with room to spare.
