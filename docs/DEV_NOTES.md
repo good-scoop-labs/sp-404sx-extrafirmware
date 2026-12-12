@@ -1958,3 +1958,12 @@ f. Observer effect: see the summary (estimates until built).
   on) until a note sticks. Then, before anything else, press a mono pad of a non-chromatic bank (does it play? does the
   stuck note stop?); then free the unit as before (chromatic menu, CTRL 2 OFF) and leave 4 s of silence, so DIAG.BIN
   is written with the snapshot (nothing is written while anything sounds).
+
+### Diagnostics: third hardware run (build 7f2ac93, format 2; owner, 2026-12-12)
+- The stuck note did not happen. 120 s, 5 intervals, 61 s sounding: queue max 18, 86 passes with more than 16 waiting
+  (reverse POL chords again), speed x channels max 36.8, 2,694 turn breaks, no card-read failure, no DIAG.BIN write
+  failure.
+- The new watch on a healthy run: no lone channel at all; slots on the stopping / waiting lists seen once (10 at
+  once, in interval #3, gone within one tick: a mass stop passing through); no snapshot. So under the same heavy load
+  Roland's lists empty within a tick and stereo voices keep both channels: the stuck state is not a routine
+  transient, and the recorder will show it when it happens.
