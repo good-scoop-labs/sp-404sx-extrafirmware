@@ -2002,3 +2002,9 @@ Read in the official image, for the cause of the stuck note. Not found yet; what
 - The recorder's lone-channel rule (a second-channel slot without its first) does not see this state (a first without
   its second). To add: a snapshot when chromatic mode is switched off or changed while something sounds (the owner's
   way out), the 12 voice objects' pad and player states in the snapshot, Roland's two counters.
+- Owner (2026-12-12): the stuck POL note is parked as an edge case (seen once: 8..12 reverse POL notes at octave +2 on
+  a long stereo source, GATE and LOOP on; not reproduced in a later session). Known issue, cause open. The way out on
+  the unit: SHIFT + TIME/BPM, CTRL 2 to OFF. If it comes back: the recorder additions listed above first (snapshot at
+  chromatic off / change, voice and player states, Roland's two counters), then the report with its DIAG.BIN.
+- Still open from the diagnostics brief: a reference report of the full checklist (the second run holds the stuck
+  note, the third has 5 intervals).
