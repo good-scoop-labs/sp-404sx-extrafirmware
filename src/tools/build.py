@@ -825,15 +825,22 @@ PIN_AUDIO = ('run.constprop.0.isra.0', 'vari_fill', 'stream_refill', 'pan_fill',
              '.text.polfind', '.text.polstop', '.text.polstart')
 EARLY = ('chop_tick', 'chop_isopen', 'chop_repoint', 'chop_live', 'chr_gate', 'chr_page')
 PINNED = frozenset(PIN_AUDIO + EARLY + ('chr_playmask',))
-UI_CODE = ()
-REQUESTS = {}
+UI_CODE = ('chr_free', 'chr_holdget', 'chr_knob', 'chr_menu', 'chr_menu_ev', 'chr_off', 'chr_open', 'chr_padkey',  # (DEV_NOTES
+           'chr_page_refresh', 'chr_used', 'chop_confirm', 'chop_pend', 'mute_close', 'mute_page_event',         #  "N1" c)
+           'mute_page_refresh', 'mute_show', 'pan_event', 'pan_led', 'pan_open', 'pan_pos', 'pan_show', 'vari_display',
+           'vari_ev', 'vari_event', 'chop_valid')
+# N1's layout (owner 2026-12-12): UI code into the two data blocks, chosen to empty whole areas (chrd, led, mutea,
+# chopm, chopw, polx1) and the end of the vtable block, so the space they free is in large pieces.
+REQUESTS = {**dict.fromkeys(('chr_knob', 'chr_menu'), 'dumptxt'),
+            **dict.fromkeys(('mute_page_event', 'chop_pend', 'pan_event', 'vari_event', 'chr_open', 'pan_show', 'mute_show',
+                             'pan_pos', 'chr_free', 'pan_open', 'mute_close', 'chop_valid'), 'fxtab')}
 DATA_PIECES = frozenset(n for n, lo, hi, k, _ in NEW if k == 'rodata')
 DATA_SECS = frozenset({'.wsp', '.vtdata', '.chopram (NOLOAD)', *('.' + n for n in CHR_DATA)})   # no code goes in these
 assert all(it in UI_CODE for it, pc in REQUESTS.items() if pc in DATA_PIECES), 'only UI code into a data piece'
 NEW_USED, MOVES = (), ()                                 # NEW pieces holding sections, what moved (set by the packer)
 # Read-only data pieces overwritten whole (N1, owner 2026-12-12): the bytes their sections don't cover become FILL_BYTE,
 # so the hardware checklist tests every byte (if a table were live, what reads it gets zeros: an effect sounds wrong).
-FILL, FILL_BYTE = (), 0x00
+FILL, FILL_BYTE = ('dumptxt', 'fxtab'), 0x00
 assert all(k == 'rodata' for n, _, _, k, _ in NEW if n in FILL), 'only data pieces are filled'
 DISCARD = ('.comment', '.note*', '.eh_frame*', '.data*', '.bss*')
 
@@ -886,6 +893,19 @@ def _layout(placement, ins, claim):
             for i in claim.get(it, ()): x = _al(x, ins[i][2]) + ins[i][1]
         if not items or not items[-1].endswith(';'): x = _al(x, 4)
         cur[a], out[sec] = x, (s, x)
+    return out
+
+def free_pieces(placement, lay):
+    """The free space the layout leaves: [(start, end)], each a run of bytes no section covers inside one area (RAM
+    left out)."""
+    out = []
+    for a, lo, hi, *_ in AREAS:
+        if a == 'chopram': continue
+        x = lo
+        for s, e in sorted(lay[sec] for sec, pc, _ in placement if AREA_OF[pc] == a and lay[sec][1] > lay[sec][0]):
+            if s > x: out.append((x, s))
+            x = max(x, e)
+        if hi > x: out.append((x, hi))
     return out
 
 def pack(ins):
@@ -1036,6 +1056,7 @@ def compile_all():
     bad = [(s, [hex(x) for x in lay[s]], [hex(x) for x in got.get(s.split()[0], ())]) for s, _, _ in PLACEMENT
            if lay[s] != got.get(s.split()[0], (lay[s][0], lay[s][0]))]
     assert not bad, f"the packer's layout is not the linker's: {bad}"
+    syms['free'] = free_pieces(PLACEMENT, lay)
     assert not run(['sh4-linux-gnu-nm', '-u', 'extra.elf']).strip(), 'undefined symbols'
     code = ('.entry', '.text', '.persist', '.helper', '.dev', '.vt', *('.' + n for n, *_ in EXTRA if n not in CHR_DATA),
             *('.' + n for n in NEW_USED))
@@ -1167,8 +1188,10 @@ def build(official):
         assert all(start(pc) == PIECE[pc][0] for pc in placed_pieces if AREA_OF[pc] != pc or pc in ('dev',)), \
             'a section away from its piece start'
     assert start('dev') + len(dev) <= limit('dev') and syms['base_bpm'] == start('dev')
+    emptied = {pc for _, pc, items in PLACEMENT if not items}           # (N1: everything moved out by REQUESTS)
     for n, lo, hi, slot, ret0 in EXTRA:
-        assert start(n) + len(extra[n]) <= limit(n) and (extra[n] or n in HOLE_NAMES or DIAG), f'{n} empty or too big'
+        assert start(n) + len(extra[n]) <= limit(n) and (extra[n] or n in HOLE_NAMES or n in emptied or DIAG), \
+            f'{n} empty or too big'
     assert syms['vari_path'] >= WSPFN and syms['reval_stub'] == HELPER_CODE and syms['resync'] >= OSFN
     assert DIAG == any(n.startswith('diag') for n in syms), 'the recorder is in the build exactly when DIAG=1'
     for n in NEW_USED:
@@ -1402,7 +1425,7 @@ def build(official):
                 stubs=dict(disp=disp_stub, ev=ev_stub, fill_fwd=fill_fwd, fill_rev=fill_rev, dump_ok=dump_ok),
                 ram=(syms['ram_lo'], syms['ram_hi']), persist=len(persist), wsp=len(wsp), helper=len(helper),
                 vt=(len(vt), vtd - VT, len(vtdata), VT_END - vtd),
-                load_stub=load_stub, tick_stub=tick_stub)
+                load_stub=load_stub, tick_stub=tick_stub, free=syms['free'])
     return out, info
 
 if __name__ == '__main__':
@@ -1430,5 +1453,8 @@ if __name__ == '__main__':
     print(f"vtable block (chop mode): code {info['vt'][0]} of {info['vt'][1]} B, "
           f"data {info['vt'][2]} of {info['vt'][3]} B")
     print('instructions used:', ' '.join(info['seen']))
+    big = sorted(info['free'], key=lambda p: (p[0] - p[1], p[0]))[:8]
+    print(f"free: {sum(e - s for s, e in info['free'])} B in {len(info['free'])} pieces; the largest: " +
+          ', '.join(f'{e - s} B at {s:#x}' for s, e in big))
     for it, n, old, to in MOVES:
         print(f'packer: {it} ({n} B) {"from " + old if old else "(not in PLACEMENT)"} -> {to}')
