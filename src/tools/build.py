@@ -343,7 +343,17 @@ NEW = (('bd764', 0x0C0BD764, 0x0C0BD794, 'code', 'a function called only by the 
        # with live code and untouched); the function between them (0x0C0AA794) is live
        ('aa5f0', 0x0C0AA5F0, 0x0C0AA794, 'code', 'three unreferenced effects driver functions'),
        ('aa7a8', 0x0C0AA7A8, 0x0C0AA7C0, 'code', 'an unreferenced effects driver function'),
+       # N1 (read 2026-12-12): seven "return a constant" functions beside live ones of their kind, referenced only by
+       # bdpool's words (loaded only by bd764 / bd7c4)
+       ('f11a0', 0x0C0F11A0, 0x0C0F11C0, 'code', 'seven constant functions pointed to only from bdpool'),
        ('dumpfmt', 0x0C0F57F4, 0x0C0F581C, 'rodata', "the debug dump's two file name formats"),
+       # N1: the bank letters "A".."J" (2 B each) and the table of pointers to them, read only by the debug dump (its
+       # pool word 0x0C08A134); the 4 bytes after the letters (0x0C0F5830) are live
+       ('dumpabc', 0x0C0F581C, 0x0C0F5830, 'rodata', "the debug dump's bank letters"),
+       ('tab131', 0x0C131BA8, 0x0C131BD0, 'rodata', "the debug dump's pointers to the bank letters"),
+       # N1: a 40 B table and copies of the backup folder strings, pointed to only from bdpool / bdbc8 (the backup code
+       # uses its own copies at 0x0C12D2D0..)
+       ('bkstr', 0x0C12D220, 0x0C12D2C0, 'rodata', 'a table and backup folder strings only dead code used'),
        ('dumptxt', 0x0C0F5834, 0x0C0F5A28, 'rodata', "the debug dump's texts"),
        ('fxtab', 0x0C129188, 0x0C1299EC, 'rodata', 'eleven tables only the reclaimed effects method (wsp) read'))
 CHR_DATA = ('chrk', 'chrg')                      # areas holding only chromatic tables, texts and state (no code)
