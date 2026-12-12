@@ -807,38 +807,30 @@ PLACEMENT = (
     # pan, pan glide
     ('.chopram (NOLOAD)', 'chopram', ('ram_lo = .;', '.chopram', A4, '.vbss', A4, '.pandata', A4, '.panram', A4,
                                       'ram_hi = .;')))
-# Diagnostics builds only. The recorder's code doesn't fit one place, and the counters make some functions outgrow
-# their area: a function that no longer fits moves to free space, the recorder fills the holes (step 2's code pieces
-# allowed, owner 2026-12-06; never a read-only data piece). Found by a search that moves the least existing code
-# (232 B); the linker and the checks below hold it to the areas. section: (items taken out, items added at its end).
-DIAG_MOVES = {'.entry': (('.text.polfind',), ('diag_pass',)),
-              '.text': (('chop_fits',), ('diag_voices',)),
-              '.chrw': (('chop_reset',), ()),
-              '.polt': (('chr_off',), ()),
-              '.pand': ((), ('diag_block',)),
-              '.polh': ((), ('chop_reset', 'diag_scan.constprop.0', 'chop_fits')),
-              '.vtdata': ((), ('.rodata.diag',)),
-              '.chrk': ((), ('chr_off',)),
-              '.chrd': ((), ('diag_ret',)),
-              '.chopv': ((), ('diag_vret',)),
-              '.polf2': ((), ('diag_n',))}
-DIAG_PLACEMENT = (('.aa5f0', 'aa5f0', ('diag_watch.constprop.0', '.text.polfind')),
-                  ('.be258', 'be258', ('diag_tick', 'diag_words')),
-                  ('.be510', 'be510', ('diag_write.constprop.0',)),
-                  ('.be404', 'be404', ('diag_hang',)))
-def _diag_moved(sec, items):
-    out, add = list(items), DIAG_MOVES.get(sec, ((), ()))
-    for it in add[0]: out.remove(it)
-    tail = []                                            # (added before a trailing linker statement)
-    while out and out[-1].endswith(';'): tail.insert(0, out.pop())
-    return tuple(out) + tuple(add[1]) + tuple(tail)
-if DIAG:
-    assert all(any(sec == x for x, _, _ in PLACEMENT) for sec in DIAG_MOVES), 'DIAG_MOVES names an unknown section'
-    PLACEMENT = tuple((sec, pc, _diag_moved(sec, items)) for sec, pc, items in PLACEMENT) + DIAG_PLACEMENT
 # Diagnostics builds: in these merged areas the sections follow one another instead of starting at their pieces (the
 # space is shared: every piece of an area is ours, each with its own proof). The default build pins every section.
 DIAG_UNPIN = {a for a, *_, names in AREAS if len(names) > 1} - {'helper_m'}
-NEW_USED = tuple(pc for _, pc, _ in PLACEMENT if pc in {n for n, *_ in NEW})      # NEW pieces holding sections
+# The packer (N1, owner 2026-12-12): the placement the build links, from PLACEMENT (the committed layout), REQUESTS and
+# the compiled objects' section sizes. Everything stays where PLACEMENT puts it, except: a requested move (item: piece);
+# a section PLACEMENT doesn't name (the recorder, in diagnostics builds) gets a place; a unit that overflows (a piece, or
+# in a diagnostics build an unpinned merged area) gives up the smallest function whose leaving makes it fit (if none
+# does alone: its largest, then again). What has no home then goes, largest first, into the fullest unit that takes it,
+# by a depth-first search. Deterministic: the same objects give the same placement.
+# Never moved (PINNED): every "."-section (the stubs, data); the audio path (the functions of the #pragma GCC optimize
+# regions, the POL glue); chr_playmask (Roland calls it through a patched literal); EARLY, what can run before the card
+# update check (DEV_NOTES "N1" b). The packer itself never puts anything into a data piece: only REQUESTS do, and only
+# UI_CODE (code of the UI task, or of the tick past its guard: if a table there were live, an effect sounds wrong, no
+# note path fails).
+PIN_AUDIO = ('run.constprop.0.isra.0', 'vari_fill', 'stream_refill', 'pan_fill', 'pan_channels', 'pad_fp', 'chr_rseek',
+             '.text.polfind', '.text.polstop', '.text.polstart')
+EARLY = ('chop_tick', 'chop_isopen', 'chop_repoint', 'chop_live', 'chr_gate', 'chr_page')
+PINNED = frozenset(PIN_AUDIO + EARLY + ('chr_playmask',))
+UI_CODE = ()
+REQUESTS = {}
+DATA_PIECES = frozenset(n for n, lo, hi, k, _ in NEW if k == 'rodata')
+DATA_SECS = frozenset({'.wsp', '.vtdata', '.chopram (NOLOAD)', *('.' + n for n in CHR_DATA)})   # no code goes in these
+assert all(it in UI_CODE for it, pc in REQUESTS.items() if pc in DATA_PIECES), 'only UI code into a data piece'
+NEW_USED, MOVES = (), ()                                 # NEW pieces holding sections, what moved (set by the packer)
 # Read-only data pieces overwritten whole (N1, owner 2026-12-12): the bytes their sections don't cover become FILL_BYTE,
 # so the hardware checklist tests every byte (if a table were live, what reads it gets zeros: an effect sounds wrong).
 FILL, FILL_BYTE = (), 0x00
@@ -848,6 +840,16 @@ DISCARD = ('.comment', '.note*', '.eh_frame*', '.data*', '.bss*')
 def placed(item):
     """The input section pattern a PLACEMENT item stands for (None: a linker statement)."""
     return None if item.endswith(';') else item if item.startswith('.') else '.text.' + item
+
+def _pins(placement):
+    """Each section's fixed start, or None: a piece's first section in a merged area starts at the piece (unless the
+    area is unpinned, diagnostics builds); the others follow what precedes them in their area."""
+    first, out = set(), {}
+    for sec, pc, _ in placement:
+        a = AREA_OF[pc]
+        out[sec] = PIECE[pc][0] if a != pc and not (DIAG and a in DIAG_UNPIN) and pc not in first else None
+        first.add(pc)
+    return out
 
 def link_ld():
     """build/link.ld, from AREAS and PLACEMENT."""
@@ -859,17 +861,113 @@ def link_ld():
         what = ', '.join(f'{p}: {k}' for p, k in zip(pieces, kinds))
         out.append(f'  {n} ({attr}) : ORIGIN = 0x{lo:08X}, LENGTH = 0x{hi - lo:X}   /* {what} */')
     out += ['}', 'SECTIONS {']
-    first = set()
+    pins = _pins(PLACEMENT)
     for sec, piece, items in PLACEMENT:
         body = [it if placed(it) is None else f'*({placed(it)})' for it in items]
         if not items or not items[-1].endswith(';'): body.append(A4)
-        area = AREA_OF[piece]
-        pinned = area != piece and not (DIAG and area in DIAG_UNPIN)
-        pin = f' 0x{PIECE[piece][0]:08x}' if pinned and piece not in first else ''   # its piece's start
-        first.add(piece)
-        out.append(f'  {sec}{pin} : {{ {" ".join(body)} }} > {area}')
+        pin = f' 0x{pins[sec]:08x}' if pins[sec] is not None else ''     # its piece's start
+        out.append(f'  {sec}{pin} : {{ {" ".join(body)} }} > {AREA_OF[piece]}')
     out += ['  /DISCARD/ : { ' + ' '.join(f'*({d})' for d in DISCARD) + ' }', '}']
     return chr(10).join(out) + chr(10)
+
+def _al(x, a): return (x + a - 1) & -a
+
+def _layout(placement, ins, claim):
+    """Each section's (start, end) as the linker lays them out (link_ld's script; ins: the input sections, claim: the
+    inputs each item takes)."""
+    pins, cur, out = _pins(placement), {}, {}
+    area_lo = {a: lo for a, lo, *_ in AREAS}
+    for sec, pc, items in placement:
+        a = AREA_OF[pc]
+        al = max([ins[i][2] for it in items for i in claim.get(it, ())] or [1])
+        x = s = pins[sec] if pins[sec] is not None else _al(cur.get(a, area_lo[a]), al)
+        for it in items:
+            if it == A4: x = _al(x, 4)
+            for i in claim.get(it, ()): x = _al(x, ins[i][2]) + ins[i][1]
+        if not items or not items[-1].endswith(';'): x = _al(x, 4)
+        cur[a], out[sec] = x, (s, x)
+    return out
+
+def pack(ins):
+    """The placement the build links (the packer, above): (placement, moves, layout). ins: every allocated input section
+    of the objects in link order, (name, size, alignment). moves: (item, size, from section or None, to section).
+    layout: each section's (start, end) as the packer computed it (the build compares it with the linker's)."""
+    secs = [(sec, pc, list(items)) for sec, pc, items in PLACEMENT]
+    left, claim = list(range(len(ins))), {}                # the inputs each item takes: its pattern's first match
+    def take(it):
+        claim[it] = [i for i in left if fnmatch.fnmatchcase(ins[i][0], placed(it))]
+        left[:] = [i for i in left if i not in claim[it]]
+    for _, _, items in secs:
+        for it in items:
+            if placed(it): take(it)
+    left[:] = [i for i in left if not any(fnmatch.fnmatchcase(ins[i][0], d) for d in DISCARD)]
+    homeless = []
+    for i in list(left):                                   # what PLACEMENT doesn't name: a function, or a section
+        if i not in left: continue
+        n = ins[i][0]
+        it = n[len('.text.'):] if n.startswith('.text.') else n
+        take(it); homeless.append(it)
+    size = lambda it: sum(_al(ins[i][1], 4) for i in claim[it])
+    unpinned = lambda pc: DIAG and AREA_OF[pc] in DIAG_UNPIN
+    unit = lambda pc: AREA_OF[pc] if unpinned(pc) or AREA_OF[pc] == pc else pc
+    span = {**PIECE, **{a: (lo, hi) for a, lo, hi, *_ in AREAS}}      # a unit: a piece, or an area
+    units = sorted({unit(pc) for pc in PIECE}, key=lambda u: span[u])
+    secs_of = lambda u: [s for s in secs if unit(s[1]) == u]
+    pieces_of = lambda u: [p for p in PIECE if unit(p) == u]
+    def free(u):                                           # room left at the unit's end (negative: it overflows)
+        lay = _layout(secs, ins, claim)
+        return span[u][1] - max([lay[s[0]][1] for s in secs_of(u)] or [span[u][0]])
+    moves = []
+    def remove(it):
+        s = next(s for s in secs if it in s[2])
+        s[2].remove(it)
+        return s[0]
+    def target(u, it):                                     # the section an item would join in unit u (or None)
+        if u == 'chopram' or any(p in DATA_PIECES for p in pieces_of(u)): return None
+        code = not it.startswith('.')
+        ss = [s for s in secs_of(u) if (s[0] not in DATA_SECS) == code]
+        if ss: return ss[-1]
+        new = [p for p in pieces_of(u) if code and any(n == p and k == 'code' for n, lo, hi, k, _ in NEW)]
+        return ('.' + new[0], new[0], []) if new else None
+    def add(s, it):                                        # at its end, before trailing linker statements
+        if s not in secs: secs.append(s)
+        k = len(s[2])
+        while k and s[2][k - 1].endswith(';'): k -= 1
+        s[2].insert(k, it)
+    for it, pc in sorted(REQUESTS.items()):                # the requested moves
+        assert it in claim and pc in PIECE and it not in PINNED, f'REQUESTS: {it} -> {pc}'
+        old = remove(it)
+        ss = [s for s in secs if s[1] == pc and (s[0] not in DATA_SECS) == (not it.startswith('.'))]
+        s = ss[-1] if ss else ('.' + pc, pc, [])
+        add(s, it); moves.append((it, size(it), old, s[0]))
+    for u in units:                                        # overflowing units give up functions
+        while free(u) < 0:
+            mov = sorted((size(it), it) for s in secs_of(u) for it in s[2] if not it.startswith('.')
+                         and not it.endswith(';') and it not in PINNED and it not in REQUESTS)
+            assert mov, f'{u} overflows by {-free(u)} B and has nothing it may give up'
+            over = -free(u)
+            it = next((it for n, it in mov if n >= over), mov[-1][1])
+            moves.append((it, size(it), remove(it), None)); homeless.append(it)
+    homeless.sort(key=lambda it: (-size(it), it))
+    def dfs(k):
+        if k == len(homeless): return True
+        it, tried = homeless[k], set()
+        room = sorted((free(u), n, u) for n, u in enumerate(units) if target(u, it))
+        for f, _, u in room:
+            if f < size(it) or f in tried: continue
+            tried.add(f)                                   # (units with the same room are alike)
+            s = target(u, it); fresh = s not in secs
+            add(s, it)
+            if free(u) >= 0 and dfs(k + 1): return True
+            s[2].remove(it)
+            if fresh: secs.remove(s)
+        return False
+    assert dfs(0), f'the packer found no place for {homeless}'
+    where = {it: s[0] for s in secs for it in s[2]}
+    moved = {m[0] for m in moves}
+    moves = [(it, n, old, where[it]) for it, n, old, _ in moves] + \
+            [(it, size(it), None, where[it]) for it in homeless if it not in moved]
+    return tuple((sec, pc, tuple(items)) for sec, pc, items in secs), moves, _layout(secs, ins, claim)
 CF = '-m4-nofpu -mb -Os -ffreestanding -fno-pic -fno-builtin -nostdlib -fno-asynchronous-unwind-tables -fno-jump-tables'.split()
 # Size flags (chromatic poly build B: the code space ran out): no tail calls (each one copied a whole epilogue), no
 # loop-invariant motion / loop header copying / code hoisting / if-conversion. They change only how the code is laid
@@ -893,18 +991,25 @@ def compile_all():
     os.makedirs(BUILD, exist_ok=True)
     run(['python3', os.path.join(SRC, 'gen_ratio.py')])
     stage = ['-DPOL_ASM'] + (['-DDIAG=1', f'-DDIAG_ID="{diag_id()}"'] if DIAG else [])
-    with open(os.path.join(BUILD, 'link.ld'), 'w') as f: f.write(link_ld())
     for c in (os.path.join(SRC, 'extra.c'), 'ratio.c'):
         run(['sh4-linux-gnu-gcc', *CF, *stage, '-c', c, '-o', os.path.basename(c)[:-2] + '.o'])
     run(['sh4-linux-gnu-gcc', '-mb', *stage, '-c', os.path.join(SRC, 'stubs.S'), '-o', 'stubs.o'])
-    # every allocated input section is in PLACEMENT (or discarded): no function lands anywhere by default
-    pats = [placed(it) for _, _, items in PLACEMENT for it in items if placed(it)] + list(DISCARD)
+    ins = []                                             # every allocated input section, in link order
     for o in ('stubs.o', 'extra.o', 'ratio.o'):
         h = run(['sh4-linux-gnu-objdump', '-h', o]).splitlines()
         for i, l in enumerate(h):
             f = l.split()
             if len(f) == 7 and f[0].isdigit() and int(f[2], 16) and 'ALLOC' in h[i + 1]:
-                assert any(fnmatch.fnmatchcase(f[1], pt) for pt in pats), f'{o}: {f[1]} is not in PLACEMENT'
+                ins.append((f[1], int(f[2], 16), 2 ** int(f[6].split('**')[1])))
+    global PLACEMENT, NEW_USED, MOVES
+    PLACEMENT, MOVES, lay = pack(ins)                    # the committed layout, as the packer adjusts it
+    NEW_USED = tuple(pc for _, pc, _ in PLACEMENT if pc in {n for n, *_ in NEW})
+    assert all(k == 'code' or n in FILL for n, _, _, k, _ in NEW if n in NEW_USED), 'a data piece holds code but is not filled'
+    # every allocated input section is in PLACEMENT (or discarded): no function lands anywhere by default
+    pats = [placed(it) for _, _, items in PLACEMENT for it in items if placed(it)] + list(DISCARD)
+    for n, _, _ in ins:
+        assert any(fnmatch.fnmatchcase(n, pt) for pt in pats), f'{n} is not in PLACEMENT'
+    with open(os.path.join(BUILD, 'link.ld'), 'w') as f: f.write(link_ld())
     run(['sh4-linux-gnu-ld', '-EB', '--no-warn-rwx-segments', '-z', 'noexecstack', '-T', 'link.ld',
          '-Map', 'extra.map', '-o', 'extra.elf', 'stubs.o', 'extra.o', 'ratio.o'])
     run(['sh4-linux-gnu-objcopy', '-O', 'binary', '-j', '.entry', 'extra.elf', 'cave.bin'])
@@ -920,11 +1025,17 @@ def compile_all():
         f = line.split()
         if len(f) == 4: sizes[f[3]] = int(f[1], 16)
     syms['size'] = sizes
-    vma = {}                                             # where each output section landed
+    vma, got = {}, {}                                    # where each output section landed
     for line in run(['sh4-linux-gnu-objdump', '-h', 'extra.elf']).splitlines():
         f = line.split()
-        if len(f) == 7 and f[0].isdigit(): vma[f[1][1:]] = int(f[3], 16)
+        if len(f) == 7 and f[0].isdigit():
+            vma[f[1][1:]] = int(f[3], 16)
+            got[f[1]] = (int(f[3], 16), int(f[3], 16) + int(f[2], 16))
     syms['vma'] = vma
+    # the packer decided what fits from its own layout: it must be the linker's, to the byte
+    bad = [(s, [hex(x) for x in lay[s]], [hex(x) for x in got.get(s.split()[0], ())]) for s, _, _ in PLACEMENT
+           if lay[s] != got.get(s.split()[0], (lay[s][0], lay[s][0]))]
+    assert not bad, f"the packer's layout is not the linker's: {bad}"
     assert not run(['sh4-linux-gnu-nm', '-u', 'extra.elf']).strip(), 'undefined symbols'
     code = ('.entry', '.text', '.persist', '.helper', '.dev', '.vt', *('.' + n for n, *_ in EXTRA if n not in CHR_DATA),
             *('.' + n for n in NEW_USED))
@@ -1319,3 +1430,5 @@ if __name__ == '__main__':
     print(f"vtable block (chop mode): code {info['vt'][0]} of {info['vt'][1]} B, "
           f"data {info['vt'][2]} of {info['vt'][3]} B")
     print('instructions used:', ' '.join(info['seen']))
+    for it, n, old, to in MOVES:
+        print(f'packer: {it} ({n} B) {"from " + old if old else "(not in PLACEMENT)"} -> {to}')
