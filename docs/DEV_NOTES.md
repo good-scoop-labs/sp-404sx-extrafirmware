@@ -1967,3 +1967,38 @@ f. Observer effect: see the summary (estimates until built).
   once, in interval #3, gone within one tick: a mass stop passing through); no snapshot. So under the same heavy load
   Roland's lists empty within a tick and stereo voices keep both channels: the stuck state is not a routine
   transient, and the recorder will show it when it happens.
+
+### Stuck POL note: Roland's voice bookkeeping, traced (read only; 2026-12-12)
+Read in the official image, for the cause of the stuck note. Not found yet; what is established:
+- Tasks: every note (press, release) and every block is made by the sample task. Interval #12 made 142 blocks, so
+  the task was running: the releases either came and matched nothing, or the voice and its slots disagreed.
+- Lists (0x0CCB7ABC + 8 n: head, count) are circular, linked at the tail (0x0C084394), unlinked by 0x0C084354. The
+  tables at 0x0C0F4B1D.. are all {3, -1}: stop by pad 0x0C084400, steal 0x0C0846E0 and the one-voice stops walk list 3
+  only. Slot +8 ("partner") is only ever written 0 in 1.07.
+- A voice object is stopped only through its first-channel slot (+22 == 0): Roland's stop by pad, its one-voice stops
+  (0x0C084B9C / 0x0C084C9C), its steal, and our chr_vstop all call 0x0C0940EC only there. A voice whose first-channel
+  slot is not on list 3 cannot be stopped by any of them.
+- The steal takes the first slot of the oldest note in the lowest velocity band (never the newest note), then every
+  following slot in list order with the same note number (+28, counter 0x0C175310, one per allocation): it relies on a
+  voice's slots being neighbours on list 3. Only play_pad's last loop (0x0C084B1A) puts slots on list 3.
+- The allocator 0x0C084874 takes `channels` slots from the head of list 0 without looking at its count, while
+  0x0C084634 counts list 8 (waiting for the hardware) as free. With one slot on list 0 a stereo voice gets that one
+  slot twice: one slot, marked second channel (+22 = 1), its voice unreachable for every stop.
+- A slot waits on list 8 (0x0C0845B8) while the busy flag of its index (0x0CCB7AAC) is set and its hardware bit
+  (mask 0x0CCB7AA8) is still set; 0x0C084500 (7 -> 8) clears the bit at once when the flag is 0. The flag is set only
+  while two of the per-voice gain ramps run (table 0x0C131C4C, default 0x0C092B74): the 128-step fade 0x0C09364C (a stop
+  with how = 3, or player +82104 == 1) and the 1,536-step ramp 0x0C0937C4 (installed by 0x0C09382C / 0x0C09392C, the
+  sample task's command 0x0C093E94). Stops with how 0 / 1 (ours and Roland's releases) install ramps that clear it
+  (0x0C0934D0: 4,096 steps, 0x0C093550: 1,536). So list 0 can run short only in those windows: rare.
+- The voice start 0x0C093FB8 returns 0 and starts nothing when the voice's player state (player +8) is neither 0 nor
+  6 (6: stopped by 0x0C0940EC; 1: playing; 7: restart pending); play_pad ignores the result, moves the slots to list
+  3 and lights the pad: a silent note that holds channels. A slot reused while its old voice object still plays gives
+  exactly that ("pads don't respond").
+- Roland's "restart at" 0x0C0941F4 waits, sleeping a tick per round in the sample task (0x0C08F938 -> 0x0C0ED4AC), until
+  its voice's busy flag clears; rounds counted at 0x0C137900. A stop of a voice already stopped is counted at 0x0C1378FC.
+- What the report fixes: CTRL 2 OFF ends the note through Roland's stop by pad, which needs a first-channel slot of
+  the source on list 3. So the stuck voice had its first-channel slot there, its second gone (the recorder's one
+  channel), and no key release matched its tag. Open: how the second slot left, and how the key was lost.
+- The recorder's lone-channel rule (a second-channel slot without its first) does not see this state (a first without
+  its second). To add: a snapshot when chromatic mode is switched off or changed while something sounds (the owner's
+  way out), the 12 voice objects' pad and player states in the snapshot, Roland's two counters.
