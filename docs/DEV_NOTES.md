@@ -2006,5 +2006,6 @@ Read in the official image, for the cause of the stuck note. Not found yet; what
   a long stereo source, GATE and LOOP on; not reproduced in a later session). Known issue, cause open. The way out on
   the unit: SHIFT + TIME/BPM, CTRL 2 to OFF. If it comes back: the recorder additions listed above first (snapshot at
   chromatic off / change, voice and player states, Roland's two counters), then the report with its DIAG.BIN.
-- Still open from the diagnostics brief: a reference report of the full checklist (the second run holds the stuck
-  note, the third has 5 intervals).
+- The reference report (owner, 2026-12-12): no separate run on the baseline layout; the first N1 run's decoded
+  DIAG.BIN of the full checklist is the reference for later test builds. (The second run holds the stuck note, the
+  third has 5 intervals.) N1 changes placement only, so its numbers stand for the baseline's.
