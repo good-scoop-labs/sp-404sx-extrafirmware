@@ -818,9 +818,10 @@ DIAG_UNPIN = {a for a, *_, names in AREAS if len(names) > 1} - {'helper_m'}
 # by a depth-first search. Deterministic: the same objects give the same placement.
 # Never moved (PINNED): every "."-section (the stubs, data); the audio path (the functions of the #pragma GCC optimize
 # regions, the POL glue); chr_playmask (Roland calls it through a patched literal); EARLY, what can run before the card
-# update check (DEV_NOTES "N1" b). The packer itself never puts anything into a data piece: only REQUESTS do, and only
-# UI_CODE (code of the UI task, or of the tick past its guard: if a table there were live, an effect sounds wrong, no
-# note path fails).
+# update check (DEV_NOTES "N1" b). In the default build they keep their addresses too: nothing leaves a section where
+# a stub section or a PINNED function follows it (a section's items lie one after another). The packer itself never
+# puts anything into a data piece: only REQUESTS do, and only UI_CODE (code of the UI task, or of the tick past its
+# guard: if a table there were live, an effect sounds wrong, no note path fails).
 PIN_AUDIO = ('run.constprop.0.isra.0', 'vari_fill', 'stream_refill', 'pan_fill', 'pan_channels', 'pad_fp', 'chr_rseek',
              '.text.polfind', '.text.polstop', '.text.polstart')
 EARLY = ('chop_tick', 'chop_isopen', 'chop_repoint', 'chop_live', 'chr_gate', 'chr_page')
@@ -830,10 +831,12 @@ UI_CODE = ('chr_free', 'chr_holdget', 'chr_knob', 'chr_menu', 'chr_menu_ev', 'ch
            'mute_page_refresh', 'mute_show', 'pan_event', 'pan_led', 'pan_open', 'pan_pos', 'pan_show', 'vari_display',
            'vari_ev', 'vari_event', 'chop_valid')
 # N1's layout (owner 2026-12-12): UI code into the two data blocks, chosen to empty whole areas (chrd, led, mutea,
-# chopm, chopw, polx1) and the end of the vtable block, so the space they free is in large pieces.
+# chopm, chopw, polx1, chrs), so the space they free is in large pieces. (UI code followed by a stub stays: the vtable
+# block's, the free area's.)
 REQUESTS = {**dict.fromkeys(('chr_knob', 'chr_menu'), 'dumptxt'),
-            **dict.fromkeys(('mute_page_event', 'chop_pend', 'pan_event', 'vari_event', 'chr_open', 'pan_show', 'mute_show',
-                             'pan_pos', 'chr_free', 'pan_open', 'mute_close', 'chop_valid'), 'fxtab')}
+            **dict.fromkeys(('mute_page_event', 'chop_pend', 'pan_event', 'vari_event', 'chr_open', 'pan_show', 'chr_used',
+                             'chr_menu_ev', 'chr_padkey', 'chr_holdget', 'chr_page_refresh', 'mute_page_refresh',
+                             'chr_off'), 'fxtab')}
 DATA_PIECES = frozenset(n for n, lo, hi, k, _ in NEW if k == 'rodata')
 DATA_SECS = frozenset({'.wsp', '.vtdata', '.chopram (NOLOAD)', *('.' + n for n in CHR_DATA)})   # no code goes in these
 assert all(it in UI_CODE for it, pc in REQUESTS.items() if pc in DATA_PIECES), 'only UI code into a data piece'
@@ -938,6 +941,10 @@ def pack(ins):
         lay = _layout(secs, ins, claim)
         return span[u][1] - max([lay[s[0]][1] for s in secs_of(u)] or [span[u][0]])
     moves = []
+    fixed = lambda x: x in PINNED or x == '.entry' or x.startswith('.text.')      # (a stub section: a hook's target)
+    def stays(it):                       # default build: leaving would shift something fixed that follows it
+        s = next(s for s in secs if it in s[2])
+        return not DIAG and any(fixed(x) for x in s[2][s[2].index(it) + 1:])
     def remove(it):
         s = next(s for s in secs if it in s[2])
         s[2].remove(it)
@@ -955,7 +962,7 @@ def pack(ins):
         while k and s[2][k - 1].endswith(';'): k -= 1
         s[2].insert(k, it)
     for it, pc in sorted(REQUESTS.items()):                # the requested moves
-        assert it in claim and pc in PIECE and it not in PINNED, f'REQUESTS: {it} -> {pc}'
+        assert it in claim and pc in PIECE and not fixed(it) and not stays(it), f'REQUESTS: {it} -> {pc}'
         old = remove(it)
         ss = [s for s in secs if s[1] == pc and (s[0] not in DATA_SECS) == (not it.startswith('.'))]
         s = ss[-1] if ss else ('.' + pc, pc, [])
@@ -963,7 +970,7 @@ def pack(ins):
     for u in units:                                        # overflowing units give up functions
         while free(u) < 0:
             mov = sorted((size(it), it) for s in secs_of(u) for it in s[2] if not it.startswith('.')
-                         and not it.endswith(';') and it not in PINNED and it not in REQUESTS)
+                         and not it.endswith(';') and it not in PINNED and it not in REQUESTS and not stays(it))
             assert mov, f'{u} overflows by {-free(u)} B and has nothing it may give up'
             over = -free(u)
             it = next((it for n, it in mov if n >= over), mov[-1][1])
