@@ -124,7 +124,9 @@ src/tools/deadclosure.py      research: Roland code left with no reference by ou
 src/tools/deaddata.py         research: read-only data that only reclaimed code pointed to (on the official file)
 src/tools/placement_poc.py    research: rebuilds the code with placement from a table and compares every section
 src/tools/diag.py             decodes DIAG.BIN, the diagnostics build's recorder file
-src/tools/same.sh             restructure check: rebuilds and compares with the recorded hashes ("same" or a list)
+src/tools/baseline.json       the last build confirmed on hardware (E3b): object hashes, pinned addresses, patch sites
+src/tools/same.sh             restructure check: rebuilds and compares with the recorded hashes ("same" or a list;
+                              "N1 unconfirmed" while the default build has no confirmed baseline)
 src/tests/                    host tests for the C code (run_tests.sh)
 official/                     put Roland's sp404sx_up.bin here (gitignored)
 ```
@@ -164,6 +166,17 @@ before writing:
 
 The packer keeps Roland's compressed stream and rewrites only the tokens that touch changed bytes, so the
 file differs from Roland's as little as possible.
+
+Placement: `PLACEMENT` in build.py is the committed layout (per output section: its piece, and the functions and
+sections in it, in order). The build compiles first; then the placement packer (`pack()`) fits the layout to the
+objects: it makes the moves listed in `REQUESTS` (function: piece), places what `PLACEMENT` doesn't name (the recorder
+in `DIAG=1` builds), lets a piece that overflows give up its smallest movable function, and puts what has no home
+into the fullest piece that takes it; then it links. Never moved: the stub and data sections, the audio path, the
+function Roland calls through a patched literal and the functions that can run before the card update check
+(`PIN_AUDIO`, `chr_playmask`, `EARLY`); in the default build they keep their addresses. A read-only data piece only
+takes `UI_CODE`, and only by `REQUESTS`. The build prints every move and the free space, checks that the packer's
+layout is the linker's, and checks the default build's object files, pinned functions and patch sites against the
+last build confirmed on hardware (`src/tools/baseline.json`, written from E3b for N1).
 
 Diagnostics build (test builds only, never a release): `DIAG=1 python3 src/tools/build.py official/sp404sx_up.bin -o
 out/diag/sp404sx_up.bin` adds a recorder that writes `/ROLAND/SP-404SX/DIAG.BIN` (queue depth, voices, rare paths, in

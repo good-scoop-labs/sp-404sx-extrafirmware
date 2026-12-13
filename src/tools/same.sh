@@ -1,22 +1,28 @@
 #!/bin/sh
 # Restructure check: rebuild every supported build (today: the default build) and compare it with the baseline
-# recorded in docs/DEV_NOTES.md ("Restructure"). Prints one line: "same", or the builds that differ (with the hash they gave).
+# recorded in docs/DEV_NOTES.md. Prints one line: "same", the builds that differ (with the hash they gave), or, while
+# the default build has no confirmed baseline, "N1 unconfirmed" with its hash.
+# N1 (placement only) changed the default build: until the owner confirms N1 on hardware there is no baseline to
+# compare with (E3b's, eab8a03e8def74fc..., was the last; build.py checks N1's object files, pinned functions and patch
+# sites against E3b: src/tools/baseline.json).
 # usage: sh src/tools/same.sh        (SH cross toolchain on PATH, or SH_PREFIX=<its bin directory>;
 #                                     Roland's official file in official/sp404sx_up.bin)
 cd "$(dirname "$0")/../.." || exit 2
 [ -n "$SH_PREFIX" ] && PATH="$SH_PREFIX:$PATH" && export PATH
 T=$(mktemp -d) || exit 2
 trap 'rm -rf "$T"' EXIT
-differ=""
-# name, expected SHA-256, environment (the stage builds were retired: only the default build is left)
+differ=""; unconfirmed=""
+# name, expected SHA-256 ("": no confirmed baseline yet), environment
 check() {
   name=$1; want=$2; shift 2
   if env "$@" python3 src/tools/build.py official/sp404sx_up.bin -o "$T/$name.bin" > "$T/$name.log" 2>&1; then
     got=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$T/$name.bin")
   else
-    got="build failed: $(tail -1 "$T/$name.log")"
+    differ="$differ $name (build failed: $(tail -1 "$T/$name.log"))"; return
   fi
-  [ "$got" = "$want" ] || differ="$differ $name ($got)"
+  if [ -z "$want" ]; then unconfirmed="$unconfirmed $name ($got)"
+  elif [ "$got" != "$want" ]; then differ="$differ $name ($got)"; fi
 }
-check default eab8a03e8def74fc1b9e28782c0872f92815012dccaebe9995c5de69d5e1b279
-if [ -z "$differ" ]; then echo same; else echo "differ:$differ"; exit 1; fi
+check default ""
+if [ -n "$differ" ]; then echo "differ:$differ"; exit 1; fi
+if [ -n "$unconfirmed" ]; then echo "N1 unconfirmed (no baseline until the hardware OK):$unconfirmed"; else echo same; fi

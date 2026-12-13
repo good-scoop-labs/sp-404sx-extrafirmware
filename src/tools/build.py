@@ -810,7 +810,7 @@ PLACEMENT = (
     # pan, pan glide
     ('.chopram (NOLOAD)', 'chopram', ('ram_lo = .;', '.chopram', A4, '.vbss', A4, '.pandata', A4, '.panram', A4,
                                       'ram_hi = .;')))
-# The packer (N1, owner 2026-12-12): the placement the build links, from PLACEMENT (the committed layout), REQUESTS and
+# The placement packer (N1, owner 2026-12-12): what the build links, from PLACEMENT (the committed layout), REQUESTS and
 # the compiled objects' section sizes. Everything stays where PLACEMENT puts it, except: a requested move (item: piece);
 # a section PLACEMENT doesn't name (the recorder, in diagnostics builds) gets a place; a unit that overflows (a piece, or
 # in a diagnostics build an unpinned merged area) gives up the smallest function whose leaving makes it fit (if none
