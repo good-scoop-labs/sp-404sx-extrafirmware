@@ -43,7 +43,7 @@ Patches on top of stock 1.07 (addresses in the unpacked image, loaded at 0x0C080
 
 usage: python3 src/tools/build.py official/sp404sx_up.bin [-o out/sp404sx_up.bin]
 """
-import argparse, fnmatch, hashlib, os, struct, subprocess, sys
+import argparse, fnmatch, hashlib, json, os, struct, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import sp404fw
@@ -55,6 +55,9 @@ CAVE, CAVE_END = 0x0C080400, 0x0C080800
 DUMP, DUMP_END = 0x0C089EF4, 0x0C08A360
 SRC = os.path.join(HERE, '..', 'firmware')                 # the source
 BUILD = os.path.join(HERE, '..', '..', 'build')            # build products (gitignored)
+# The E3b build, for N1 (placement only): its object files' SHA-256, where the pinned functions sit, the value each
+# patch site gets. Written once from E3b; the default build is checked against it.
+BASELINE = json.load(open(os.path.join(HERE, 'baseline.json')))
 VT_SLOT, VT_OLD = 0x0C12F414, 0x0C0CC078
 DISP = 0x0C0CB5D4
 DISP_OLD = bytes.fromhex('4f22 2fa6 2f96 6a43 2f86 e407')
@@ -807,9 +810,6 @@ PLACEMENT = (
     # pan, pan glide
     ('.chopram (NOLOAD)', 'chopram', ('ram_lo = .;', '.chopram', A4, '.vbss', A4, '.pandata', A4, '.panram', A4,
                                       'ram_hi = .;')))
-# Diagnostics builds: in these merged areas the sections follow one another instead of starting at their pieces (the
-# space is shared: every piece of an area is ours, each with its own proof). The default build pins every section.
-DIAG_UNPIN = {a for a, *_, names in AREAS if len(names) > 1} - {'helper_m'}
 # The packer (N1, owner 2026-12-12): the placement the build links, from PLACEMENT (the committed layout), REQUESTS and
 # the compiled objects' section sizes. Everything stays where PLACEMENT puts it, except: a requested move (item: piece);
 # a section PLACEMENT doesn't name (the recorder, in diagnostics builds) gets a place; a unit that overflows (a piece, or
@@ -826,6 +826,12 @@ PIN_AUDIO = ('run.constprop.0.isra.0', 'vari_fill', 'stream_refill', 'pan_fill',
              '.text.polfind', '.text.polstop', '.text.polstart')
 EARLY = ('chop_tick', 'chop_isopen', 'chop_repoint', 'chop_live', 'chr_gate', 'chr_page')
 PINNED = frozenset(PIN_AUDIO + EARLY + ('chr_playmask',))
+# Diagnostics builds: in these merged areas the sections follow one another instead of starting at their pieces (the
+# space is shared: every piece of an area is ours, each with its own proof). The default build pins every section.
+# Not where an early function would slide into a new piece (N1: bd764_m, whose .polh holds chop_isopen).
+DIAG_UNPIN = {a for a, *_, names in AREAS if len(names) > 1} - {'helper_m'} - \
+    {AREA_OF[pc] for _, pc, items in PLACEMENT if set(items) & set(EARLY) and
+     any(AREA_OF[n] == AREA_OF[pc] for n, *_ in NEW)}
 UI_CODE = ('chr_free', 'chr_holdget', 'chr_knob', 'chr_menu', 'chr_menu_ev', 'chr_off', 'chr_open', 'chr_padkey',  # (DEV_NOTES
            'chr_page_refresh', 'chr_used', 'chop_confirm', 'chop_pend', 'mute_close', 'mute_page_event',         #  "N1" c)
            'mute_page_refresh', 'mute_show', 'pan_event', 'pan_led', 'pan_open', 'pan_pos', 'pan_show', 'vari_display',
@@ -1021,6 +1027,9 @@ def compile_all():
     for c in (os.path.join(SRC, 'extra.c'), 'ratio.c'):
         run(['sh4-linux-gnu-gcc', *CF, *stage, '-c', c, '-o', os.path.basename(c)[:-2] + '.o'])
     run(['sh4-linux-gnu-gcc', '-mb', *stage, '-c', os.path.join(SRC, 'stubs.S'), '-o', 'stubs.o'])
+    if not DIAG:                                         # no source change: the object files are E3b's
+        for o, h in BASELINE['objects'].items():
+            assert hashlib.sha256(open(os.path.join(BUILD, o), 'rb').read()).hexdigest() == h, f'{o} is not the baseline\'s'
     ins = []                                             # every allocated input section, in link order
     for o in ('stubs.o', 'extra.o', 'ratio.o'):
         h = run(['sh4-linux-gnu-objdump', '-h', o]).splitlines()
@@ -1195,6 +1204,12 @@ def build(official):
         assert all(start(pc) == PIECE[pc][0] for pc in placed_pieces if AREA_OF[pc] != pc or pc in ('dev',)), \
             'a section away from its piece start'
     assert start('dev') + len(dev) <= limit('dev') and syms['base_bpm'] == start('dev')
+    if not DIAG:                                         # the pinned functions where they are in E3b
+        moved = [n for n, a in BASELINE['pinned'].items() if syms[n] != int(a, 16)]
+        assert not moved, f'pinned functions away from their baseline addresses: {moved}'
+    # nothing that can run before the card update check lies in a piece no default build had used before N1
+    early = [n for n in EARLY for _, lo, hi, *_ in NEW if syms[n] < hi and lo < syms[n] + syms['size'][n]]
+    assert not early, f'early functions in a new area: {early}'
     emptied = {pc for _, pc, items in PLACEMENT if not items}           # (N1: everything moved out by REQUESTS)
     for n, lo, hi, slot, ret0 in EXTRA:
         assert start(n) + len(extra[n]) <= limit(n) and (extra[n] or n in HOLE_NAMES or n in emptied or DIAG), \
@@ -1358,6 +1373,10 @@ def build(official):
         all(syms['ram_lo'] <= syms[n] and syms[n] + syms['size'][n] <= syms['ram_hi']
             for n in ('vari_tab', 'vari_dirty_ms', 'vari_vs', 'vari_snap', 'pan_tab', 'pan_gl')), 'heap RAM layout'
     changed = apply_hooks(img, new, syms)                 # every patch site (HOOKS)
+    if not DIAG:                                         # every patch site gets what it gets in E3b
+        got = {f'{s:#010x}': f'{hook_value(h, syms):#x}' for h in HOOKS if h['to'] is not None for s in h['sites']}
+        bad = sorted(s for s in {*got, *BASELINE['sites']} if got.get(s) != BASELINE['sites'].get(s))
+        assert not bad, f'patch sites not as in the baseline: {bad}'
     # no pointer to the dump or fill routines left anywhere except in our own code and stub literals
     for target in (DUMP, FILL_FWD, FILL_REV):
         left = [hex(BASE + i) for i in range(0, len(new) - 3, 4)
