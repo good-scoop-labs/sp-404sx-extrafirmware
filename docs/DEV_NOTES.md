@@ -2048,3 +2048,85 @@ e. Executing from the data blocks, what the build must change (none of it change
    dead_data proof stays (it is on the stock image and on what lies outside our areas, which N1 doesn't touch).
 f. The diagnostics build on N1's layout: the UI code leaving the old areas frees ~3 KB there; the recorder (1,278 B)
    and its moves fit with room to spare.
+
+### N1, step 1: built (commits 36450d6 .. 90f5127; untested on hardware)
+- Small pieces added (step 0 a): f11a0 (code), dumpabc + tab131 (the bank letters and their table), bkstr. Free
+  4,516 -> 4,768 B.
+- The data pieces may hold code (rx), and FILL overwrites a data piece whole: dumptxt and fxtab, 0x00 where no code
+  lies, so every byte of the effects tables is tested.
+- The placement packer in build.py replaces DIAG_MOVES (DEVELOPMENT.md, "Placement"): compile, pack, link. The build
+  checks the packer's layout against the linker's to the byte.
+- N1's layout (REQUESTS), UI-task code only, 2,604 B:
+  - into the dump's texts (500 of 500 B): chr_knob, chr_menu;
+  - into the effects tables (2,104 of 2,148 B): mute_page_event, pan_event, vari_event, chr_open, chop_pend,
+    chr_menu_ev, chr_page_refresh, chr_used, pan_show, chr_padkey, chr_holdget, mute_page_refresh, chr_off.
+  - Areas emptied: chrd, led, mutea, chopm, chopw, polx1, chrs.
+- Corrections to step 0:
+  - c: four more functions are UI-only. chr_page_refresh, chop_pend, mute_show and mute_page_refresh are reached only
+    from the refresh stub and the mute menu's events. The earlier graph counted a stub's branch into another stub's
+    shared tail as a call.
+  - c: what lies before a stub or a pinned function in its section can't move in the default build (the section's
+    items follow one another). The first table (4794df2) moved six UI functions out of the vtable block. That shifted
+    the fill stub (a patch site's value), chop_repoint and chr_page. c5d9a86 fixed it: the packer refuses such a move.
+    Hence chop_valid, mute_show, pan_pos, chr_free, pan_open, mute_close, vari_display and vari_ev stay.
+  - f: bd764_m stays pinned in diagnostics builds too. Unpinned, it started .polh (chop_isopen) at the new piece
+    bd764; the earlier diagnostics builds had it there.
+- New checks, each shown failing once:
+
+  | Check | Shown failing by |
+  |---|---|
+  | object files = E3b's (src/tools/baseline.json) | -O1 added: extra.o |
+  | pinned functions at E3b's addresses | pan_channels requested into aa5f0 |
+  | patch sites = E3b's | fill stub swapped with chr_fillbrk: 0x0C09511C |
+  | no early function in a new piece (both builds) | the diagnostics build before the bd764_m fix: chop_isopen |
+
+  The first three apply to the default build. Also: a request that would shift a fixed item
+  (REQUESTS: chop_valid -> fxtab).
+- same.sh: "N1 unconfirmed (no baseline until the hardware OK)" with the default build's hash.
+
+| Build (commit 90f5127) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| N1 default | `79acd834f330405b8021777f4323e7ec` | `44a6a0d87104024ec009ff885e1e84e7ee480e796e7ce099a818f0638c6b5c55` | 16,845 |
+| N1 `DIAG=1` (identity 90f5127) | `cb79c55b7f35f5347da460245f2206a1` | `c3fcbfdcffa178ad393edbd5b209479625a50b5aea038c1f41a8112cbef6a971` | 18,191 |
+
+- Free per area, default build, E3b -> N1 (others unchanged): polx1_m 192 -> 492, chopw_m 12 -> 260, chrs_m 0 -> 92,
+  led 12 -> 404, chopm_m 0 -> 204, chrd 48 -> 768, mutee_m 4 -> 52, muted_m 28 -> 336, pand_m 200 -> 492,
+  dumptxt 500 -> 0, fxtab 2,148 -> 44. Total 4,768 B both.
+- Largest free pieces:
+  - E3b: 2,148, 500, 420, 308, 192, 160, 140, 128 B;
+  - N1: 768 (chrd, 0x0C0CE0A0), 420 (aa5f0), 404 (led), 348 (0x0C0BD85C), 336 (0x0C0CF1B4), 308 (be258), 292
+    (0x0C0CF378), 220 B.
+  - The envelope's 700..1,000 B: chrd alone, or two of the others.
+- The diagnostics build on N1: the recorder (1,280 B) fits. The packer moves 3 functions of ours, 252 B: vari_ev and
+  chop_reset into polt, chop_fits into be404. Nothing goes into a data piece. Free after: 3,388 B (largest 768, 492,
+  480, 420, 404 B). Heap RAM: 3,696 of 4,096 B.
+
+#### N1 hardware checklist (for the owner; the result goes here)
+Keep a backup of the card and the E3b file at hand.
+
+On the N1 default build (out/n1/sp404sx_up.bin):
+1. Boot. The version screen is unchanged. An update file is still taken: put E3b's file on the card and install it,
+   then N1's again.
+2. A full regression as for poly's A0:
+   - varispeed (CTRL 3, PTN);
+   - the chromatic menu and keys (MON and POL);
+   - mute groups and the mute menu;
+   - pan;
+   - chop mode (chop, re-slice, off);
+   - settings saved and loaded across a power cycle;
+   - copy / exchange / delete;
+   - a pattern;
+   - resampling.
+   Most of the moved code is the menus' event and display code (the mute menu, the chromatic menu and knob, pan's
+   page, the varispeed page): open each menu, turn its knobs, change and leave.
+3. Every effect against E3b: the five effect buttons and MFX 1..24, each with its three knobs across their range. This
+   is the test of the effects tables block.
+4. The dump's texts block: nothing to test there beyond the chromatic knob and menu, which now run from it.
+
+On the N1 DIAG=1 build (out/n1-diag/sp404sx_up.bin, identity 90f5127):
+5. The diagnostics checklist: one test per interval, at least 4 s of silence between. Its decoded DIAG.BIN is the
+   reference report for every later test build.
+6. By ear: the same as the default build.
+
+If an effect sounds wrong, stop and note which one and how. The fallback is N1b: the same build without the effects
+tables block. If the stuck reverse POL note happens (a known issue, not N1's), note it and carry on.
