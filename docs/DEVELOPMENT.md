@@ -126,7 +126,7 @@ src/tools/placement_poc.py    research: rebuilds the code with placement from a 
 src/tools/diag.py             decodes DIAG.BIN, the diagnostics build's recorder file
 src/tools/baseline.json       the last build confirmed on hardware (E3b): object hashes, pinned addresses, patch sites
 src/tools/same.sh             restructure check: rebuilds and compares with the recorded hashes ("same" or a list;
-                              "N1 unconfirmed" while the default build has no confirmed baseline)
+                              "unconfirmed" while a build has no confirmed baseline)
 src/tests/                    host tests for the C code (run_tests.sh)
 official/                     put Roland's sp404sx_up.bin here (gitignored)
 ```

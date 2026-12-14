@@ -2130,3 +2130,11 @@ On the N1 DIAG=1 build (out/n1-diag/sp404sx_up.bin, identity 90f5127):
 
 If an effect sounds wrong, stop and note which one and how. The fallback is N1b: the same build without the effects
 tables block. If the stuck reverse POL note happens (a known issue, not N1's), note it and carry on.
+
+#### N1 on hardware: the default build (owner, 2026-12-14)
+- Everything works: boot, the update file, the regression, every effect. N1 is the default build's baseline now
+  (same.sh: SHA-256 44a6a0d87104024e...).
+- One observation, not N1's: a loop sample with varispeed on PTN speeds up and slows down while MARK edits its
+  points. Moving a mark re-estimates the sample's original BPM from the marked length, and PTN follows it (the v2.00
+  decision "PTN and mark edits", unchanged; N1 moved no varispeed arithmetic, its object files are E3b's).
+- The N1 DIAG=1 run (the reference report): pending.
