@@ -2145,3 +2145,96 @@ tables block. If the stuck reverse POL note happens (a known issue, not N1's), n
   - Voices: no slot on the stopping / waiting lists, no lone channel, no snapshot.
   - Interval #13 (24 blocks, 0.0 s): a sound shorter than one 100 ms tick. Blocks open an interval when a voice
     exists, but sounding time counts only the ticks that see something playing.
+
+## N2: the settings table (branch n2, off main at dcfdbbd; step 0: investigation, no code change)
+Base checked: same.sh -> same (N1), host tests pass.
+
+Decision (owner, 2026-12-14), replacing decision 3 of 2026-12-05 (one new settings file, older cards migrated): the
+settings stay in their separate files. N2 is the table and its engine only; the files keep their names, formats and
+sizes, and what N2 writes must be byte for byte what N1 writes. Why: nearly all the benefit is in the table. One
+file would cost more code (every old reader kept for the import, a new format on top; the writers it removes are
+~210 B), freeze what v2.30 sees at the day of the upgrade, leave a stale CHOP.BIN that v2.30's own check accepts
+(size, magic, checksum and fingerprint all pass on a file this code wrote), and put every setting behind one write.
+
+a. Today's paths, side by side (the spec the engine must reproduce).
+   - Load: the tick that finds vari_need_load set (it starts at 1: the first tick past the UI guard; load_stub
+     sets 2 after Roland's PAD_INFO load) reads VARISPD, CHROMA, MUTEGRP, PAN in that order, CHOP.BIN last and only
+     after Roland's own load. A load never writes and leaves every table "unchanged".
+
+     | File | Invalid when | Then | Per value |
+     |---|---|---|---|
+     | VARISPD | missing, short, other magic | all 0 | not range-checked; a pad whose fingerprint differs takes the speed of the first other pad stored with that fingerprint, else 0 (resync) |
+     | CHROMA | missing, short, other magic | all 0 | a bank goes off (source = 0; its channel, mode, fingerprint bytes stay) if the source is out of range or not in its bank, channel > 15, octave > 4, mode > 15, or another fingerprint (chr_check) |
+     | MUTEGRP, PAN | missing, short, other magic | all 0 | 0 if outside 0..10 / -50..+50, the pad is empty, or another fingerprint |
+     | CHOP | missing, short, other magic, checksum | no slot | chop_valid (chop's own) |
+
+   - Every tick after that, in this order: group and pan of a pad go to 0 if its fingerprint differs from the one
+     varispeed last saw; speed follows the sample (resync); chr_check; then the files due, in the order VARISPD,
+     CHROMA, MUTEGRP, PAN, and CHOP.BIN after them. A file is due 1 s after its table last changed, with the card
+     ready (10 ticks; CHOP.BIN 8 ticks after a bank was just chopped, so it is written first).
+   - Copy / exchange (Roland's workers, vari_xop): speed, group and pan are read before the job and written after
+     it, to the destination (both pads on exchange); the speed's fingerprint is set at once.
+   - A chopped bank: chop_tabs reads or writes the three values of its pads (the pads' own / the slices').
+   - Corners where the paths differ (all kept in N2 unless decided otherwise below):
+     1. speed follows a sample by fingerprint; group and pan only reset (they move through copy / exchange only);
+     2. speed is not range-checked at a load; group and pan are;
+     3. an empty pad keeps a stored speed; a group or pan on an empty pad loads as 0;
+     4. MUTEGRP / PAN take the fingerprints at the save; VARISPD and CHROMA keep theirs in the table;
+     5. a chromatic bank turned off by chr_check keeps its other three bytes;
+     6. VARISPD clears its timer after the write, the other three before it. A change made by the UI task while
+        VARISPD is being written is therefore not written until the next change (the others write it a second
+        later). Not visible in a single-threaded host test.
+b. The table and the engine (prototyped outside the repo to measure it; not tested for behaviour yet).
+   - One row per file, 24 B: path, the table in RAM (it starts with its magic), its unsaved-change timer, magic,
+     the bytes saved from the table, the stride of its per-pad values (0: not per pad), and a range lo..hi
+     (lo < hi: the file ends with the fingerprints taken at the save, and a value out of range or on another
+     sample loads as 0). Four rows: VARISPD, CHROMA, MUTEGRP, PAN (the order of loads and saves).
+   - The engine: st_file (one row's file read and checked as its row says, or written), the tick (the load of every
+     row; else the resets, resync, chr_check, and every row that is due), copy / exchange over the per-pad rows.
+     chop_tabs loops over the per-pad rows. Gone: vari_tick, vari_save, vari_xset, chr_load, chr_save, chr_tick,
+     tab_load, tab_save.
+   - Stays feature code: resync (corner 1), chr_check, pad_fp, chop's shadow and CHOP.BIN's load and save (it loads
+     only after Roland's own load, carries a checksum, is due by checksum and has the early write: as a row it would
+     need four flags of its own for three lines of chop_tick).
+   - A new per-pad setting afterwards (the envelope's attack and release as the example): a row and a path string
+     per file (24 + ~34 B), its RAM table, and its index in the per-pad list; the engine's code doesn't grow. By
+     hand today it would be ~150 B per setting (load, save, reset, copy / exchange, chop's shadow). One thing it
+     does not solve: CHOP.BIN stores 3 values per pad (real / cur [3][12]); a 4th changes CHOP.BIN's layout, which
+     is the envelope brief's question.
+c. Size, measured on the prototype with the build's flags (default and DIAG=1 alike):
+
+   | | Today | Prototype |
+   |---|---|---|
+   | vari_tick, vari_save, vari_xset, chr_load, chr_save, chr_tick, tab_load, tab_save | 896 | 0 |
+   | mute_tick (the tick) | 312 | 292 |
+   | vari_xop | 272 | 284 |
+   | chop_tabs | 116 | 120 |
+   | st_file | 0 | 268 |
+   | the table | 0 | 96 |
+   | **net** | | **-536 B** |
+
+   Settings code without chop: 2,104 -> ~1,570 B. RAM: unchanged (the same tables).
+d. "Byte-identical files" on the host: a new test with a mock card that holds all five files and logs every create
+   and write (tick number, path, bytes). Scenarios: no files; valid files; each file missing / short / wrong magic /
+   out-of-range values / other fingerprints; a change of each setting; changes of several in one tick; copy,
+   exchange, a failed job; delete and record over (a fingerprint change); a sample moved to another pad; a chopped
+   bank (chop, slice values, off); PAD_INFO reloaded; card not ready; a failing create. The log today's code
+   produces is recorded first (a golden file); the engine must reproduce it line for line. The existing tests that
+   call vari_tick / chr_tick / tab_load directly move to the tick entry.
+e. The build.
+   - Functions gone or changed in size sit before fixed items in two sections: mute_tick (-20) before chr_rseek
+     (audio path) in chrw; chop_tabs, chr_load, chr_tick, tab_save, vari_xset before the POL glue, the stubs and
+     the early functions in the vtable block. Left alone, those would shift.
+   - Proposed: in the default build the link script anchors every fixed item at its baseline address
+     (`. = offset;` before it: a gap if what precedes it shrank, a link error if it grew). The fixed items' addresses
+     go into src/tools/baseline.json, rewritten from N1 (object hashes dropped: the source changes).
+   - With every stub, early function and audio function anchored (as in N1), N2 changes no byte outside our own
+     areas against N1: all 57 patch sites keep their values. The price is gaps inside sections: ~20 B in chrw and
+     ~360 B in the vtable block (116, 108, 80, 48, 4 B; chop_tabs takes chr_load's place), usable again once the
+     packer learns to fill gaps. The alternative (only the audio path anchored) leaves ~140 B of gaps and frees
+     ~240 B at the vtable block's end, but stubs and early functions shift inside their areas and patch sites change
+     value, as in every feature build before N1.
+   - st_file (268 B) and vari_xop (284 B, no longer fits chopv's 272) get places from the packer.
+   - Check: the pinned audio functions' bytes in the linked image equal N1's (the tables they address don't move).
+f. The diagnostics build: fits (the same -536 B). The settings counters count the same events: VARISPD's write is
+   counted by file_io like the others (done / failed), a missing or invalid VARISPD / CHROMA by st_file.
