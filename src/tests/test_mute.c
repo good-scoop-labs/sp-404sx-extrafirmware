@@ -1,5 +1,5 @@
 /* Host test: mute groups (SHIFT + MARK menu on the play page, CTRL 1 OFF / 1..10, MARK blinking, closing by MARK or
-   another pad / button, the edited pad playing, choke on every pad start). Roland functions are mocks; vari.c is
+   another pad / button, the edited pad playing, choke on every pad start). Roland functions are mocks; extra.c is
    compiled for the PC. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,7 +55,7 @@ static int multi_playpad(int kind, int pad, int vel){ started = pad; playing[pad
 #define R_PLAYING multi_playing
 #define R_STOPPAD multi_stop
 #define R_PLAYPAD multi_playpad
-#include "vari.c"
+#include "extra.c"
 #include "ratio.c"
 static unsigned mock_ratio_now(int pad) { return chr_ratio(pad, pad_ratio(pad)); }
 
@@ -155,12 +155,12 @@ int main(){
   mock_shift=1; CHECK(!btn(BTN_MARK,1) && !mute_st.open, "SHIFT + MARK in the menu: closes it"); mock_shift=0;
   btn(BTN_MARK,0);
 
-  /* chop mode's confirmation: REC blinks once there is something to confirm, and confirms (build A: nothing to do) */
+  /* chop mode's confirmation: REC blinks once there is something to confirm, and confirms */
   open_menu(26); btn(BTN_MARK,0);
   CHECK(mock_led[LED_REC]==0, "menu open: REC doesn't blink");
   knob(1,100); CHECK(mock_led[LED_REC]==2, "  CTRL 2 to EqL: REC blinks");
-  CHECK(!btn(BTN_REC,1) && !mute_st.open && mock_led[LED_REC]==0 && mock_led[LED_MARK]==0 && chop_st.go==(CHOP_FULL?1:0),
-        "  REC: confirmed (build A: nothing requested), menu closes, not passed to Roland");
+  CHECK(!btn(BTN_REC,1) && !mute_st.open && mock_led[LED_REC]==0 && mock_led[LED_MARK]==0 && chop_st.go==1,
+        "  REC: confirmed, menu closes, not passed to Roland");
   CHECK(!btn(BTN_REC,0) && btn(BTN_REC,1) && btn(BTN_REC,0), "  its release is taken, the next REC is Roland's");
   chop_st.go=0;
   open_menu(26); btn(BTN_MARK,0);

@@ -5,10 +5,7 @@ official/*
 out/
 
 # build products
-src/firmware/ratio.c
-src/firmware/*.o
-src/firmware/*.elf
-src/firmware/*.map
+build/
 __pycache__/
 *.pyc
 .DS_Store

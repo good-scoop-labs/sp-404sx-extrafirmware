@@ -71,7 +71,7 @@ static int ours, early;                  /* refills vari_fill made itself; of th
 static int m_refill(void *feeder){ if (feeder != &o) { printf("bad feeder\n"); exit(1); } ours++; refill(); return 1; }
 #define R_REFILL m_refill
 #include "mock_chr.h"
-#include "vari.c"
+#include "extra.c"
 static unsigned mock_ratio_now(int pad) { return chr_ratio(pad, pad_ratio(pad)); }
 #include "ratio.c"
 

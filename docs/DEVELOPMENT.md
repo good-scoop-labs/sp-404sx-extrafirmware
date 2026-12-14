@@ -46,6 +46,60 @@ SP-404SX's own updater copies it to flash. EXTRAfirmware adds code to that image
 
 `src/tools/build.py` documents every patch site; `docs/DEV_NOTES.md` has the reverse-engineering log.
 
+## Patch sites
+
+One row per patch site, generated from `HOOKS` in `src/tools/build.py` (`python3 src/tools/build.py --sites`; don't edit by hand).
+The areas our code takes are `AREAS` there.
+
+<!-- patch sites: begin (build.py --sites) -->
+| Site | Kind | Address | Stock | Becomes | Feature | Before the card update check |
+|---|---|---|---|---|---|---|
+| PAD_INFO load | literal | `0x0c093d78` | `0x0c08a68c` | `load_stub` | core | task not traced; load_stub stores one byte (vari_need_load = 2), then Roland's load |
+| 100 ms tick | literal | `0x0c0ef4e8` | `0x0c08a700` | `tick_stub` | core | tick task, not gated: chop_tick returns at once until the first page is shown (a compare and a byte store before) |
+| debug dump callers | literal | `0x0c0cfe48`, `0x0c0c26fc` | `0x0c089ef4` | `dump_ok` | core | UI task (page methods): started by the start task only after the update check (event 0x8000); `return 1` |
+| TIME/BPM page event | slot | `0x0c12f414` | `0x0c0cc078` | `ev_stub` | vari | UI task (page methods): started by the start task only after the update check (event 0x8000) |
+| TIME/BPM page display | code | `0x0c0cb5d4` | `4f22 2fa6 2f96 6a43 2f86 e407` | `disp_stub` | vari | UI task (page methods): started by the start task only after the update check (event 0x8000) |
+| fill (forward) | slot | `0x0c0f5f44`, `0x0c0f5fd0`, `0x0c0f60b0`, `0x0c0f6190`, `0x0c0f6270` | `0x0c0914b8` | `fill_fwd` | vari | sample task: waits for the start task's event 0x8000, after the update check |
+| fill (reverse) | slot | `0x0c0f6040`, `0x0c0f6120`, `0x0c0f6200`, `0x0c0f62e0`, `0x0c0f64c0` | `0x0c0921fc` | `fill_rev` | vari | sample task: waits for the start task's event 0x8000, after the update check |
+| PAD_INFO save literal 1 | move | `0x0c089e80` | `0xd3ae` | `0xd306` | core | not a hook: Roland's own constant, moved out of the reclaimed dump |
+| PAD_INFO save literal 2 | move | `0x0c089e82` | `0xd4af` | `0xd407` | core | not a hook: Roland's own constant, moved out of the reclaimed dump |
+| test mode gate | insn | `0x0c0d1852` | `6483 6303 2338 890a` | `0xe300` | core | the UI start's gate, after its wait for event 0x8000: a constant instead of a register |
+| version text (ones) | insn | `0x0c0f1142` | `0x7030` | `0x7029` | core | digits of a text: no code of ours runs |
+| version text (tens) | insn | `0x0c0f115a` | `0x7030` | `0x7033` | core | digits of a text: no code of ours runs |
+| version text (hundreds) | insn | `0x0c0f116c` | `0x7030` | `0x7031` | core | digits of a text: no code of ours runs |
+| heap start | word | `0x0c138f50` | `0x0ce33c54` | `0x0ce34c54` | core | read by the allocator's first call; the 4 KB below it are ours and cleared only by the tick past the UI guard |
+| TIME/BPM LED range | insn | `0x0c0cbf0c` | `e406 3346 8b09` | `0xe407` | vari | UI task (page methods): started by the start task only after the update check (event 0x8000) |
+| TIME/BPM refresh range | insn | `0x0c0cc0e6` | `5381 e402 73fb 3346 890e` | `0xe403` | vari | UI task (page methods): started by the start task only after the update check (event 0x8000) |
+| pad copy worker | literal | `0x0c088bf8` | `0x0c087a64` | `xcopy_stub` | vari | file task, on a copy the UI starts |
+| pad exchange worker | literal | `0x0c088cb4` | `0x0c087dec` | `xexch_stub` | vari | file task, on an exchange the UI starts |
+| play request | literal | `0x0c08948c` | `0x0c093d28` | `req_stub` | chroma | task not traced; note handler; chromatic tables are 0 until loaded (no bank on) |
+| pad start | literal | `0x0c093f44` | `0x0c084974` | `play_stub` | chroma | chr_play starts no voice before chr_st.ram (set by the first tick past the UI guard) |
+| pad release | literal | `0x0c093f38` | `0x0c084b48` | `rel_stub` | chroma | task not traced; a release finds no key sounding before the first note |
+| play page event | slot | `0x0c12e060` | `0x0c0c5384` | `pev_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000) |
+| note handler | literal | `0x0c08f778` | `0x0c089330` | `note_stub` | chroma | task not traced; event loop's note handler; chromatic tables are 0 until loaded |
+| MIDI gate (receiver) | literal | `0x0c0f2784` | `0x0c08fd70` | `gate_stub` | chroma | task not traced; reads tables, then Roland's gate |
+| MIDI gate (note handlers) | literal | `0x0c089480` | `0x0c08fd70` | `gate2_stub` | chroma | task not traced; reads tables, then Roland's gate |
+| HOLD GATE lookup | literal | `0x0c0f1dd4` | `0x0c082b34` | `hold_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000) |
+| HOLD release-all GATE lookup | literal | `0x0c0f1fec` | `0x0c082b34` | `hold_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000) |
+| HOLD release-all playing pads | literal | `0x0c0f1fe0` | `0x0c085074` | `chr_playmask` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000) |
+| TIME/BPM LED blink | insn | `0x0c0cbf12` | `e500 480b e415` | `0xe502` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000) |
+| play page enter | slot | `0x0c12e050` | `0x0c0c5250` | `pen_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000) |
+| play page refresh | slot | `0x0c12e078` | `0x0c0c53f4` | `pref_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000) |
+| TIME/BPM page enter | slot | `0x0c12f404` | `0x0c0cbf58` | `pan_enter_stub` | pan | UI task (page methods): started by the start task only after the update check (event 0x8000) |
+| TIME/BPM page refresh | slot | `0x0c12f42c` | `0x0c0cc0d8` | `pan_refresh_stub` | pan | UI task (page methods): started by the start task only after the update check (event 0x8000) |
+| voice start | literal | `0x0c0942a4`, `0x0c0945c0`, `0x0c09468c` | `0x0c0963ac` | `vstart_stub` | pan | sample task: waits for the start task's event 0x8000, after the update check |
+| forward card read | literal | `0x0c091498` | `0x0c0d2a80` | `rd_stub` | poly | sample task: waits for the start task's event 0x8000, after the update check |
+| block maker | literal | `0x0c09511c` | `0x0c096f2c` | `fill_stub` | poly | sample task: waits for the start task's event 0x8000, after the update check |
+| reverse read | literal | `0x0c092184`, `0x0c092440`, `0x0c09279c` | `0x0c0d2ad8` | `rvio_stub` | poly | sample task: waits for the start task's event 0x8000, after the update check |
+| reverse seek | literal | `0x0c092188`, `0x0c092794` | `0x0c0d2dd4` | `rvio_stub` | poly | sample task: waits for the start task's event 0x8000, after the update check |
+| head buffer close: entry reset | literal | `0x0c08aae0` | `0x0c089bfc` | `reset_stub` | chop | sample task: waits for the start task's event 0x8000, after the update check |
+| delete: erase | literal | `0x0c088c58`, `0x0c08917c` | `0x0c0954a0` | `erase_stub` | chop | sample task: waits for the start task's event 0x8000, after the update check |
+| MARK command handler | literal | `0x0c08f78c` | `0x0c088d78` | `cmd_stub` | chop | sample task: waits for the start task's event 0x8000, after the update check |
+| PAD_INFO save: table check | bsr | `0x0c089e1a` | `bf13 0009` | `reval_stub` | chop | task not traced; PAD_INFO save; chop_repoint does nothing while no slot is ready (chop_st: 0 in the image) |
+| FAT open: open-file lookup | literal | `0x0c0d6d68` | `0x0c0db59c` | `isopen_stub` | chop | may run before it (any file open; the updater's not ruled out): Roland's answer unless chop_st.guard, which is 0 in the image and set only in the sample task |
+| copy worker: file name | literal | `0x0c087d68` | `0x0c0953fc` | `path_stub` | chop | file task, on a copy the UI starts |
+<!-- patch sites: end -->
+
 ## Layout
 
 ```
@@ -54,13 +108,25 @@ patch.py                      user patcher (Python, no packages)
 docs/index.html               web patcher (GitHub Pages)
 docs/patcher-core.js          patch logic shared by the page and the Node check
 docs/extrafirmware-patch.js   release patch data (generated)
-src/firmware/                 vari.c and chop.c (C), stubs.S (entry stubs), link.ld, gen_ratio.py (knob table)
+src/firmware/                 extra.c (the one C file compiled: includes the rest in order), roland.h (Roland's
+                              addresses and ids), stubs.S (entry stubs), gen_ratio.py (knob table)
+src/firmware/core/            tick.c, store.c (settings files), voice.c, audio.c (fills, resampler, pan gain),
+                              pages.c (hooked page entries), ui.c
+src/firmware/feat/            vari, chroma, poly, mute, pan, chop (.c; their state in .h)
+build/                        build products: link.ld (from build.py's AREAS / PLACEMENT), objects, extra.elf, ratio.c, ...
 src/tools/build.py            builds sp404sx_up.bin from the official file and src/firmware, with safety checks
 src/tools/sp404fw.py          update container: unpack, pack, minimal-change repack (splice)
 src/tools/make_patch_data.py  writes docs/extrafirmware-patch.js from a build
 src/tools/check_web_patch.js  runs the web patcher's code in Node and compares results
 src/tools/check_web_page.js   optional browser test of the page (Playwright)
 src/tools/sh.py, deadcode.py  research tools (disassembly, unreferenced-code finder; need capstone)
+src/tools/deadclosure.py      research: Roland code left with no reference by our areas, transitively (on a built file)
+src/tools/deaddata.py         research: read-only data that only reclaimed code pointed to (on the official file)
+src/tools/placement_poc.py    research: rebuilds the code with placement from a table and compares every section
+src/tools/diag.py             decodes DIAG.BIN, the diagnostics build's recorder file
+src/tools/baseline.json       the last build confirmed on hardware (E3b): object hashes, pinned addresses, patch sites
+src/tools/same.sh             restructure check: rebuilds and compares with the recorded hashes ("same" or a list;
+                              "unconfirmed" while a build has no confirmed baseline)
 src/tests/                    host tests for the C code (run_tests.sh)
 official/                     put Roland's sp404sx_up.bin here (gitignored)
 ```
@@ -84,11 +150,6 @@ sudo apt install gcc-sh4-linux-gnu binutils-sh4-linux-gnu
 python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin
 ```
 
-The default build is the full feature (chop mode stage B, chromatic poly stage B). `CHROMA_STAGE=A` builds chromatic
-poly's test build A (`POL` shown and saved, plays as `MON`). `CHOP_STAGE=A python3 src/tools/build.py ...`
-builds stage A (the chop menu only, none of its hooks); it is for development only, never for a release. See
-"Chop mode" in `docs/DEV_NOTES.md`.
-
 The code is compiled for SH-4 without FPU (`-m4-nofpu -mb -Os`, plus the size flags `SIZE_FLAGS` in build.py for
 everything but the audio path), and every generated instruction is checked
 against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12, v2.20 and v2.30 with GCC 13.3.0 /
@@ -106,6 +167,22 @@ before writing:
 The packer keeps Roland's compressed stream and rewrites only the tokens that touch changed bytes, so the
 file differs from Roland's as little as possible.
 
+Placement: `PLACEMENT` in build.py is the committed layout (per output section: its piece, and the functions and
+sections in it, in order). The build compiles first; then the placement packer (`pack()`) fits the layout to the
+objects: it makes the moves listed in `REQUESTS` (function: piece), places what `PLACEMENT` doesn't name (the recorder
+in `DIAG=1` builds), lets a piece that overflows give up its smallest movable function, and puts what has no home
+into the fullest piece that takes it; then it links. Never moved: the stub and data sections, the audio path, the
+function Roland calls through a patched literal and the functions that can run before the card update check
+(`PIN_AUDIO`, `chr_playmask`, `EARLY`); in the default build they keep their addresses. A read-only data piece only
+takes `UI_CODE`, and only by `REQUESTS`. The build prints every move and the free space, checks that the packer's
+layout is the linker's, and checks the default build's object files, pinned functions and patch sites against the
+last build confirmed on hardware (`src/tools/baseline.json`, written from E3b for N1).
+
+Diagnostics build (test builds only, never a release): `DIAG=1 python3 src/tools/build.py official/sp404sx_up.bin -o
+out/diag/sp404sx_up.bin` adds a recorder that writes `/ROLAND/SP-404SX/DIAG.BIN` (queue depth, voices, rare paths, in
+intervals between silences); `python3 src/tools/diag.py DIAG.BIN [--csv]` decodes it. See "Diagnostics" in
+`docs/DEV_NOTES.md`.
+
 ## Tests
 
 ```
@@ -114,10 +191,10 @@ node src/tools/check_web_patch.js official/sp404sx_up.bin out/sp404sx_up.bin  # 
 python3 patch.py official/sp404sx_up.bin -o /tmp/p/sp404sx_up.bin && cmp /tmp/p/sp404sx_up.bin out/sp404sx_up.bin
 ```
 
-The host tests compile `vari.c` for the PC with Roland's functions replaced by mocks:
+The host tests compile `extra.c` for the PC with Roland's functions replaced by mocks:
 `test_resampler` (bit-exact against a reference), `test_stress` (randomized, sanitizers), `test_chroma` (chromatic mode), `test_persist`
 (`VARISPD.BIN` cases), `test_ui` (TIME/BPM page logic), `test_stream` (card streaming at high speeds),
-`test_mute` (mute group menu, choke, `MUTEGRP.BIN`; also built as stage A), `test_pan` (pan menu, LEDs, `PAN.BIN`,
+`test_mute` (mute group menu, choke, `MUTEGRP.BIN`), `test_pan` (pan menu, LEDs, `PAN.BIN`,
 stereo and mono pan sound, glide) and `test_chop` (chop menu, REC confirmation, slices, `CHOP.BIN`, the FAT and
 copy hooks).
 

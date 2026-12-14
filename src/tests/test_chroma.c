@@ -1,5 +1,5 @@
 /* Host test: chromatic mode per bank (menu, MIDI channels, octaves, keys, MIDI notes, releases, loops, pages,
-   saving, pitch). Roland functions are replaced by mocks (mock_chr.h); vari.c is compiled for the PC. */
+   saving, pitch). Roland functions are replaced by mocks (mock_chr.h); extra.c is compiled for the PC. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,7 +43,7 @@ static void cl(int f){} static int cardok(void){return 1;}
 #define R_CLOSE cl
 #define R_CARDOK cardok
 #include "mock_chr.h"
-#include "vari.c"
+#include "extra.c"
 #include "ratio.c"
 static unsigned mock_ratio_now(int pad) { return chr_ratio(pad, pad_ratio(pad)); }
 
@@ -157,19 +157,6 @@ int main(){
   { int all=1; for(int k=0;k<12;k++){ note(6,24+k); if(mock_play_pad!=26 || !near(mock_attack,k) || chr_st.key[2]!=25+k) all=0; }
     CHECK(all, "bank C pads 1..12 play C3 at 0..+11 (empty pads too), from the first block on"); }
   note(6,24); CHECK(mock_attack==UNITY, "pad 1 = the sample's own pitch, exactly");
-#if !CHR_POL
-  /* POL in test build A (CHROMA_STAGE=A): stored and shown, plays exactly as MON (build B: test_poly) */
-  open_menu(26); edit_ev(1,1,127); edit_ev(0,40,1); mock_page[0]=VT_PLAY;
-  { int all=1; for(int o=0;o<5;o++){ open_menu(26); edit_ev(1,2,o*26+5); edit_ev(0,40,1); mock_page[0]=VT_PLAY;
-      for(int k=0;k<12;k++){ note(6,24+k); if(mock_play_pad!=26 || !near(mock_attack,k+12*(o-2)) || chr_st.key[2]!=25+k) all=0; } }
-    CHECK(all && (chr_tab.b[2].mode&8), "POL bank: every key at every octave plays the source as MON does"); }
-  mock_relpad=-2; chr_release(29); CHECK(mock_relpad==-2, "  a key that isn't sounding: nothing released");
-  chr_release(35); CHECK(mock_relpad==26, "  the key sounding: the source released, as MON");
-  { int ok=midi(2,67,100)==0 && mock_play_pad==26 && near(mock_attack,7); midi(2,67,0);
-    CHECK(ok && mock_relpad==26, "  MIDI on the bank's channel: as MON (+7, note off releases)"); }
-  open_menu(26); edit_ev(1,2,64); edit_ev(1,1,64); edit_ev(0,40,1);
-  CHECK(!(chr_tab.b[2].mode&8), "(back to MON)");
-#endif
   open_menu(26); edit_ev(1,2,127); edit_ev(0,40,1);
   mock_page[0]=VT_PLAY; note(6,24); CHECK(mock_attack==UNITY*4, "octave +2: pad 1 = +24 (4x)");
   note(6,35); CHECK(near(mock_attack,35), "octave +2: pad 12 = +35");

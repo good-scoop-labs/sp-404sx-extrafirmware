@@ -1,4 +1,4 @@
-/* Mocks for the Roland functions and RAM used by chromatic mode (include before vari.c).
+/* Mocks for the Roland functions and RAM used by chromatic mode (include before extra.c).
    They model what matters on hardware: Roland's play request drops pads with no sample loaded before starting
    anything, starting a voice already renders its first audio blocks (at the pitch vari_fill computes then), and a
    playing loop pad (gate off) only stops when it is pressed again. */

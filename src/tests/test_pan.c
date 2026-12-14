@@ -1,7 +1,7 @@
 /* Host test: the pan menu (SHIFT + START/END/LEVEL, TIME/BPM page mode 10: opening from the play page and every
    TIME/BPM page view including the chromatic menu, not in FWD mode; CTRL 3 mapping and display; LEDs; every way of
    closing) and PAN.BIN (saved, loaded, following the sample on copy / exchange, reset when the sample changes).
-   Roland functions are mocks; vari.c is compiled for the PC. Build A: no audio change. */
+   Roland functions are mocks; extra.c is compiled for the PC. Build A: no audio change. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,7 +49,7 @@ static void cl(int f){} static int cardok(void){return 1;}
 static struct { char pad0[8]; void *player; char pad1[8]; } mock_voices[12];
 static int mock_players[12][4];
 #define VOICES ((const unsigned char *)mock_voices)
-#include "vari.c"
+#include "extra.c"
 #include "ratio.c"
 static unsigned mock_ratio_now(int pad) { return chr_ratio(pad, pad_ratio(pad)); }
 

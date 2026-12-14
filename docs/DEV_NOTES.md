@@ -1602,3 +1602,546 @@ bytes changed; all build checks passed; rebuilds byte for byte; `CHROMA_STAGE=A`
   promptly; 3 reverse notes: no lag; toggling REVERSE on the source while POL is on; forward POL as before; E3's
   checklist.
 - Hardware report on E3b (owner, 2026-12-05): good.
+
+## Restructure (branch restructure; steps 1 and 2 of the code arrangement: same file, byte for byte)
+The source and the build are rearranged without changing the firmware file. No hardware test: the hash is the proof.
+Every commit runs `sh src/tools/same.sh` (one line: `same`, or the builds that differ) and the host tests.
+
+### Baseline (main at 2949feb = poly test build E3b)
+Toolchain: sh4-linux-gnu GCC 13.3.0, binutils 2.42 (built from source on macOS), Python 3.12.3.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| default (E3b) | `4e4747cf12902ff4139f872aff5d2548` | `eab8a03e8def74fc1b9e28782c0872f92815012dccaebe9995c5de69d5e1b279` | 16,799 |
+| `CHOP_STAGE=A` | `d4df941905f85b1bb2a58bd69351e30d` | `552e339fec10dddf95a2b8fc805613f74937e468136222c91b19d60921e4b252` | 12,640 |
+| `CHROMA_STAGE=A` | `c9e616f4458ced37d071331b7b8133e0` | `d85d7174ac90e9d316b394a6026352ada14f4a98cb17333b2ff2bb99872b94b6` | 14,748 |
+
+Free bytes per link.ld area in the default build (size, used, free):
+
+| Area | Size | Used | Free | | Area | Size | Used | Free |
+|---|---|---|---|---|---|---|---|---|
+| cave | 1024 | 1020 | 4 | | chrs | 92 | 92 | 0 |
+| dump | 1132 | 1132 | 0 | | chru | 260 | 256 | 4 |
+| os | 440 | 424 | 16 | | chrv | 248 | 240 | 8 |
+| wsp | 172 | 164 | 8 | | chrw | 980 | 980 | 0 |
+| helper | 80 | 76 | 4 | | muted | 528 | 520 | 8 |
+| dev | 404 | 396 | 8 | | mutee | 472 | 472 | 0 |
+| midi | 264 | 264 | 0 | | pand | 336 | 336 | 0 |
+| led | 404 | 392 | 12 | | chopv | 280 | 272 | 8 |
+| chra | 320 | 316 | 4 | | chopw | 220 | 216 | 4 |
+| chrb | 156 | 156 | 0 | | chopm | 84 | 84 | 0 |
+| chrd | 768 | 720 | 48 | | chopy | 304 | 296 | 8 |
+| chrf | 332 | 332 | 0 | | chopz | 84 | 80 | 4 |
+| chrg | 232 | 228 | 4 | | polh | 48 | 40 | 8 |
+| chri | 224 | 216 | 8 | | polk | 20 | 20 | 0 |
+| chrk | 100 | 96 | 4 | | polx1 | 300 | 300 | 0 |
+| chrl | 180 | 172 | 8 | | polx2 | 224 | 224 | 0 |
+| chrm | 204 | 196 | 8 | | polf1 | 92 | 84 | 8 |
+| chrp | 72 | 72 | 0 | | polf2 | 1180 | 1152 | 28 |
+| chrq | 60 | 60 | 0 | | polt | 388 | 380 | 8 |
+| chrx | 464 | 464 | 0 | | vt code | 3184 | 3184 | 0 |
+| chry | 396 | 396 | 0 | | vt data | 156 | 84 | 72 |
+| mutea | 328 | 308 | 20 | | | | | |
+| muteb | 204 | 200 | 4 | | **total** | **17,440** | **17,112** | **328** |
+
+(The arrangement note's 408 B free was measured at E3; E3b took the difference.) The linker warns that region `polq`
+is not declared (link.ld names it; nothing is placed in it).
+
+- Host tests (`sh src/tests/run_tests.sh`): all pass, the three stage-A variants included.
+- `placement_poc.py` on the baseline: 105 section attributes stripped, 107 functions placed from the table, 44 loaded
+  sections compared, 0 different.
+- Owner's answers (2026-12-05): `CHOP_STAGE` / `CHROMA_STAGE` retired fully (build switches, the C conditionals, the
+  stage-A host tests), as the first commit; the placement table (1e) before the file cut (1d); DEVELOPMENT.md keeps
+  "How it works" and gets a generated "Patch sites" table.
+
+### Commits (each: `same.sh` -> same, host tests pass)
+- Stage builds retired: `CHOP_STAGE` / `CHROMA_STAGE` gone from build.py, the C `#if CHOP_FULL` / `CHR_POL` branches
+  reduced to the released path (`POL(k)` keeps its 0 / 1 value: `!!(mode & 8)`), the three stage-A host test variants
+  dropped. `POL_ASM` stays: it chooses the hand-written voice slot glue (build) over the C reference (host tests).
+- Tools in: `deadclosure.py`, `deaddata.py`, `placement_poc.py` (src/tools). `placement_poc.py` on the tree at this
+  commit: 105 attributes stripped, 107 functions placed, 44 sections compared, 0 different.
+- Build folder: build.py compiles src/firmware into `build/` (gitignored): objects, vari.elf / vari.map, the section
+  images, and ratio.c (`gen_ratio.py [folder]`); the host tests generate and include ratio.c from there too.
+  src/firmware holds only source. `placement_poc.py` now takes the repo root.
+- roland.h: every Roland address, parameter id, button / LED id, page vtable address, Roland object offset and
+  `struct page` / `struct event` (and the four basic types they use) moved out of vari.c / chop.c into one header,
+  included first. The `#ifndef` groups the host tests override are moved whole. One order kept on purpose: PAD_E's
+  form depends on whether PADINFO is defined yet (in the firmware build it isn't: PADPTR), so PAD_E stays above both
+  PADINFO definitions. stubs.S keeps its own addresses (assembly; see the stubs step).
+- Placement table (1e, before the file cut as decided): no section attribute on any function (CHR(x) / MUTE(x) /
+  CHOP(x) / PAN(x) became NOINLINE, the section-only MIDI / LED / DEV / CAVE / PERSIST went; every noinline stayed:
+  94 uses + the 9 written out); data keep their sections. `-ffunction-sections`; build.py's AREAS (name, span,
+  region attributes, kind of proof) and PLACEMENT (output section, area, contents in order) generate build/link.ld,
+  whose MEMORY block equals the old one area for area (44). A new check fails the build when an allocated input
+  section of any object is in neither PLACEMENT nor the discard list (shown: chop_sum taken out -> "vari.o:
+  .text.chop_sum is not in PLACEMENT"). `polq` is gone; the linker no longer warns.
+- File cut, step 1 (pure cut, today's order): vari.c becomes extra.c (the only C file compiled; header, roland.h,
+  NOINLINE / SECT) including, in the old order, feat/vari.h, chroma.h, mute.h, pan.h (each feature's state, as the
+  old state sections), feat/vari.c, chroma.c, mute.c, pan.c, core/audio.c (the pragma region, whole), core/store.c,
+  feat/chop.c (git mv of chop.c). Build products are named extra.o / extra.elf / extra.map; the tests include extra.c.
+- File cut, step 2 (moves, one commit per batch, each the same file): extra.c includes the features' state
+  (feat/vari.h, chroma.h, mute.h, pan.h, chop.h), then core/ui.c (cur_pad, show_num), core/pages.c (chr_page and
+  chr_ok, vari_display, vari_ev), feat/vari.c, chroma.c, mute.c, pan.c, core/audio.c (resampler, fill wrappers,
+  pan_fill), core/voice.c (pan_channels, the C chr_vstart), core/store.c (fingerprints, VARISPD / CHROMA / MUTEGRP /
+  PAN load and save, copy / exchange, file_io, due), feat/chop.c, feat/poly.c (chr_rseek, chr_fillbrk, chr_rread,
+  chr_rvio, a POL bank's cache, the chr_vfind / chr_vstop glue), core/tick.c (chop_tick, RAM_CLEAR). The audio
+  path's `#pragma GCC optimize` region is now three regions (audio.c, voice.c, poly.c) around exactly the same
+  functions; pad_fp's stays in store.c.
+  - Backed out (changed the file): the POL cache in feat/poly.c included *before* feat/chop.c (pol_off then came
+    before chop_path in .rodata.chop). Included after chop.c instead: same file.
+  - Left where they are: mute_show / mute_page_event (the SHIFT + MARK menu is chop mode's as much as mute's; they
+    use chop's statics and its two texts, which can't move without reordering .rodata.chr); the POL state (pol_c,
+    chr_pv, chr_pblk, chr_lastp) stays in feat/chroma.h (its order in .vbss); each feature's own tick (vari_tick,
+    chr_tick, mute_tick) stays with the settings code in core/store.c until the dispatchers (N3).
+- Hook table (1f): build.py's patch sites are rows of HOOKS (name, kind, sites with their exact load sites, stock
+  value, stub or value written, feature, why it can't run before the card update check, and per row: the bytes
+  expected at each load, "only these words hold the stock value", "no branch to it", one named check for the odd
+  ones: the drain's frame, HOLD's macl, the reverse seeks' r6, play_pad's prologue, the heap bounds, the bsr's
+  callers, the test page gate, the version number). check_hooks / apply_hooks replace the code written per site;
+  the area checks are untouched. Same strength, compared on this build: the set of bytes allowed to change (17,338)
+  and the planned entries of the pointer checks (32) are identical to the old build.py's. One reorder: the two
+  literal moves are applied after the dump area is written, so the moved constant is copied from the stock image.
+  The table "Patch sites" in DEVELOPMENT.md is written by `build.py --sites`.
+  Deliberately wrong rows stop the build:
+  - literal (MARK command handler, stock + 4): `0xc08f78c holds 0xc088d78, not 0xc088d7c`
+  - slot (play page event, stock + 4): `0xc12e060 holds 0xc0c5384, not 0xc0c5388`
+  - bsr (PAD_INFO save's table check, `bf14 0009`): `0xc089e1a is not the expected code`
+  - literal, a load site missing (forward card read): the three loads listed
+  - literal, wrong call after the load (pad copy worker, `430b`): `the code at its load 0xc088bd2 (+2: 430b)`
+  Open: rows marked "task not traced" (PAD_INFO load, play request, pad release, note handler, both MIDI gates, the
+  PAD_INFO save's bsr) carry the reason their code is harmless early, not which task runs them. The FAT open's
+  lookup (isopen_stub) may run before the update check; it returns Roland's answer while chop_st.guard is 0.
+- Stub macros (1g): stubs.S gets SAVE / RESTORE (PR, MACH, MACL), CALL_R0 (the shared tail: save, call r0, restore,
+  return; 5 tails) and ENTRY orig, reg, fn, tail (13 entries). Written out still: disp_stub's replay, ev_stub, the fill
+  entries, load_stub, tick_stub, xcopy / xexch (a second argument), vstart_stub, playns_stub, fill_stub, the hand-made
+  POL glue and reval_stub (they use SAVE / RESTORE where the shape is the same). stubs.o disassembles identically.
+- 1h (feature switches): nothing left to do; the two stage switches were retired in the first commit.
+
+### Step 1 done (tidy, same file): 18 commits, 384c4ec .. 86e7c7f
+Every commit: `same.sh` -> same (default SHA-256 eab8a03e8def74fc..., MD5 4e4747cf..., 16,799 program bytes changed);
+host tests pass at every commit with code changes (from dd4c4eb on, each in a worktree of its own commit).
+Free bytes per area: unchanged (the same file). placement_poc.py: 0 sections different. Open for the owner: the rows
+marked "task not traced" in the patch-site table; the FAT open's lookup hook may run before the update check (harmless
+by its code, not by its task).
+
+### Step 2: space (same file: nothing placed in the new pieces)
+- Re-derived on the current build (deadclosure.py on the built file, deaddata.py on the official one, both with the
+  generated link.ld): every address of the arrangement note's candidates matches. The tools also list five runs the
+  note doesn't: code 0x0C0AA5F0..0x0C0AA794 (420 B) and 0x0C0AA7A8..0x0C0AA7C0 (24 B), with no reference at all in
+  the stock image either; code 0x0C0F11A0..0x0C0F11C0 (32 B: seven 4-byte functions pointed to only by the 12 pool
+  words now reclaimed); data 0x0C12D220..0x0C12D248 and 0x0C131BA8..0x0C131BD0 (40 B each). Not added (not in the
+  brief's list); candidates for later, each still to be read.
+- 0x0C0D3198..0x0C0D32E7, left out: it invalidates the whole operand cache (the SH-2A cache address array at
+  0xF0800000: 4 ways x 128 lines, V and U cleared). Nothing in the image branches to it, loads from its pool (but its
+  own 0xF0800000) or points into it, except its own pool word 0x0C0D32CC (its address, beside 0x20000000), which
+  nothing loads. That pair looks made for a caller running it through the uncached alias, from outside this image
+  (boot loader, start-up); if so, overwriting it would break the unit at reset, before the update check.
+- The effects tables (fxtab): the live method 0x0C0A93A0 reads 36-byte records at 0x0C128E94 + 36 x (7 x mode + n),
+  mode = the word 0x0CDA955C. Its writers: 0x0C0A5C78 is the only code that stores through a loaded address of it
+  (0 for r5 = 320, 2 for 480, else 1). The word is field +4 of an object at 0x0CDA9558, which follows a 3-element
+  array of 268-byte objects at 0x0CDA9234 (3 x 268 ends exactly there); the object's three methods (0x0C09BD0C,
+  0x0C09BD3C, 0x0C09BD84) never use their `this` (each overwrites r4 first). So the mode is 0..2 and the live table
+  ends at 0x0C129188, where fxtab starts. Not traced: the bound of the array index itself (a 4th element would
+  overlay that object). build.py checks the arithmetic, the method's read, the setter's code and that the setter's
+  two stores are the only ones (_fx_modes: from each of the 45 loads of the word's or its object's address it
+  follows every path, both sides of each branch, until the register is written or the function returns).
+- build.py: PIECES are the proof units (today's areas plus NEW's 13: bd764, bd7c4, bdpool, bdbc8, be258, be404, be510,
+  bffa0, cd3fc, cf568 code; dumpfmt, dumptxt, fxtab read-only data). AREAS merge every run of touching pieces (57
+  pieces -> 35 areas): helper+dump, bd764+polh+bd7c4 (208 B), polx1+bdpool+polx2+chopy+bdbc8+chopz (1,092 B),
+  chopw+polt, chrk+cd3fc, chrs+chrb+chrx, chopm+midi+chry, mutee+chrp+muteb, chrl+chopv+chra, muted+mutea,
+  pand+chrm+cf568+dev (1,128 B). A section keeps its piece's start inside a merged area (link.ld pins it).
+- Proofs: dead_code (on the stock image: no branch, no pc-relative load or mova, no 32-bit word at any even offset
+  from outside our pieces into it; no live code falling into it) for the 10 code pieces; dead_data (on the built
+  image: no 32-bit word at any byte offset outside our pieces points into it; no pc-relative load from code; code ends
+  at 0x0C0F5000, beyond a mov.l's reach of all three) for the 3 data pieces. Restated, not deleted: POOL_HOLES' first
+  block (its 12 pool words are the piece bdpool now, their loaders ours: no word kept); CPageTestDevice method 5's
+  head (cf568; DEV's and chopw's notes). The not-yet-placed exception: NEW's pieces have no section and keep their
+  stock bytes, checked. Every check can fail: a pointer into bd764, a pointer at an odd offset into fxtab, the mode
+  setter storing 3, live code falling into be404: each stops the build with the piece and the reason.
+- const_loads_into tests the target before the skip list (same hits): a build takes ~75 s instead of ~230 s.
+
+| Area | Pieces | Size | Free before | Free after |
+|---|---|---|---|---|
+| bd764_m | bd764+polh+bd7c4 | 208 | 8 | 168 |
+| polx1_m | polx1+bdpool+polx2+chopy+bdbc8+chopz | 1092 | 12 | 192 |
+| be258 | be258 | 308 | 0 | 308 |
+| be404 | be404 | 40 | 0 | 40 |
+| be510 | be510 | 128 | 0 | 128 |
+| bffa0 | bffa0 | 28 | 0 | 28 |
+| chrk_m | chrk+cd3fc | 128 | 4 | 32 |
+| pand_m | pand+chrm+cf568+dev | 1128 | 16 | 200 |
+| dumpfmt | dumpfmt | 40 | 0 | 40 |
+| dumptxt | dumptxt | 500 | 0 | 500 |
+| fxtab | fxtab | 2148 | 0 | 2148 |
+| every other area | | | 288 | 288 |
+| **total** | | | **328** | **4,072** |
+
+Largest contiguous free pieces: 2,148 B fxtab (data), 500 B dumptxt (data), 308 B be258, 192 B 0x0C0CF560..0x0C0CF620
+(pand_m), 140 B 0x0C0BDBC0..0x0C0BDC4C (polx1_m), 128 B be510, 120 B 0x0C0BD7BC..0x0C0BD834 (bd764_m). Code alone:
+1,384 B free (328 + 1,056), data 2,688 B.
+- With the new link.ld the tools list: code 0x0C0AA5F0..0x0C0AA794, 0x0C0AA7A8..0x0C0AA7C0 and the left-out
+  0x0C0D3198..0x0C0D32E7; data 0x0C120D0B..0x0C120E12 (263 B), 0x0C12D220..0x0C12D2C0 (160 B, grown: pointed to only
+  from the pieces claimed now) and 0x0C131BA8..0x0C131BD0. 0x0C0F11A0..0x0C0F11BF is no longer listed (deadclosure's
+  function bounds come partly from link.ld's areas; not looked into). All of them candidates only, to be read.
+
+### Step 2 done: 2 commits, f134d59 .. c7c7018
+same.sh -> same at both (default SHA-256 eab8a03e8def74fc...); host tests pass. Free: 328 -> 4,072 B (code 1,384 B,
+read-only data 2,688 B). Open for the owner: 0x0C0D3198 (left out, see above); the effects array's index bound (not
+traced); the five other runs the tools list.
+- Owner (2026-12-06): 0x0C0D3198 stays out for good; the five other runs are read as N1's preparation; the six
+  "task not traced" patch-site rows are traced when those hooks are next touched.
+
+## Diagnostics (branch diagnostics, off restructure at 4f47aa5; step 0: investigation only)
+A recorder for test builds: counters in the heap RAM, written to the card as DIAG.BIN by the tick while nothing
+sounds; switched on by an environment variable (`DIAG=1`; the stage switches are retired and there is no FEATURES
+switch). The default build stays the same file. Brief vs repo: BACKUP_FEASIBILITY.md and RESTRUCTURE_PROMPT.md are not
+in the repo (the backup filter is traced below from the image).
+
+a. The block queue (traced in the image). 0x0C137930 is the write index (s16), 0x0C137932 the read index (s16), the
+   ring 0x0CCAF8F4 holds 256 player pointers. Only two functions touch the indices: the poster 0x0C094B3C (reached
+   only through the literal at 0x0C096B88, the hand-off service: index + 1 mod 256, store, event 2048) and the drain
+   0x0C094DF4 (main loop's bsr 0x0C095234 and the card-read wrappers 0x0C094E7A / 0x0C094E86), which masks interrupts
+   (0x0C0EE8B4, level 15) around each dequeue and checks write == read after each block. Depth = (write - read) & 255.
+   From fill_stub's C side (chr_fillbrk, after each block, inside the drain, sample task) both are aligned 16-bit
+   words: two plain mov.w reads, no side effect; a post racing the read gives the old or the new depth, never a torn
+   value. A drain pass starts with the first block after the queue was seen empty (or after our break): its depth
+   then is the block just made + what is left.
+b. Nothing sounding: Roland's 12 voice slots (0x0CCB7B14 + 32 i, +15 = list: 0 free, 1 allocating, 3 playing,
+   7 stopping, 8 waiting for the hardware; DEV_NOTES "Voice lists"). Silence = every slot on list 0 (12 byte reads,
+   release tails included). Sounding channels = slots on list 3; +23 is the slot's voice: summing our ratio of each
+   playing slot's voice counts a stereo voice twice, which is "speed x channels". The per-voice ratio: one store
+   into our RAM in vari_fill, where the voice and the final ratio (chr_vratio) are known, before the normal-speed
+   shortcut.
+c. Time: left out. Very few I/O-space constants are loaded anywhere (most of those found are small negative numbers),
+   no timer could be identified with confidence, nor a read shown to be side-effect free.
+d. The file: /ROLAND/SP-404SX/DIAG.BIN. The backup's name filter 0x0C08104C (strcmp through its literal 0x0C081138)
+   passes PAD_INFO.BIN, STPINFO.BIN, 12-character "PTN" + ".BIN" / ".bin" names and 12-character ".WAV" / ".AIF"
+   names: DIAG.BIN (8) passes nothing. The folders beside the backup code's strings are SMPL and PTN, so the file is
+   outside both (read from the strings, not traced through the copy / delete code).
+e. Size and place: see the summary to the owner (estimates until built); the heap block uses 2,424 of 4,096 B.
+f. Observer effect: see the summary (estimates until built).
+- Rare paths that fail or give up silently today: VARISPD.BIN / CHROMA.BIN / MUTEGRP.BIN / PAN.BIN / CHOP.BIN missing
+  or invalid at a load (each starts fresh); every settings save (vari_save, file_io writes: create failure and short
+  writes ignored); a POL cache read short (pol_step: cache truncated); chr_rread / chr_rvio returning short or failing;
+  a chop slice's load failing (chop_load_pad); chop mode's command lost and posted again (3 s); a POL note restarted at
+  its own pitch (chr_play stops the sounding one); a note giving up its turn (chr_fillbrk's break).
+
+### Diagnostics: step 1, built (untested on hardware)
+- Owner's answers (2026-12-06): plain reads of Roland's queue indices and voice slots from the drain hook allowed; the
+  diagnostics build may use step 2's code pieces and move functions; "POL stolen" = our chr_play same-pitch restarts
+  only (no patch site for Roland's steal 0x0C0846E0); the identity is the commit. No new patch site.
+- Switch: `DIAG=1 python3 src/tools/build.py official/sp404sx_up.bin -o out/diag/sp404sx_up.bin`. Without it every hook
+  is empty: the default build is the same file (same.sh), the build asserts no `diag` symbol exists, and run_tests.sh
+  checks an object built without DIAG has none.
+- The recorder: feat/diag.h (the file image, struct diag_file, format 1, 628 B, header first, byte order marked) and
+  feat/diag.c. diag_block after every drained block (fill_stub -> chr_fillbrk): queue depth (write - read) & 255 + 1,
+  passes (a pass starts after the queue was seen empty or after a break) and those with more than 1 / 4 / 16 waiting,
+  the channels playing (voice slots on list 3) and speed x channels (each playing slot's voice's ratio, kept by
+  vari_fill through DIAG_VRET). diag_tick on every tick past the UI guard: busy = any slot not free (release tails
+  included); an interval opens when something sounds (drain or tick) and closes at silence into a ring of 16; the file
+  is written 1 s after the close if still silent (R_CARDOK, file_io: lock 14, create, write, close); a failed write is
+  counted and waits for the next interval.
+- Counters (format 1, in order): a note giving up its turn (chr_fillbrk's break); a POL note restarted at its own pitch
+  (chr_play); forward and reverse card-read hooks: a failure on any pad, a short read on a POL source (a short read
+  is a sample's end otherwise); a POL cache piece read short (pol_step); settings saves done / failed (file_io writes,
+  VARISPD.BIN's own write); settings loads (after PAD_INFO); VARISPD.BIN / CHROMA.BIN missing or invalid at a load;
+  DIAG.BIN writes failed. Tried and dropped for code space: MUTEGRP / PAN / CHOP.BIN invalid, a chop slice's load
+  failing, chop's command posted again.
+- Time (the brief's item 6): left out (step 0 c).
+- src/tools/diag.py DIAG.BIN [--csv]: identity, totals, one line per interval, counters by name; refuses another
+  format. Host test test_diag (DIAG=1): passes and thresholds, the queue wrapping, voices and speed x channels (mono,
+  stereo, POL), intervals and the ring, no write while sounding, the write a second after silence, a failed write
+  counted and retried at the next silence only, the counters in the hooks; run_tests.sh decodes its file image with
+  diag.py against diag_expected.txt and checks format 2 is refused. Every existing test unchanged.
+- Placement (diagnostics builds only): the recorder is 988 B in 12 functions + 42 B data, the counters add 200 B to
+  existing functions, and the default layout has 328 B free in old areas + 1,056 B in step 2's code pieces in many
+  small holes. So in diagnostics builds a merged area's sections follow one another (helper_m keeps its pins), every
+  section is written where it was linked (equal to its piece's start in the default build, asserted), and DIAG_MOVES
+  (found by a search that moves the least existing code) moves vari_ev, chop_fits, chr_rseek, chr_off and vari_save
+  (412 B) and puts the recorder's parts in the holes. The read-only data pieces stay untouched (checked). Every build
+  check passes on the diagnostics build too (allow-list, area and hook proofs, changed-byte audit).
+- RAM: the heap block uses 3,156 of 4,096 B in the diagnostics build (recorder 732 B: the file image, the open
+  interval, 16 voice ratios), cleared with the rest at the first tick past the UI guard.
+- Observer effect (from the code, instructions executed): per fill, one call storing the ratio (~10); per drained block,
+  diag_block with its 12-slot scan and two pass updates (~270); per tick, the scan (~150). A block of 4,096 frames
+  costs Roland and the resampler far more than 10^5 instructions: well under 1 %. The write runs only in silence.
+
+| Build (commit f76f3fd) | MD5 | SHA-256 | Program bytes changed | Code free |
+|---|---|---|---|---|
+| default | `4e4747cf12902ff4139f872aff5d2548` | `eab8a03e8def74fc1b9e28782c0872f92815012dccaebe9995c5de69d5e1b279` (= baseline) | 16,799 | 1,384 B |
+| `DIAG=1` (identity f76f3fd) | `a5da1c7d7648b1ef440a40ae5aaf46d7` | `ffd5f6ab9071e7c03072991baf0432d85f2ea3fcb83486b230a6a1e9ee9cb8e8` | 17,954 | 192 B |
+
+(A diagnostics file carries its commit: built from another commit, its hash differs.)
+
+### Diagnostics: hardware checklist
+- Default build: nothing to test, the same file.
+- Diagnostics build: boots and behaves as the baseline; after the first sound and a second of silence
+  /ROLAND/SP-404SX/DIAG.BIN appears; it decodes (`python3 src/tools/diag.py DIAG.BIN`); a power cycle starts the
+  counters again (ticks, intervals from 0).
+- One test per interval, a few seconds of silence between: one pad; 12 mono pads; 6 stereo pads; a long sample
+  streaming from the card; a pad at +12 and at the top of the speed range; Time Modify on; a POL chord of 6 at octave
+  0, then at +2; POL with a stereo source; a chopped bank; a pattern playing while pads are played.
+- By ear, the same tests on the default build and on the diagnostics build: the recorder must not be audible
+  (dropouts, late releases).
+- Card full or write-protected: the unit carries on; the failure is counted (and the next write after a fix shows it).
+- The decoded report of this checklist on the baseline layout is the reference for every later one.
+
+### Hardware checklist template (every test build from now on)
+- Every later test build (N1..N3 and each feature stage) is also built with the recorder on (`DIAG=1`); the hardware
+  report includes the decoded DIAG.BIN (`python3 src/tools/diag.py DIAG.BIN`) of its checklist.
+
+### Diagnostics: first hardware run (build f76f3fd; owner, 2026-12-08)
+- Works on hardware: DIAG.BIN written 22 times, no write failed, decoded. The owner heard nothing off in the
+  checklist's tests.
+- Totals over 373 s (234 s sounding): 3,285 blocks in 3,238 drain passes; passes finding more than 1 block waiting
+  446, more than 4: 30, more than 16: none; queue max 8 (of 256); voices max 12; speed x channels max 56.3 (12
+  channels at ~4.7x). A note gave up its turn 1,135 times (build F's break). No card-read failure, no short POL cache
+  read, POL restarts 0; settings saves 39 done, 0 failed; 1 settings load; VARISPD / CHROMA.BIN valid.
+- Load: no ceiling seen. At 56 units, past the 25..45 that gave late releases before build F, the queue still emptied
+  within a few blocks, and nothing was heard. The arrangement note's "cap the load, not the voices" is not needed on
+  this evidence: not built.
+- Recorder fault found: 322 intervals. An interval closed at the first tick with every voice slot free, so the gaps
+  between short notes split each test into many, and the ring kept only the last 16. Fixed in 1f11ed6: an interval
+  closes after 2 s of silence (DIAG_QUIET); the write follows a second later. The reference report is the next run.
+
+| Build (commit 1f11ed6) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| default | `4e4747cf12902ff4139f872aff5d2548` | `eab8a03e8def74fc1b9e28782c0872f92815012dccaebe9995c5de69d5e1b279` (= baseline) | 16,799 |
+| `DIAG=1` (identity 1f11ed6) | `5491344c69e2ee5675041aabdf8fa692` | `cf986769af60db551c99cd6ec6240a2f2878f0a8c8f435dc5238564947b0abc8` | 17,975 |
+
+- Next run: the checklist with at least 4 s of silence between tests (2 s close the interval, the write follows 1 s
+  later); one line per test; that report is the reference.
+
+### Stuck POL note (second diagnostics run, build 1f11ed6; owner, 2026-12-08)
+- Report: many POL notes at octave +2 on a long stereo source, reverse on, GATE on, LOOP on, no HOLD, 8..12 notes, not
+  reproducible at will: one note kept sounding; pads (other banks too, as far as tried) and MIDI notes didn't play;
+  out only through the chromatic menu (SHIFT + TIME/BPM, CTRL 2 OFF), after ~12 s.
+- The recorder: interval #12 is the stuck note: 12.4 s with exactly one channel on Roland's playing list, at 4.0x
+  (a +2 note at its own pitch), one voice's worth of blocks (11.5 a second), the queue empty. The source is stereo, so
+  a whole voice would be two channels: half a stereo voice went on playing. #11 and #13 around it: the reverse POL
+  chords, queue max 19 / 18, 178 passes with more than 16 waiting (none in the first run).
+- Traced so far: the release path (chr_release -> chr_vfind by key -> chr_vstop) and the voice start's tag hand-over;
+  the hand-written chr_vfind / chr_vstop / chr_vstart (stubs.S) match their C references line by line. Roland's
+  one-voice stop 0x0C084B9C does what chr_vstop does (slots matched by pad +12 and voice +23, the voice object
+  stopped through the first channel's slot only, at 24 x its +14).
+- The host model (test_poly's voice slots, steals, restarts, stops), 20,000 random sequences of presses, releases,
+  loop restarts and queued fills on a stereo GATE + LOOP source in a POL bank at +2 (~170,000 voice stops, steals
+  included): nothing left sounding once every key is up. So not a logic fault the model can show: what it lacks is
+  concurrency between the note path and the sample task, Roland's own stops from the fills, and the reverse feeder's
+  loop and end handling.
+- Leading hypothesis: one channel of a stereo POL voice stays on the playing list while its partner left it, and the
+  other channels hang on the stopping / waiting lists, which the allocator counts neither free nor playing (stereo and
+  MIDI notes refused). The chromatic menu's OFF stops the whole pad through Roland's stop and frees those lists.
+- Next: the recorder's format 2 (slots stuck on the stopping / waiting lists, POL voices without an owner, a one-time
+  snapshot of the 12 slots and our tags the first time something hangs for a second).
+
+### Diagnostics format 2 (commit 7f2ac93; for the stuck POL note)
+- Per interval, besides format 1's: the most slots at once on Roland's stopping / waiting lists (7 / 8), the longest any
+  slot stayed there (ms), the ticks with a lone channel (a playing slot whose voice's first channel isn't playing).
+  The first time since power-on that a slot stays on 7 / 8 for a second, or a channel plays alone for a second: a
+  snapshot of Roland's 12 voice slots (raw, 32 B each) and our 12 POL tags, with its tick. File 1,136 B.
+- Space for it in the diagnostics build (owner's choices, 2026-12-09): the settings counters off (DIAG_SETTINGS=1
+  builds them; run_tests.sh tests both ways), the forward card-read counter counts failures only, and two new code
+  pieces: the effects driver's unreferenced functions at 0x0C0AA5F0..0x0C0AA793 (three, 420 B) and
+  0x0C0AA7A8..0x0C0AA7BF (one, 24 B), read and proved like step 2's (no branch, load, pointer, fall-in; the dead-code
+  proof now also checks position-independent calls: 108 in the image, none into them). Their pools lie after them,
+  shared with live code, untouched; the function between them (0x0C0AA794) is live. DIAG_MOVES moves 232 B of
+  existing code. The default build: the same file.
+
+| Build (commit 7f2ac93) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| default | `4e4747cf12902ff4139f872aff5d2548` | `eab8a03e8def74fc1b9e28782c0872f92815012dccaebe9995c5de69d5e1b279` (= baseline) | 16,799 |
+| `DIAG=1` (identity 7f2ac93) | `bfee25c081f09dd41148261c21eeddb3` | `6c3f856ab26afea9612b37690c1fe1bc9bae825c593a406e78debbe547449e22` | 18,154 |
+
+- Heap RAM in the diagnostics build: 3,696 of 4,096 B.
+- To check on hardware: as before, plus reverse POL chords (8..12 notes, octave +2, a long stereo source, GATE and LOOP
+  on) until a note sticks. Then, before anything else, press a mono pad of a non-chromatic bank (does it play? does the
+  stuck note stop?); then free the unit as before (chromatic menu, CTRL 2 OFF) and leave 4 s of silence, so DIAG.BIN
+  is written with the snapshot (nothing is written while anything sounds).
+
+### Diagnostics: third hardware run (build 7f2ac93, format 2; owner, 2026-12-12)
+- The stuck note did not happen. 120 s, 5 intervals, 61 s sounding: queue max 18, 86 passes with more than 16 waiting
+  (reverse POL chords again), speed x channels max 36.8, 2,694 turn breaks, no card-read failure, no DIAG.BIN write
+  failure.
+- The new watch on a healthy run: no lone channel at all; slots on the stopping / waiting lists seen once (10 at
+  once, in interval #3, gone within one tick: a mass stop passing through); no snapshot. So under the same heavy load
+  Roland's lists empty within a tick and stereo voices keep both channels: the stuck state is not a routine
+  transient, and the recorder will show it when it happens.
+
+### Stuck POL note: Roland's voice bookkeeping, traced (read only; 2026-12-12)
+Read in the official image, for the cause of the stuck note. Not found yet; what is established:
+- Tasks: every note (press, release) and every block is made by the sample task. Interval #12 made 142 blocks, so
+  the task was running: the releases either came and matched nothing, or the voice and its slots disagreed.
+- Lists (0x0CCB7ABC + 8 n: head, count) are circular, linked at the tail (0x0C084394), unlinked by 0x0C084354. The
+  tables at 0x0C0F4B1D.. are all {3, -1}: stop by pad 0x0C084400, steal 0x0C0846E0 and the one-voice stops walk list 3
+  only. Slot +8 ("partner") is only ever written 0 in 1.07.
+- A voice object is stopped only through its first-channel slot (+22 == 0): Roland's stop by pad, its one-voice stops
+  (0x0C084B9C / 0x0C084C9C), its steal, and our chr_vstop all call 0x0C0940EC only there. A voice whose first-channel
+  slot is not on list 3 cannot be stopped by any of them.
+- The steal takes the first slot of the oldest note in the lowest velocity band (never the newest note), then every
+  following slot in list order with the same note number (+28, counter 0x0C175310, one per allocation): it relies on a
+  voice's slots being neighbours on list 3. Only play_pad's last loop (0x0C084B1A) puts slots on list 3.
+- The allocator 0x0C084874 takes `channels` slots from the head of list 0 without looking at its count, while
+  0x0C084634 counts list 8 (waiting for the hardware) as free. With one slot on list 0 a stereo voice gets that one
+  slot twice: one slot, marked second channel (+22 = 1), its voice unreachable for every stop.
+- A slot waits on list 8 (0x0C0845B8) while the busy flag of its index (0x0CCB7AAC) is set and its hardware bit
+  (mask 0x0CCB7AA8) is still set; 0x0C084500 (7 -> 8) clears the bit at once when the flag is 0. The flag is set only
+  while two of the per-voice gain ramps run (table 0x0C131C4C, default 0x0C092B74): the 128-step fade 0x0C09364C (a stop
+  with how = 3, or player +82104 == 1) and the 1,536-step ramp 0x0C0937C4 (installed by 0x0C09382C / 0x0C09392C, the
+  sample task's command 0x0C093E94). Stops with how 0 / 1 (ours and Roland's releases) install ramps that clear it
+  (0x0C0934D0: 4,096 steps, 0x0C093550: 1,536). So list 0 can run short only in those windows: rare.
+- The voice start 0x0C093FB8 returns 0 and starts nothing when the voice's player state (player +8) is neither 0 nor
+  6 (6: stopped by 0x0C0940EC; 1: playing; 7: restart pending); play_pad ignores the result, moves the slots to list
+  3 and lights the pad: a silent note that holds channels. A slot reused while its old voice object still plays gives
+  exactly that ("pads don't respond").
+- Roland's "restart at" 0x0C0941F4 waits, sleeping a tick per round in the sample task (0x0C08F938 -> 0x0C0ED4AC), until
+  its voice's busy flag clears; rounds counted at 0x0C137900. A stop of a voice already stopped is counted at 0x0C1378FC.
+- What the report fixes: CTRL 2 OFF ends the note through Roland's stop by pad, which needs a first-channel slot of
+  the source on list 3. So the stuck voice had its first-channel slot there, its second gone (the recorder's one
+  channel), and no key release matched its tag. Open: how the second slot left, and how the key was lost.
+- The recorder's lone-channel rule (a second-channel slot without its first) does not see this state (a first without
+  its second). To add: a snapshot when chromatic mode is switched off or changed while something sounds (the owner's
+  way out), the 12 voice objects' pad and player states in the snapshot, Roland's two counters.
+- Owner (2026-12-12): the stuck POL note is parked as an edge case (seen once: 8..12 reverse POL notes at octave +2 on
+  a long stereo source, GATE and LOOP on; not reproduced in a later session). Known issue, cause open. The way out on
+  the unit: SHIFT + TIME/BPM, CTRL 2 to OFF. If it comes back: the recorder additions listed above first (snapshot at
+  chromatic off / change, voice and player states, Roland's two counters), then the report with its DIAG.BIN.
+- The reference report (owner, 2026-12-12): no separate run on the baseline layout; the first N1 run's decoded
+  DIAG.BIN of the full checklist is the reference for later test builds. (The second run holds the stuck note, the
+  third has 5 intervals.) N1 changes placement only, so its numbers stand for the baseline's.
+
+## N1: placement only (branch n1, off diagnostics at 69c29f8; step 0: investigation, nothing moved)
+Base checked: same.sh -> same (E3b), host tests pass.
+
+a. The candidates the tools still list, read:
+   - code 0x0C0F11A0..0x0C0F11BF (32 B): seven 4..8-byte "return a constant" functions beside live ones of the same
+     kind; referenced only by pool words in bdpool (ours), loaded only by bd764 / bd7c4 code (ours); after an rts/n.
+     Provable with dead_code.
+   - data 0x0C131BA8..0x0C131BCF (40 B): ten pointers to the bank letters "A".."J" (0x0C0F581C..0x0C0F582F, 2 B each),
+     the table pointed to only from the debug dump's pool (0x0C08A134, ours). The letters are pointed to only by the
+     table. Both provable with dead_data; the letters join dumpfmt (0x0C0F57F4..0x0C0F5830: 60 B). The 4 bytes at
+     0x0C0F5830 are live (0x0C08A67C points to them), so dumpfmt and dumptxt stay two blocks.
+   - data 0x0C12D220..0x0C12D2BF (160 B): a 40 B table and copies of the backup folder strings, pointed to only from
+     bdpool / bdbc8 (ours); the backup code uses its own copies (0x0C12D2D0..). Provable with dead_data.
+   - data 0x0C120D0B..0x0C120E11 (263 B): left out. Its only "pointer" is two bytes inside fxtab's tables that happen
+     to read as an odd address; no object boundary there.
+b. What can run before the card update check (the rule "nothing early moves into a new area", as a list):
+   - the tick task (not gated by the start task's event 0x8000): tick_stub, then chop_tick up to its `if (!CURPAGE)`
+     guard (a compare and a byte store); everything chop_tick calls runs past the guard;
+   - the MIDI receive task (entry 0x0C0F2810: sets up, then waits for MIDI events, never for 0x8000): gate_stub ->
+     chr_gate and what it calls;
+   - any task opening a file, the updater possibly: isopen_stub -> chop_isopen;
+   - the PAD_INFO save's table check (reval_stub -> chop_repoint): the save can run from the tick task's auto-save,
+     which tick_stub calls before chop_tick's guard.
+   - Not early: load_stub (the PAD_INFO load is a command of the sample task's command switch 0x0C08F518; the start
+     task's post of it, 0x0C0F16B4, is only acted on by the sample task, which waits for 0x8000); the note path, card
+     reads, fills and voice starts (sample task); copy / exchange / delete / MARK (file and sample tasks); pages (UI).
+c. Call graph of our code (default build): UI task only 3,144 B (mute_page_event 532, chr_knob 392, pan_event 308,
+   vari_event 216, chr_open 192, vari_display 188, vari_ev 148, chr_menu_ev 148, chop_confirm 136, chr_playmask 128,
+   chr_menu 108, chr_used 92, pan_show 84, chr_padkey 80, pan_pos 72, chr_free 72, chr_holdget 64, pan_led 60,
+   pan_open 52, mute_close 40, chr_off 32); the tick past its guard only: chop_valid 208. chr_playmask stays (Roland
+   calls it through a patched literal: moving it changes a patch site). So ~3.2 KB may go into the data blocks.
+d. Free today (default build): 4,516 B; largest pieces fxtab 2,148, dumptxt 500, aa5f0 420, be258 308, 192, 140 B.
+e. Executing from the data blocks, what the build must change (none of it changes a byte of the image by itself):
+   their region attributes r -> rx; their sections in the instruction allow-list's disassembly and in the
+   changed-byte audit; the "NEW pieces keep their stock bytes" check skips pieces that hold sections; the pieces'
+   dead_data proof stays (it is on the stock image and on what lies outside our areas, which N1 doesn't touch).
+f. The diagnostics build on N1's layout: the UI code leaving the old areas frees ~3 KB there; the recorder (1,278 B)
+   and its moves fit with room to spare.
+
+### N1, step 1: built (commits 36450d6 .. 90f5127; untested on hardware)
+- Small pieces added (step 0 a): f11a0 (code), dumpabc + tab131 (the bank letters and their table), bkstr. Free
+  4,516 -> 4,768 B.
+- The data pieces may hold code (rx), and FILL overwrites a data piece whole: dumptxt and fxtab, 0x00 where no code
+  lies, so every byte of the effects tables is tested.
+- The placement packer in build.py replaces DIAG_MOVES (DEVELOPMENT.md, "Placement"): compile, pack, link. The build
+  checks the packer's layout against the linker's to the byte.
+- N1's layout (REQUESTS), UI-task code only, 2,604 B:
+  - into the dump's texts (500 of 500 B): chr_knob, chr_menu;
+  - into the effects tables (2,104 of 2,148 B): mute_page_event, pan_event, vari_event, chr_open, chop_pend,
+    chr_menu_ev, chr_page_refresh, chr_used, pan_show, chr_padkey, chr_holdget, mute_page_refresh, chr_off.
+  - Areas emptied: chrd, led, mutea, chopm, chopw, polx1, chrs.
+- Corrections to step 0:
+  - c: four more functions are UI-only. chr_page_refresh, chop_pend, mute_show and mute_page_refresh are reached only
+    from the refresh stub and the mute menu's events. The earlier graph counted a stub's branch into another stub's
+    shared tail as a call.
+  - c: what lies before a stub or a pinned function in its section can't move in the default build (the section's
+    items follow one another). The first table (4794df2) moved six UI functions out of the vtable block. That shifted
+    the fill stub (a patch site's value), chop_repoint and chr_page. c5d9a86 fixed it: the packer refuses such a move.
+    Hence chop_valid, mute_show, pan_pos, chr_free, pan_open, mute_close, vari_display and vari_ev stay.
+  - f: bd764_m stays pinned in diagnostics builds too. Unpinned, it started .polh (chop_isopen) at the new piece
+    bd764; the earlier diagnostics builds had it there.
+- New checks, each shown failing once:
+
+  | Check | Shown failing by |
+  |---|---|
+  | object files = E3b's (src/tools/baseline.json) | -O1 added: extra.o |
+  | pinned functions at E3b's addresses | pan_channels requested into aa5f0 |
+  | patch sites = E3b's | fill stub swapped with chr_fillbrk: 0x0C09511C |
+  | no early function in a new piece (both builds) | the diagnostics build before the bd764_m fix: chop_isopen |
+
+  The first three apply to the default build. Also: a request that would shift a fixed item
+  (REQUESTS: chop_valid -> fxtab).
+- same.sh: "N1 unconfirmed (no baseline until the hardware OK)" with the default build's hash.
+
+| Build (commit 90f5127) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| N1 default | `79acd834f330405b8021777f4323e7ec` | `44a6a0d87104024ec009ff885e1e84e7ee480e796e7ce099a818f0638c6b5c55` | 16,845 |
+| N1 `DIAG=1` (identity 90f5127) | `cb79c55b7f35f5347da460245f2206a1` | `c3fcbfdcffa178ad393edbd5b209479625a50b5aea038c1f41a8112cbef6a971` | 18,191 |
+
+- Free per area, default build, E3b -> N1 (others unchanged): polx1_m 192 -> 492, chopw_m 12 -> 260, chrs_m 0 -> 92,
+  led 12 -> 404, chopm_m 0 -> 204, chrd 48 -> 768, mutee_m 4 -> 52, muted_m 28 -> 336, pand_m 200 -> 492,
+  dumptxt 500 -> 0, fxtab 2,148 -> 44. Total 4,768 B both.
+- Largest free pieces:
+  - E3b: 2,148, 500, 420, 308, 192, 160, 140, 128 B;
+  - N1: 768 (chrd, 0x0C0CE0A0), 420 (aa5f0), 404 (led), 348 (0x0C0BD85C), 336 (0x0C0CF1B4), 308 (be258), 292
+    (0x0C0CF378), 220 B.
+  - The envelope's 700..1,000 B: chrd alone, or two of the others.
+- The diagnostics build on N1: the recorder (1,280 B) fits. The packer moves 3 functions of ours, 252 B: vari_ev and
+  chop_reset into polt, chop_fits into be404. Nothing goes into a data piece. Free after: 3,388 B (largest 768, 492,
+  480, 420, 404 B). Heap RAM: 3,696 of 4,096 B.
+
+#### N1 hardware checklist (for the owner; the result goes here)
+Keep a backup of the card and the E3b file at hand.
+
+On the N1 default build (out/n1/sp404sx_up.bin):
+1. Boot. The version screen is unchanged. An update file is still taken: put E3b's file on the card and install it,
+   then N1's again.
+2. A full regression as for poly's A0:
+   - varispeed (CTRL 3, PTN);
+   - the chromatic menu and keys (MON and POL);
+   - mute groups and the mute menu;
+   - pan;
+   - chop mode (chop, re-slice, off);
+   - settings saved and loaded across a power cycle;
+   - copy / exchange / delete;
+   - a pattern;
+   - resampling.
+   Most of the moved code is the menus' event and display code (the mute menu, the chromatic menu and knob, pan's
+   page, the varispeed page): open each menu, turn its knobs, change and leave.
+3. Every effect against E3b: the five effect buttons and MFX 1..24, each with its three knobs across their range. This
+   is the test of the effects tables block.
+4. The dump's texts block: nothing to test there beyond the chromatic knob and menu, which now run from it.
+
+On the N1 DIAG=1 build (out/n1-diag/sp404sx_up.bin, identity 90f5127):
+5. The diagnostics checklist: one test per interval, at least 4 s of silence between. Its decoded DIAG.BIN is the
+   reference report for every later test build.
+6. By ear: the same as the default build.
+
+If an effect sounds wrong, stop and note which one and how. The fallback is N1b: the same build without the effects
+tables block. If the stuck reverse POL note happens (a known issue, not N1's), note it and carry on.
+
+#### N1 on hardware: the default build (owner, 2026-12-14)
+- Everything works: boot, the update file, the regression, every effect. N1 is the default build's baseline now
+  (same.sh: SHA-256 44a6a0d87104024e...).
+- One observation, not N1's: a loop sample with varispeed on PTN speeds up and slows down while MARK edits its
+  points. Moving a mark re-estimates the sample's original BPM from the marked length, and PTN follows it (the v2.00
+  decision "PTN and mark edits", unchanged; N1 moved no varispeed arithmetic, its object files are E3b's).
+- The N1 DIAG=1 run (build 90f5127, format 2; owner, 2026-12-14): THE REFERENCE REPORT for later test builds.
+  - 268 s since power-on, 13 intervals, 112.1 s sounding, written 9 times, no write failure.
+  - Load: 1,971 blocks, 1,833 passes; queue max 9 (interval #2: 11 voices, speed x channels 57.28, the run's heaviest);
+    467 passes with more than 1 waiting, 68 with more than 4, none with more than 16; 709 turn breaks.
+  - Rare paths: no card-read failure (forward, reverse, POL cache); 13 POL notes restarted at their own pitch.
+  - Voices: no slot on the stopping / waiting lists, no lone channel, no snapshot.
+  - Interval #13 (24 blocks, 0.0 s): a sound shorter than one 100 ms tick. Blocks open an interval when a voice
+    exists, but sounding time counts only the ticks that see something playing.

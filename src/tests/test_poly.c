@@ -1,4 +1,4 @@
-/* Host test: chromatic POL banks (test build B: polyphony from the panel pads). vari.c is compiled for the PC against
+/* Host test: chromatic POL banks (test build B: polyphony from the panel pads). extra.c is compiled for the PC against
    a model of Roland's voice slots as traced in docs/DEV_NOTES.md ("Chromatic poly"): 12 hardware channels in 32-byte
    slots kept in lists (0 free, 3 playing, 7 stopping, 8 waiting for the hardware), a stereo pad taking two, play_pad
    (stop the pad's voices, a loop pad pressed again only stops, then allocate, stealing when full, and start), its
@@ -181,7 +181,7 @@ static void m_evset(int task, int bits) { evsets++; evtask = task; evbits = bits
 #define R_EVSET   m_evset
 #define VOICES    ((unsigned char *)voiceobj)
 #define CURV      (&curv)
-#include "vari.c"
+#include "extra.c"
 #include "ratio.c"
 static unsigned mock_ratio_now(int pad) { return chr_ratio(pad, pad_ratio(pad)); }
 
