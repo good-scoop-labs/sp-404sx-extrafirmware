@@ -2137,4 +2137,11 @@ tables block. If the stuck reverse POL note happens (a known issue, not N1's), n
 - One observation, not N1's: a loop sample with varispeed on PTN speeds up and slows down while MARK edits its
   points. Moving a mark re-estimates the sample's original BPM from the marked length, and PTN follows it (the v2.00
   decision "PTN and mark edits", unchanged; N1 moved no varispeed arithmetic, its object files are E3b's).
-- The N1 DIAG=1 run (the reference report): pending.
+- The N1 DIAG=1 run (build 90f5127, format 2; owner, 2026-12-14): THE REFERENCE REPORT for later test builds.
+  - 268 s since power-on, 13 intervals, 112.1 s sounding, written 9 times, no write failure.
+  - Load: 1,971 blocks, 1,833 passes; queue max 9 (interval #2: 11 voices, speed x channels 57.28, the run's heaviest);
+    467 passes with more than 1 waiting, 68 with more than 4, none with more than 16; 709 turn breaks.
+  - Rare paths: no card-read failure (forward, reverse, POL cache); 13 POL notes restarted at their own pitch.
+  - Voices: no slot on the stopping / waiting lists, no lone channel, no snapshot.
+  - Interval #13 (24 blocks, 0.0 s): a sound shorter than one 100 ms tick. Blocks open an interval when a voice
+    exists, but sounding time counts only the ticks that see something playing.
