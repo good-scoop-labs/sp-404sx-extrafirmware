@@ -110,7 +110,7 @@ docs/patcher-core.js          patch logic shared by the page and the Node check
 docs/extrafirmware-patch.js   release patch data (generated)
 src/firmware/                 extra.c (the one C file compiled: includes the rest in order), roland.h (Roland's
                               addresses and ids), stubs.S (entry stubs), gen_ratio.py (knob table)
-src/firmware/core/            tick.c, store.c (settings files), voice.c, audio.c (fills, resampler, pan gain),
+src/firmware/core/            tick.c, store.c (the settings table: files, load, save, copy / exchange), voice.c, audio.c (fills, resampler, pan gain),
                               pages.c (hooked page entries), ui.c
 src/firmware/feat/            vari, chroma, poly, mute, pan, chop (.c; their state in .h)
 build/                        build products: link.ld (from build.py's AREAS / PLACEMENT), objects, extra.elf, ratio.c, ...
@@ -124,7 +124,7 @@ src/tools/deadclosure.py      research: Roland code left with no reference by ou
 src/tools/deaddata.py         research: read-only data that only reclaimed code pointed to (on the official file)
 src/tools/placement_poc.py    research: rebuilds the code with placement from a table and compares every section
 src/tools/diag.py             decodes DIAG.BIN, the diagnostics build's recorder file
-src/tools/baseline.json       the last build confirmed on hardware (E3b): object hashes, pinned addresses, patch sites
+src/tools/baseline.json       the last build confirmed on hardware (N1): fixed items' addresses, patch sites, audio bytes
 src/tools/same.sh             restructure check: rebuilds and compares with the recorded hashes ("same" or a list;
                               "unconfirmed" while a build has no confirmed baseline)
 src/tests/                    host tests for the C code (run_tests.sh)
@@ -173,10 +173,18 @@ objects: it makes the moves listed in `REQUESTS` (function: piece), places what 
 in `DIAG=1` builds), lets a piece that overflows give up its smallest movable function, and puts what has no home
 into the fullest piece that takes it; then it links. Never moved: the stub and data sections, the audio path, the
 function Roland calls through a patched literal and the functions that can run before the card update check
-(`PIN_AUDIO`, `chr_playmask`, `EARLY`); in the default build they keep their addresses. A read-only data piece only
-takes `UI_CODE`, and only by `REQUESTS`. The build prints every move and the free space, checks that the packer's
-layout is the linker's, and checks the default build's object files, pinned functions and patch sites against the
-last build confirmed on hardware (`src/tools/baseline.json`, written from E3b for N1).
+(`PIN_AUDIO`, `chr_playmask`, `EARLY`). In the default build they and every stub section keep their addresses in the
+last build confirmed on hardware (`src/tools/baseline.json`, written from N1): an anchor (`. = offset;`) before each puts
+it there, so what precedes it may shrink (a gap, which the build reports) or must give up a function. A read-only data
+piece only takes `UI_CODE`, and only by `REQUESTS`; data may go into a code section (the instruction check skips it).
+The build prints every move, the free space and the gaps, checks that the packer's layout is the linker's, and checks
+the default build's pinned functions, patch sites and audio functions' bytes against the baseline. A function
+`PLACEMENT` names but no object has stops the build.
+
+Settings (core/store.c): one row per file in `st_rows` (path, table, unsaved-change timer, magic, size, per-pad
+stride, range). `st_file` reads and checks or writes a row's file, `st_tick` loads every row after Roland's PAD_INFO
+load and writes each row 1 s after its table changed, `st_xop` moves the per-pad rows' values on copy / exchange.
+`src/tests/test_store.c` checks the files written, byte for byte and tick for tick, against `store_expected.txt`.
 
 Diagnostics build (test builds only, never a release): `DIAG=1 python3 src/tools/build.py official/sp404sx_up.bin -o
 out/diag/sp404sx_up.bin` adds a recorder that writes `/ROLAND/SP-404SX/DIAG.BIN` (queue depth, voices, rare paths, in
