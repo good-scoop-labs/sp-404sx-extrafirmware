@@ -17,6 +17,12 @@ for t in test_ui test_resampler test_persist test_chroma test_stream test_mute t
   "$OUT/$t" > "$OUT/$t.log" || { cat "$OUT/$t.log"; echo "FAILED: $t"; exit 1; }
   tail -1 "$OUT/$t.log"
 done
+# the settings files, byte for byte and tick for tick, as N1 wrote them (store_expected.txt)
+$CC -O1 -w $SAN -I"$FW" -I"$B" -o "$OUT/test_store" test_store.c -lm
+printf '%-16s ' test_store
+"$OUT/test_store" "$OUT/store.log" > "$OUT/test_store.log" || { cat "$OUT/test_store.log"; echo "FAILED: test_store"; exit 1; }
+diff store_expected.txt "$OUT/store.log" > "$OUT/store.diff" || { cat "$OUT/store.diff"; echo "FAILED: test_store (the files written differ from N1's)"; exit 1; }
+echo "$(tail -1 "$OUT/test_store.log"); files as N1 wrote them"
 # the diagnostics recorder (DIAG=1 builds): its test, its file image decoded by src/tools/diag.py as expected, a file
 # of another format refused; and without DIAG not one byte of it (no diag symbol in an object built without it)
 $CC -O1 -w $SAN -DDIAG=1 -I"$FW" -I"$B" -o "$OUT/test_diag" test_diag.c -lm
