@@ -60,6 +60,7 @@ static const struct srow st_rows[ST_ROWS] SECT(".rodata.st") = {
     { mute_path, (u32 *)&mute_st, &mute_st.dirty, MUTE_MAGIC, TAB_HEAD, 1, 0, 10 },
     { pan_path, (u32 *)&pan_tab, &pan_tab.dirty, PAN_MAGIC, TAB_HEAD, 1, -50, 50 } };
 #define ST_VAL(r, pad) ((s8 *)(r)->tab + 4 + (pad) * (r)->stride)
+#define ST_PADROW(k) (&st_rows[(k) + ((k) > 0)])    /* the per-pad settings, k: 0 speed, 1 mute group, 2 pan */
 /* One row's file: read (write = 0) and checked as its row says, or written. Either way its table is then unchanged. */
 NOINLINE static void st_file(const struct srow *r, int write) {
     unsigned char fp[120];
@@ -156,32 +157,22 @@ NOINLINE int mute_tick(int ret, int ms) {
 /* Roland's pad copy (exch = 0) and exchange (1) workers (xcopy_stub / xexch_stub), run by its file task with the
    pads in params 60 (source) and 61 (destination); 0 = done. Speed, mute group and pan move with the sample
    explicitly: the fingerprints can't tell identical samples apart (a copy exchanged with its source, a copy over
-   another copy). They are read before the job, as a tick may run on the half-done PAD_INFO meanwhile. */
-NOINLINE static void vari_xset(int pad, int pos) {
-    vari_tab.e[pad].pos = (s8)pos;
-    vari_tab.e[pad].fp = pad_fp(pad);
-    vari_dirty_ms = 1;
-}
+   another copy). They are read before the job, as a tick may run on the half-done PAD_INFO meanwhile. The speed's
+   fingerprint is set at once (resync must not take it for a sample that changed). */
 NOINLINE int vari_xop(int (*fn)(void), int exch) {
-    int p[2], i, r;
-    s8 s[2], grp[2], pan[2];
+    int p[2], i, k, r;
+    s8 s[2][3];
     for (i = 0; i < 2; i++) {
         p[i] = R_GET(60 + i, -1);
         if ((unsigned)p[i] >= 120) return fn();
-        s[i] = vari_tab.e[p[i]].pos;
-        grp[i] = (s8)mute_st.g[p[i]];
-        pan[i] = pan_tab.v[p[i]];
+        for (k = 0; k < 3; k++) s[i][k] = *ST_VAL(ST_PADROW(k), p[i]);
     }
     r = fn();
-    if (!(r & 0xFF)) {
+    if (!(r & 0xFF))
         for (i = !exch; i < 2; i++) {
-            vari_xset(p[i], s[i ^ 1]);
-            mute_st.g[p[i]] = (unsigned char)grp[i ^ 1];
-            pan_tab.v[p[i]] = pan[i ^ 1];
+            for (k = 0; k < 3; k++) { *ST_VAL(ST_PADROW(k), p[i]) = s[i ^ 1][k]; *ST_PADROW(k)->dirty = 1; }
+            vari_tab.e[p[i]].fp = pad_fp(p[i]);
         }
-        mute_st.dirty = 1;
-        pan_tab.dirty = 1;
-    }
     return r;
 }
 #define mute_xop vari_xop                           /* its name in the mute group builds */

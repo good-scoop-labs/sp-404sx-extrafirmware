@@ -203,16 +203,15 @@ NOINLINE int chop_shut(int pad) {
 /* ---- the slices (sample task) */
 /* Speed (0), mute group (1) and pan (2) of n pads from `first`: read into v, or written from it. */
 NOINLINE static void chop_tabs(int put, s8 (*v)[12], int first, int n) {
-    int i;
-    for (i = 0; i < n; i++) {
-        int p = first + i;
-        if (put) {
-            vari_tab.e[p].pos = v[0][i]; mute_st.g[p] = (unsigned char)v[1][i]; pan_tab.v[p] = v[2][i];
-        } else {
-            v[0][i] = vari_tab.e[p].pos; v[1][i] = (s8)mute_st.g[p]; v[2][i] = pan_tab.v[p];
+    int i, k;
+    for (k = 0; k < 3; k++) {                       /* (the settings table's per-pad rows, core/store.c) */
+        const struct srow *r = ST_PADROW(k);
+        for (i = 0; i < n; i++) {
+            s8 *x = ST_VAL(r, first + i);
+            if (put) *x = v[k][i]; else v[k][i] = *x;
         }
+        if (put) *r->dirty = 1;
     }
-    if (put) { vari_dirty_ms = 1; mute_st.dirty = 1; pan_tab.dirty = 1; }
 }
 /* Cut the source's sample, between its start and end points, into n equal slices: sh[i] = its entry with the
    slice's points (multiples of 4 bytes from the start point, the last one ending on the end point), LOOP off, GATE
