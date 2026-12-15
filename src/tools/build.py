@@ -55,8 +55,9 @@ CAVE, CAVE_END = 0x0C080400, 0x0C080800
 DUMP, DUMP_END = 0x0C089EF4, 0x0C08A360
 SRC = os.path.join(HERE, '..', 'firmware')                 # the source
 BUILD = os.path.join(HERE, '..', '..', 'build')            # build products (gitignored)
-# The E3b build, for N1 (placement only): its object files' SHA-256, where the pinned functions sit, the value each
-# patch site gets. Written once from E3b; the default build is checked against it.
+# The last build confirmed on hardware (N1; E3b before it): where its fixed items sit (the packer anchors them there),
+# its pinned functions, the value each patch site gets, the audio path's bytes. Written once from that build; the
+# default build is checked against it.
 BASELINE = json.load(open(os.path.join(HERE, 'baseline.json')))
 VT_SLOT, VT_OLD = 0x0C12F414, 0x0C0CC078
 DISP = 0x0C0CB5D4
@@ -818,9 +819,9 @@ PLACEMENT = (
 # by a depth-first search. Deterministic: the same objects give the same placement.
 # Never moved (PINNED): every "."-section (the stubs, data); the audio path (the functions of the #pragma GCC optimize
 # regions, the POL glue); chr_playmask (Roland calls it through a patched literal); EARLY, what can run before the card
-# update check (DEV_NOTES "N1" b). In the default build they keep their addresses too: nothing leaves a section where
-# a stub section or a PINNED function follows it (a section's items lie one after another). The packer itself never
-# puts anything into a data piece: only REQUESTS do, and only UI_CODE (code of the UI task, or of the tick past its
+# update check (DEV_NOTES "N1" b). In the default build every fixed item (those, and every stub section) also keeps its
+# address in the baseline: an anchor (a linker statement) before it puts it there; what precedes it may shrink (a gap)
+# or must give up a function (N2). The packer itself never puts anything into a data piece: only REQUESTS do, and only UI_CODE (code of the UI task, or of the tick past its
 # guard: if a table there were live, an effect sounds wrong, no note path fails).
 PIN_AUDIO = ('run.constprop.0.isra.0', 'vari_fill', 'stream_refill', 'pan_fill', 'pan_channels', 'pad_fp', 'chr_rseek',
              '.text.polfind', '.text.polstop', '.text.polstart')
@@ -846,7 +847,8 @@ REQUESTS = {**dict.fromkeys(('chr_knob', 'chr_menu'), 'dumptxt'),
 DATA_PIECES = frozenset(n for n, lo, hi, k, _ in NEW if k == 'rodata')
 DATA_SECS = frozenset({'.wsp', '.vtdata', '.chopram (NOLOAD)', *('.' + n for n in CHR_DATA)})   # no code goes in these
 assert all(it in UI_CODE for it, pc in REQUESTS.items() if pc in DATA_PIECES), 'only UI code into a data piece'
-NEW_USED, MOVES = (), ()                                 # NEW pieces holding sections, what moved (set by the packer)
+NEW_USED, MOVES, ITEMS, GAPS = (), (), {}, 0             # set by the packer: NEW pieces holding sections, what moved,
+                                                         # each item's (start, end), the bytes the anchors leave free
 # Read-only data pieces overwritten whole (N1, owner 2026-12-12): the bytes their sections don't cover become FILL_BYTE,
 # so the hardware checklist tests every byte (if a table were live, what reads it gets zeros: an effect sounds wrong).
 FILL, FILL_BYTE = ('dumptxt', 'fxtab'), 0x00
@@ -888,19 +890,32 @@ def link_ld():
 
 def _al(x, a): return (x + a - 1) & -a
 
-def _layout(placement, ins, claim):
+ANCHOR = '. = 0x%x;'                                    # (an item's offset in its section: see the packer)
+def _anchor(it): return int(it[4:-1], 16) if it.startswith('. = 0x') else None
+
+def _layout(placement, ins, claim, items=None, anchors=None):
     """Each section's (start, end) as the linker lays them out (link_ld's script; ins: the input sections, claim: the
-    inputs each item takes)."""
+    inputs each item takes). items: filled with each item's (start, end). anchors: with each anchor's room
+    ((section, index): the gap it leaves, negative if what precedes it is too long: the linker would refuse)."""
     pins, cur, out = _pins(placement), {}, {}
     area_lo = {a: lo for a, lo, *_ in AREAS}
-    for sec, pc, items in placement:
+    for sec, pc, its in placement:
         a = AREA_OF[pc]
-        al = max([ins[i][2] for it in items for i in claim.get(it, ())] or [1])
+        al = max([ins[i][2] for it in its for i in claim.get(it, ())] or [1])
         x = s = pins[sec] if pins[sec] is not None else _al(cur.get(a, area_lo[a]), al)
-        for it in items:
+        for k, it in enumerate(its):
             if it == A4: x = _al(x, 4)
-            for i in claim.get(it, ()): x = _al(x, ins[i][2]) + ins[i][1]
-        if not items or not items[-1].endswith(';'): x = _al(x, 4)
+            off = _anchor(it)
+            if off is not None:
+                if anchors is not None: anchors[(sec, k)] = s + off - x
+                x = max(x, s + off)
+            first = None
+            for i in claim.get(it, ()):
+                x = _al(x, ins[i][2])
+                if first is None: first = x
+                x += ins[i][1]
+            if items is not None and first is not None: items[it] = (first, x)
+        if not its or not its[-1].endswith(';'): x = _al(x, 4)
         cur[a], out[sec] = x, (s, x)
     return out
 
@@ -918,9 +933,10 @@ def free_pieces(placement, lay):
     return out
 
 def pack(ins):
-    """The placement the build links (the packer, above): (placement, moves, layout). ins: every allocated input section
-    of the objects in link order, (name, size, alignment). moves: (item, size, from section or None, to section).
-    layout: each section's (start, end) as the packer computed it (the build compares it with the linker's)."""
+    """The placement the build links (the packer, above): (placement, moves, layout, items, gaps). ins: every allocated
+    input section of the objects in link order, (name, size, alignment). moves: (item, size, from section or None, to
+    section). layout: each section's (start, end) as the packer computed it (the build compares it with the linker's).
+    items: each item's (start, end). gaps: the bytes the anchors leave free inside sections."""
     secs = [(sec, pc, list(items)) for sec, pc, items in PLACEMENT]
     left, claim = list(range(len(ins))), {}                # the inputs each item takes: its pattern's first match
     def take(it):
@@ -948,9 +964,28 @@ def pack(ins):
         return span[u][1] - max([lay[s[0]][1] for s in secs_of(u)] or [span[u][0]])
     moves = []
     fixed = lambda x: x in PINNED or x == '.entry' or x.startswith('.text.')      # (a stub section: a hook's target)
-    def stays(it):                       # default build: leaving would shift something fixed that follows it
-        s = next(s for s in secs if it in s[2])
-        return not DIAG and any(fixed(x) for x in s[2][s[2].index(it) + 1:])
+    if not DIAG:                                           # the default build: every fixed item at its baseline address
+        base, pins, seen = BASELINE.get('fixed', {}), _pins(secs), set()
+        for sec, pc, its in secs:
+            start = pins[sec] if pins[sec] is not None else None if AREA_OF[pc] in seen else span[AREA_OF[pc]][0]
+            seen.add(AREA_OF[pc])
+            for it in [x for x in its if fixed(x) and x in base]:
+                assert start is not None, f'{it}: anchored in {sec}, whose start is not fixed'
+                its.insert(its.index(it), ANCHOR % (int(base[it], 16) - start))
+    movable = lambda it: not it.startswith('.') and not it.endswith(';') and it not in PINNED and it not in REQUESTS
+    def trouble(u):                                        # (bytes too many, the items that may leave to fix it) or None
+        anch = {}
+        lay = _layout(secs, ins, claim, anchors=anch)
+        for s in secs_of(u):
+            prev = 0
+            for k, it in enumerate(s[2]):
+                if (s[0], k) in anch:
+                    if anch[(s[0], k)] < 0: return -anch[(s[0], k)], [x for x in s[2][prev:k] if movable(x)]
+                    prev = k
+        over = max([lay[s[0]][1] for s in secs_of(u)] or [span[u][0]]) - span[u][1]
+        if over <= 0: return None
+        tail = lambda s: max([k for k in range(len(s[2])) if (s[0], k) in anch] or [0])   # after its last anchor
+        return over, [x for s in secs_of(u) for x in s[2][tail(s):] if movable(x)]
     def remove(it):
         s = next(s for s in secs if it in s[2])
         s[2].remove(it)
@@ -968,17 +1003,16 @@ def pack(ins):
         while k and s[2][k - 1].endswith(';'): k -= 1
         s[2].insert(k, it)
     for it, pc in sorted(REQUESTS.items()):                # the requested moves
-        assert it in claim and pc in PIECE and not fixed(it) and not stays(it), f'REQUESTS: {it} -> {pc}'
+        assert it in claim and pc in PIECE and not fixed(it), f'REQUESTS: {it} -> {pc}'
         old = remove(it)
         ss = [s for s in secs if s[1] == pc and (s[0] not in DATA_SECS) == (not it.startswith('.'))]
         s = ss[-1] if ss else ('.' + pc, pc, [])
         add(s, it); moves.append((it, size(it), old, s[0]))
-    for u in units:                                        # overflowing units give up functions
-        while free(u) < 0:
-            mov = sorted((size(it), it) for s in secs_of(u) for it in s[2] if not it.startswith('.')
-                         and not it.endswith(';') and it not in PINNED and it not in REQUESTS and not stays(it))
-            assert mov, f'{u} overflows by {-free(u)} B and has nothing it may give up'
-            over = -free(u)
+    for u in units:                                        # overflowing units (or anchors) give up functions
+        while trouble(u):
+            over, cand = trouble(u)
+            mov = sorted((size(it), it) for it in cand)
+            assert mov, f'{u}: {over} B too many and nothing it may give up'
             it = next((it for n, it in mov if n >= over), mov[-1][1])
             moves.append((it, size(it), remove(it), None)); homeless.append(it)
     homeless.sort(key=lambda it: (-size(it), it))
@@ -1000,7 +1034,10 @@ def pack(ins):
     moved = {m[0] for m in moves}
     moves = [(it, n, old, where[it]) for it, n, old, _ in moves] + \
             [(it, size(it), None, where[it]) for it in homeless if it not in moved]
-    return tuple((sec, pc, tuple(items)) for sec, pc, items in secs), moves, _layout(secs, ins, claim)
+    items, anch = {}, {}
+    lay = _layout(secs, ins, claim, items, anch)
+    assert all(g >= 0 for g in anch.values()), 'an anchor the packer could not keep'
+    return tuple((sec, pc, tuple(its)) for sec, pc, its in secs), moves, lay, items, sum(anch.values())
 CF = '-m4-nofpu -mb -Os -ffreestanding -fno-pic -fno-builtin -nostdlib -fno-asynchronous-unwind-tables -fno-jump-tables'.split()
 # Size flags (chromatic poly build B: the code space ran out): no tail calls (each one copied a whole epilogue), no
 # loop-invariant motion / loop header copying / code hoisting / if-conversion. They change only how the code is laid
@@ -1027,9 +1064,6 @@ def compile_all():
     for c in (os.path.join(SRC, 'extra.c'), 'ratio.c'):
         run(['sh4-linux-gnu-gcc', *CF, *stage, '-c', c, '-o', os.path.basename(c)[:-2] + '.o'])
     run(['sh4-linux-gnu-gcc', '-mb', *stage, '-c', os.path.join(SRC, 'stubs.S'), '-o', 'stubs.o'])
-    if not DIAG:                                         # no source change: the object files are E3b's
-        for o, h in BASELINE['objects'].items():
-            assert hashlib.sha256(open(os.path.join(BUILD, o), 'rb').read()).hexdigest() == h, f'{o} is not the baseline\'s'
     ins = []                                             # every allocated input section, in link order
     for o in ('stubs.o', 'extra.o', 'ratio.o'):
         h = run(['sh4-linux-gnu-objdump', '-h', o]).splitlines()
@@ -1037,8 +1071,8 @@ def compile_all():
             f = l.split()
             if len(f) == 7 and f[0].isdigit() and int(f[2], 16) and 'ALLOC' in h[i + 1]:
                 ins.append((f[1], int(f[2], 16), 2 ** int(f[6].split('**')[1])))
-    global PLACEMENT, NEW_USED, MOVES
-    PLACEMENT, MOVES, lay = pack(ins)                    # the committed layout, as the packer adjusts it
+    global PLACEMENT, NEW_USED, MOVES, ITEMS, GAPS
+    PLACEMENT, MOVES, lay, ITEMS, GAPS = pack(ins)       # the committed layout, as the packer adjusts it
     NEW_USED = tuple(pc for _, pc, _ in PLACEMENT if pc in {n for n, *_ in NEW})
     assert all(k == 'code' or n in FILL for n, _, _, k, _ in NEW if n in NEW_USED), 'a data piece holds code but is not filled'
     # every allocated input section is in PLACEMENT (or discarded): no function lands anywhere by default
@@ -1373,10 +1407,15 @@ def build(official):
         all(syms['ram_lo'] <= syms[n] and syms[n] + syms['size'][n] <= syms['ram_hi']
             for n in ('vari_tab', 'vari_dirty_ms', 'vari_vs', 'vari_snap', 'pan_tab', 'pan_gl')), 'heap RAM layout'
     changed = apply_hooks(img, new, syms)                 # every patch site (HOOKS)
-    if not DIAG:                                         # every patch site gets what it gets in E3b
+    if not DIAG:                                         # every patch site gets what it gets in the baseline
         got = {f'{s:#010x}': f'{hook_value(h, syms):#x}' for h in HOOKS if h['to'] is not None for s in h['sites']}
         bad = sorted(s for s in {*got, *BASELINE['sites']} if got.get(s) != BASELINE['sites'].get(s))
         assert not bad, f'patch sites not as in the baseline: {bad}'
+        # the audio path: its functions' bytes as in the baseline, where they are in it (literal pools included: what
+        # they call and read hasn't moved either)
+        bad = [it for it, h in BASELINE.get('audio', {}).items() if it not in ITEMS or int(BASELINE['fixed'][it], 16) !=
+               ITEMS[it][0] or hashlib.sha256(bytes(new[ITEMS[it][0] - BASE:ITEMS[it][1] - BASE])).hexdigest() != h]
+        assert not bad, f'audio path not as in the baseline: {bad}'
     # no pointer to the dump or fill routines left anywhere except in our own code and stub literals
     for target in (DUMP, FILL_FWD, FILL_REV):
         left = [hex(BASE + i) for i in range(0, len(new) - 3, 4)
@@ -1481,6 +1520,6 @@ if __name__ == '__main__':
     print('instructions used:', ' '.join(info['seen']))
     big = sorted(info['free'], key=lambda p: (p[0] - p[1], p[0]))[:8]
     print(f"free: {sum(e - s for s, e in info['free'])} B in {len(info['free'])} pieces; the largest: " +
-          ', '.join(f'{e - s} B at {s:#x}' for s, e in big))
+          ', '.join(f'{e - s} B at {s:#x}' for s, e in big) + f"; gaps the anchors leave in sections: {GAPS} B")
     for it, n, old, to in MOVES:
         print(f'packer: {it} ({n} B) {"from " + old if old else "(not in PLACEMENT)"} -> {to}')
