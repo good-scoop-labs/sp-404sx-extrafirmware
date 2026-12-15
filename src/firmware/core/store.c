@@ -129,7 +129,7 @@ NOINLINE static int chr_check(void) {
    nothing written: each table starts unchanged, each chromatic source at its own pitch. Else: a pad whose sample
    changed since varispeed last looked (its fingerprint, which resync then updates) loses its mute group and pan; the
    speeds follow the samples; a chromatic bank whose source changed turns off; then each file due is written. */
-NOINLINE int mute_tick(int ret, int ms) {
+NOINLINE int st_tick(int ret, int ms) {
     const struct srow *r;
     int p;
     if (vari_need_load) {
@@ -159,7 +159,7 @@ NOINLINE int mute_tick(int ret, int ms) {
    explicitly: the fingerprints can't tell identical samples apart (a copy exchanged with its source, a copy over
    another copy). They are read before the job, as a tick may run on the half-done PAD_INFO meanwhile. The speed's
    fingerprint is set at once (resync must not take it for a sample that changed). */
-NOINLINE int vari_xop(int (*fn)(void), int exch) {
+NOINLINE int st_xop(int (*fn)(void), int exch) {
     int p[2], i, k, r;
     s8 s[2][3];
     for (i = 0; i < 2; i++) {
@@ -175,4 +175,3 @@ NOINLINE int vari_xop(int (*fn)(void), int exch) {
         }
     return r;
 }
-#define mute_xop vari_xop                           /* its name in the mute group builds */

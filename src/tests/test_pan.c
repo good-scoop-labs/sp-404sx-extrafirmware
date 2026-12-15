@@ -67,7 +67,7 @@ static void open_from_play(int pad){ struct event e={0,BTN_SEL,1}; mock_cur=pad;
 static int shift_btn(int id){ int r; mock_shift=1; r=btn(id); mock_shift=0; return r; }
 static int roland_pg; static int mock_pg(void *page){ roland_pg++; mock_led[LED_BPM]=2; mock_led[LED_SEL]=0; return 7; }   /* Roland's enter / refresh: LED routine's else path */
 static void setfp(int pad, unsigned end){ *(unsigned*)(padinfo+pad*32+4)=end; mock_loaded[pad]=end>512; }
-static void ticks(int n){ while(n--) mute_tick(0,100); }
+static void ticks(int n){ while(n--) st_tick(0,100); }
 static int file_of(const char*p){ for(int i=0;i<4;i++) if(!strcmp(fname[i],p) && flen[i]) return i; return -1; }
 static const char *PPATH = "/ROLAND/SP-404SX/SMPL/PAN.BIN";
 static int job_src, job_dst;
@@ -188,14 +188,14 @@ int main(){
   /* copy / exchange */
   pan_tab.v[40]=-25; pan_tab.v[60]=33; ticks(15);
   prm[60]=40; prm[61]=50; job_src=40; job_dst=50;
-  CHECK(!(vari_xop(job_copy,0)&0xFF) && pan_tab.v[50]==-25 && pan_tab.v[40]==-25, "copy: the copy gets the pan, the source keeps it");
+  CHECK(!(st_xop(job_copy,0)&0xFF) && pan_tab.v[50]==-25 && pan_tab.v[40]==-25, "copy: the copy gets the pan, the source keeps it");
   ticks(3); CHECK(pan_tab.v[50]==-25, "  and keeps it");
-  prm[60]=40; prm[61]=60; job_src=40; job_dst=60; vari_xop(job_exch,1);
+  prm[60]=40; prm[61]=60; job_src=40; job_dst=60; st_xop(job_exch,1);
   CHECK(pan_tab.v[40]==33 && pan_tab.v[60]==-25, "exchange: the pans swap");
-  pan_tab.v[50]=7; prm[60]=60; prm[61]=50; job_src=60; job_dst=50; vari_xop(job_exch,1);   /* 60 and 50: the same sample */
+  pan_tab.v[50]=7; prm[60]=60; prm[61]=50; job_src=60; job_dst=50; st_xop(job_exch,1);   /* 60 and 50: the same sample */
   CHECK(pan_tab.v[60]==7 && pan_tab.v[50]==-25, "exchange of two identical samples: pans swap too");
   prm[60]=40; prm[61]=50; int b50=pan_tab.v[50];
-  CHECK((vari_xop(job_fail,0)&0xFF) && pan_tab.v[50]==b50, "a copy that fails: nothing moves");
+  CHECK((st_xop(job_fail,0)&0xFF) && pan_tab.v[50]==b50, "a copy that fails: nothing moves");
   /* invalid files */
   ticks(15); f=file_of(PPATH); memcpy(fdata[f],"XXXX",4); vari_need_load=1; ticks(1);
   int none=1; for(int p=0;p<120;p++) if(pan_tab.v[p]) none=0;

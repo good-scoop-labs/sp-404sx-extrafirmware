@@ -71,7 +71,7 @@ static int asked=-1; static int g2(int id,int pad){ asked=pad; return id; }   /*
 int main(){
   chr_st.ram = 1;                                /* (the first tick past the UI guard has run: pads play; test_boot covers before) */
   setfp(26,40000); setfp(30,50000); setfp(13,60000); setfp(70,30000);     /* C3, C7, B2, F11 have samples */
-  mute_tick(0,100);                                          /* boot: loads (no CHROMA.BIN yet) */
+  st_tick(0,100);                                          /* boot: loads (no CHROMA.BIN yet) */
   CHECK(chr_tab.magic==CHR_MAGIC && !chr_tab.b[2].src, "boot without CHROMA.BIN: every bank off");
   /* off: everything stock */
   mock_page[0]=VT_PLAY; note(6,30); CHECK(mock_play_pad==30 && mock_attack==UNITY, "off: C7 plays itself");
@@ -275,26 +275,26 @@ int main(){
     CHECK(ok, "any stored byte: a safe speed"); }
   chr_st.cur[2]=0;
   /* saving */
-  fwrites=0; chr_st.dirty=1; mute_tick(0,600); CHECK(fwrites==0, "not written within a second of the change");
-  mute_tick(0,600); CHECK(fwrites==1 && flen[slot_of(CPATH)]==(int)sizeof chr_tab, "written 1 s after the change");
+  fwrites=0; chr_st.dirty=1; st_tick(0,600); CHECK(fwrites==0, "not written within a second of the change");
+  st_tick(0,600); CHECK(fwrites==1 && flen[slot_of(CPATH)]==(int)sizeof chr_tab, "written 1 s after the change");
   struct ctab saved=chr_tab;
-  memset(&chr_tab,0,sizeof chr_tab); vari_need_load=1; mute_tick(0,100);
+  memset(&chr_tab,0,sizeof chr_tab); vari_need_load=1; st_tick(0,100);
   CHECK(!memcmp(&chr_tab,&saved,sizeof saved), "power-on: settings come back from CHROMA.BIN");
   CHECK(chr_st.cur[2]==0, "and every source starts at its own pitch");
-  chr_tab.b[2].mode|=8; chr_st.dirty=1; mute_tick(0,600); mute_tick(0,600);
+  chr_tab.b[2].mode|=8; chr_st.dirty=1; st_tick(0,600); st_tick(0,600);
   CHECK(fdata[slot_of(CPATH)][4+4*2+2]==(2|8), "POL saved: mode bit 3 in CHROMA.BIN, same layout");
-  memset(&chr_tab,0,sizeof chr_tab); vari_need_load=1; mute_tick(0,100);
+  memset(&chr_tab,0,sizeof chr_tab); vari_need_load=1; st_tick(0,100);
   CHECK(chr_tab.b[2].src==27 && chr_tab.b[2].mode==(2|8), "  and back after power-on");
   { unsigned m; memcpy(&m,fdata[slot_of(CPATH)],4); CHECK(m==CHR_MAGIC && flen[slot_of(CPATH)]==(int)sizeof chr_tab, "  magic still CHR1, size unchanged"); }
   mock_cur=27; open_menu(27); CHECK(chr_tab.b[2].src==28 && !(chr_tab.b[2].mode&8), "another pad made the source: it starts at MON");
   edit_ev(0,40,1); chr_tab.b[2].src=27; chr_tab.b[2].fp=pad_fp(26);
-  chr_tab.b[2].mode=2; chr_st.dirty=1; mute_tick(0,600); mute_tick(0,600); saved=chr_tab;
-  setfp(13,61000); mute_tick(0,100); CHECK(!chr_tab.b[1].src && chr_st.dirty, "B2's sample replaced: bank B turns off (saved later)");
+  chr_tab.b[2].mode=2; chr_st.dirty=1; st_tick(0,600); st_tick(0,600); saved=chr_tab;
+  setfp(13,61000); st_tick(0,100); CHECK(!chr_tab.b[1].src && chr_st.dirty, "B2's sample replaced: bank B turns off (saved later)");
   setfp(13,60000);
-  fdata[slot_of(CPATH)][4+4*0]=200; vari_need_load=1; mute_tick(0,100);
+  fdata[slot_of(CPATH)][4+4*0]=200; vari_need_load=1; st_tick(0,100);
   CHECK(!chr_tab.b[0].src, "invalid entry in the file: that bank off");
   { int ok=1; srand(7); for(int i=0;i<300;i++){ unsigned char *f=fdata[slot_of(CPATH)]; for(int j=4;j<44;j++) f[j]=(unsigned char)rand();
-      vari_need_load=1; mute_tick(0,100);
+      vari_need_load=1; st_tick(0,100);
       for(int b=0;b<10;b++){ struct cbank *c=&chr_tab.b[b]; if(c->src && (c->src>120 || (c->src-1)/12!=b || c->ch>15 || ((c->mode&7)>4 || c->mode>15))) ok=0; } }
     CHECK(ok, "random file contents: only valid banks survive"); }
   memcpy(&chr_tab,&saved,sizeof saved); chr_tab.b[1].src=0;

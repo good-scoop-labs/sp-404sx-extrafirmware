@@ -188,10 +188,10 @@ int main(int argc, char **argv) {
     card_full = 1; st_file(&st_rows[ST_VARI], 1); card_full = 0;
     CHECK(diag.f.cnt[DC_SAVE_FAIL] == 2, "VARISPD.BIN save failing counted");
     { u32 ok0 = diag.f.cnt[DC_SAVE_OK]; st_file(&st_rows[ST_VARI], 1); CHECK(diag.f.cnt[DC_SAVE_OK] == ok0 + 1, "  and done"); }
-    vari_need_load = 1; mute_tick(0, 100);
+    vari_need_load = 1; st_tick(0, 100);
     CHECK(diag.f.cnt[DC_LOAD] == 1 && diag.f.cnt[DC_BAD_VARI] == 1, "a load with VARISPD.BIN missing: counted");
 #else
-    card_full = 1; st_file(&st_rows[ST_VARI], 1); card_full = 0; st_file(&st_rows[ST_VARI], 1); st_file(&st_rows[ST_CHR], 1); st_file(&st_rows[ST_CHR], 0); vari_need_load = 1; mute_tick(0, 100);
+    card_full = 1; st_file(&st_rows[ST_VARI], 1); card_full = 0; st_file(&st_rows[ST_VARI], 1); st_file(&st_rows[ST_CHR], 1); st_file(&st_rows[ST_CHR], 0); vari_need_load = 1; st_tick(0, 100);
     CHECK(!diag.f.cnt[DC_SAVE_OK] && !diag.f.cnt[DC_SAVE_FAIL] && !diag.f.cnt[DC_LOAD] && !diag.f.cnt[DC_BAD_VARI] &&
           !diag.f.cnt[DC_BAD_CHROMA], "without DIAG_SETTINGS: saves and loads not counted (their places at 0)");
 #endif

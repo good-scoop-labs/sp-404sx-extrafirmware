@@ -142,7 +142,7 @@ tick_stub:
 .Lload_orig:    .long 0x0C08A68C
 .Lneed_load:    .long vari_need_load
 .Ltick_orig:    .long 0x0C08A700
-.Lc_tick:       .long chop_tick     /* the UI guard and the heap RAM, around the settings tick (mute_tick) */
+.Lc_tick:       .long chop_tick     /* the UI guard and the heap RAM, around the settings tick (st_tick) */
         .global load_stub, tick_stub, persist_lits_end
 persist_lits_end:
 
@@ -217,7 +217,7 @@ chr_lits2:
 .Lpen_orig:     .long 0x0C0C5250
 .Lc_pref:       .long mute_page_refresh /* chr_page_refresh, then the mute menu */
 .Lpref_orig:    .long 0x0C0C53F4
-.Lc_xop:        .long chop_xop      /* not with a chopped bank's slices; then vari_xop */
+.Lc_xop:        .long chop_xop      /* not with a chopped bank's slices; then st_xop */
 .Lxcopy_orig:   .long 0x0C087A64
 .Lxexch_orig:   .long 0x0C087DEC
 chr_lits2_end:
