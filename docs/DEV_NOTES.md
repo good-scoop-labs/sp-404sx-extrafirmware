@@ -2238,3 +2238,74 @@ e. The build.
    - Check: the pinned audio functions' bytes in the linked image equal N1's (the tables they address don't move).
 f. The diagnostics build: fits (the same -536 B). The settings counters count the same events: VARISPD's write is
    counted by file_io like the others (done / failed), a missing or invalid VARISPD / CHROMA by st_file.
+
+### N2, step 1: built (commits f385050 .. 73bfae8; untested on hardware)
+Owner's choices after step 0 (2026-12-14): VARISPD.BIN's timer restarts before the write, like the others' (corner 6
+unified: a change made during the write is no longer lost; no host test sees a difference); every fixed item
+anchored at its N1 address.
+- test_store (f385050): one session on the model card (now src/tests/mock_card.h, shared with test_chop), every file
+  written logged with its tick and a hash of its bytes, every table after each step; run_tests.sh diffs the log with
+  store_expected.txt, written by N1's code. Shown failing once (a save one tick early). Every later commit: the same
+  log.
+- The baseline is N1 (16c4713): src/tools/baseline.json holds the start of 26 fixed items (stub sections, the audio
+  path, chr_playmask, the early functions), the 14 pinned functions, the 57 patch sites and a SHA-256 of each of the 10
+  audio functions' bytes (their literal pools included). In the default build the packer puts an anchor
+  (". = offset;") before each fixed item. Shown: chr_vratio moved -> "audio path not as in the baseline: vari_fill";
+  chop_valid moved out of the vtable block without anchors -> chop_repoint and chr_page away; with them -> passes, a
+  gap.
+- The engine (3d912da, fc6c5ac, 5f4f1eb): st_rows (VARISPD, CHROMA, MUTEGRP, PAN, 24 B each), st_file, st_tick (the
+  one settings tick), st_xop (copy / exchange over the per-pad rows), chop_tabs over the same rows. Gone: vari_tick,
+  vari_save, vari_xset, chr_load, chr_save, chr_tick, tab_load, tab_save, and the recorder's diag_wr / DIAG_WR /
+  DIAG_SET_IF. Corners 1..5 kept as they were. Tests that called the old functions call st_tick / st_file.
+- The build on the way: a PLACEMENT naming a function no object has stops it; a data item may go into a code section
+  (the instruction check skips its extent). The packer's places for the new code are written into PLACEMENT
+  (fdb251b), so the layout tested is the committed one.
+- Size: the settings code 508 B smaller (code + read-only data 15,479 -> 14,971 B; DIAG=1 alike). RAM unchanged.
+- N2 against N1: 3,537 bytes differ, all inside our areas; every patch site, pinned function and audio byte as in N1.
+
+| Build (commit 73bfae8) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| N2 default | `e94ff321ed588e12dea7fead0712dbbf` | `d3287bf491086076aff283e27f162aa330bb7e6a27b3c67f3b2063d60073c516` | 16,963 |
+| N2 `DIAG=1` (identity 73bfae8) | `1602100401b8cf4039697af9fc8e409d` | `26b02e477de472a3d546dcdd33c25b3c9dbec175f0005305a90ef6463d899c80` | 17,742 |
+
+- Free, default build: 4,552 B (N1: 4,768), plus 724 B of gaps the anchors leave inside sections (312 B where
+  mute_tick was in chrw before chr_rseek, the rest in the vtable block where chr_load, chr_tick, tab_save, vari_xset
+  and chop_knob were): 5,276 B in all. Largest free pieces: 768, 420, 404, 336, 308, 288, 248, 220 B (N1: 768, 420,
+  404, 348, 336, 308, 292, 220). The gaps are usable once the packer learns to fill them, or by unpinning.
+- The diagnostics build on N2: fits (no anchors there); the packer moves vari_ev and chop_fits for the recorder.
+  Free 3,896 B. Heap RAM 3,696 of 4,096 B, as before.
+- same.sh: "unconfirmed" with N2's hash until the hardware OK.
+
+#### N2 hardware checklist (for the owner; the result goes here)
+Keep a backup of the card, and N1's file (out/n1/sp404sx_up.bin) at hand.
+
+On the N2 default build (out/n2/sp404sx_up.bin):
+1. Install it on a card set up on N1 (speeds, mute groups, pans, a chromatic bank in MON and one in POL, a chopped
+   bank): every setting as it was.
+2. Change some of each; power cycle: as set.
+3. Copy / exchange / delete / record over a pad with a speed, a group and a pan: as on N1.
+4. A chopped bank: chop, re-slice, change a slice's speed / group / pan, power cycle, chop off.
+5. A card with no settings files: everything at default; each file appears after its first change.
+6. The card back in N1: the settings as N2 left them, changes included. Then N2 again.
+7. The regression as for N1: varispeed (CTRL 3, PTN), the chromatic menu and keys (MON and POL), mute groups, pan,
+   chop mode, copy / exchange / delete, a pattern, resampling.
+8. The file comparison, once on N1 and once on N2, each time starting from the same card backup. Use pads that
+   hold samples on your card (the same pads both times) and an empty pad for the copy:
+   1. restore the card backup; install the build; boot;
+   2. pad A1: TIME/BPM page, CTRL 3 fully right (PTN); pad A2: CTRL 3 fully left (OFF);
+   3. pad A1: SHIFT + MARK, CTRL 1 to `M 3`; pad A2: `M10`;
+   4. pad A1: SHIFT + START/END/LEVEL, CTRL 3 fully left (`L50`); pad A3: fully right (`R50`);
+   5. pad B1: SHIFT + TIME/BPM (chromatic): CTRL 2 to `POL`, CTRL 3 octave fully right (+2);
+   6. copy pad A1 onto the empty pad;
+   7. exchange pads A2 and A3;
+   8. pad C1: SHIFT + MARK, CTRL 2 `EqL`, CTRL 3 `C 4`, REC; then slice C2: CTRL 3 fully right (PTN);
+   9. wait 5 s; power cycle; wait 5 s; power off;
+   10. copy VARISPD.BIN, CHROMA.BIN, MUTEGRP.BIN, PAN.BIN and CHOP.BIN from /ROLAND/SP-404SX/SMPL/ off the card.
+   Send me both sets: they should be equal, byte for byte.
+
+On the N2 DIAG=1 build (out/n2-diag/sp404sx_up.bin, identity 73bfae8):
+9. The diagnostics checklist (one test per interval, at least 4 s of silence between); compare its report with N1's
+   reference.
+10. By ear: the same as the default build.
+
+If a setting is lost or wrong, stop and note which and how; N1 is the fallback.
