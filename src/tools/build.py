@@ -768,7 +768,7 @@ PLACEMENT = (
     ('.led', 'led', ('chr_knob',)),
     ('.dev', 'dev', ('base_bpm', 'cur_pad', 'show_bpm', 'pad_ratio')),
     ('.chra', 'chra', ('chop_xop',)),
-    ('.chrb', 'chrb', ('tab_load',)),
+    ('.chrb', 'chrb', ()),
     ('.chrd', 'chrd', ('mute_page_event', 'chop_pend')),
     ('.chrf', 'chrf', ('.text.panstubs', '.text.polstop', 'chr_stop')),
     ('.chri', 'chri', ('chop_set',)),
@@ -802,7 +802,7 @@ PLACEMENT = (
     ('.polf2', 'polf2', ('pol_step', 'pol_set', 'pol_piece', 'pan_fill')),
     ('.vt', 'vt', ('.text.chopstubs', 'chop_find', 'chop_at', 'chop_slot', 'chop_knob', 'mute_show', 'chop_tabs', 'chop_valid',
                    'chop_kept.constprop.0', 'chop_shut', 'chop_repoint', 'chop_cpath', 'chr_note', 'chr_load', '.text.polstart',
-                   'chr_page_event', 'chr_tick', 'mute_choke', '.text.polstubs', 'chr_cancel.isra.0', 'tab_save', 'chr_keyof',
+                   'chr_page_event', 'chr_tick', 'mute_choke', '.text.polstubs', 'chr_cancel.isra.0', 'chr_keyof',
                    'chr_keydown', 'pan_pos', 'chr_free', 'chr_page', 'due', 'chr_srcbank', 'pan_open', 'vari_xset',
                    'chr_page_enter', 'mute_close', 'chr_holdclr', 'chr_fillbrk', '.text.fillstub')),
     ('.vtdata', 'vt', ('vtdata_start = .;', '.rodata.chop', A4, '.chopdata', A4, 'vtdata_end = .;')),
@@ -945,6 +945,8 @@ def pack(ins):
     for _, _, items in secs:
         for it in items:
             if placed(it): take(it)
+    stale = [it for it in claim if not claim[it] and not it.startswith('.')]   # (a section pattern may match nothing)
+    assert not stale, f'PLACEMENT names functions no object has: {stale}'
     left[:] = [i for i in left if not any(fnmatch.fnmatchcase(ins[i][0], d) for d in DISCARD)]
     homeless = []
     for i in list(left):                                   # what PLACEMENT doesn't name: a function, or a section

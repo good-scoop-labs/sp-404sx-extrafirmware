@@ -161,14 +161,10 @@ NOINLINE int chr_tick(int ret, int ms) {
 /* MUTEGRP.BIN / PAN.BIN: a magic, per pad its value (mute group 0..10 / pan -50..+50), then per pad the fingerprint of
    the sample the value was set with (244 B). Read after PAD_INFO was (re)loaded, written 1 s after a change, like
    VARISPD.BIN and CHROMA.BIN. A pad whose sample changes (deleted, recorded over, imported) goes back to 0 (no group,
-   centre); copy and exchange take the value along. Both tables start like struct stab (mute_st, pan_tab). */
-struct stab { u32 magic; s8 v[120]; };
+   centre); copy and exchange take the value along. Both tables start with the magic and the 120 values. */
 #define TAB_HEAD   124             /* magic + values */
 #define MUTE_MAGIC 0x4D555431u     /* "MUT1" */
-#define MUTE_HEAD  TAB_HEAD
 #define PAN_MAGIC  0x50414E31u     /* "PAN1" */
-#define MUTE_T     ((struct stab *)&mute_st)
-#define PAN_T      ((struct stab *)&pan_tab)
 static const char mute_path[] __attribute__((section(".rodata.mute"))) = "/ROLAND/SP-404SX/SMPL/MUTEGRP.BIN";
 static const char pan_path[] __attribute__((section(".rodata.mute"))) = "/ROLAND/SP-404SX/SMPL/PAN.BIN";
 NOINLINE static int file_io(const char *path, int write, void *a, int n, void *b, int m) {
@@ -184,21 +180,31 @@ NOINLINE static int file_io(const char *path, int write, void *a, int n, void *b
     DIAG_SAVE(write, k == n + m);
     return k;
 }
-/* A missing or invalid file, a value outside lo..hi, or a pad whose sample isn't the one the value was set with: 0. */
-NOINLINE static void tab_load(struct stab *t, const char *path, u32 magic, int lo, int hi) {
+/* The settings table: one row per file. tab: the table in RAM, starting with its magic; size: the bytes of it the file
+   starts with; dirty: its unsaved-change timer. stride: its per-pad values lie at tab + 4 + pad * stride. lo..hi: the
+   file ends with the pads' fingerprints (taken at the save); a value outside lo..hi, or whose pad holds another sample
+   than the one it was set with, loads as 0, as does every value of a missing or invalid file. */
+struct srow { const char *path; u32 *tab; volatile int *dirty; u32 magic; unsigned short size; unsigned char stride; s8 lo, hi; };
+#define ST_ROWS 2
+static const struct srow st_rows[ST_ROWS] SECT(".rodata.st") = {
+    { mute_path, (u32 *)&mute_st, &mute_st.dirty, MUTE_MAGIC, TAB_HEAD, 1, 0, 10 },
+    { pan_path, (u32 *)&pan_tab, &pan_tab.dirty, PAN_MAGIC, TAB_HEAD, 1, -50, 50 } };
+#define ST_VAL(r, pad) ((s8 *)(r)->tab + 4 + (pad) * (r)->stride)
+/* One row's file: read (write = 0) and checked as its row says, or written. Either way its table is then unchanged. */
+NOINLINE static void st_file(const struct srow *r, int write) {
     unsigned char fp[120];
-    int n = file_io(path, 0, t, TAB_HEAD, fp, 120), p, v;
-    for (p = 0; p < 120; p++) {
-        v = t->v[p];
-        if (n != TAB_HEAD + 120 || t->magic != magic || v < lo || v > hi || !fp[p] || fp[p] != pad_fp(p)) t->v[p] = 0;
+    int p, n, bad;
+    if (write) for (p = 0; p < 120; p++) fp[p] = pad_fp(p);
+    n = file_io(r->path, write, r->tab, r->size, fp, 120);
+    if (!write) {
+        bad = n != r->size + 120 || r->tab[0] != r->magic;
+        for (p = 0; p < 120; p++) {
+            s8 *v = ST_VAL(r, p);
+            if (bad || *v < r->lo || *v > r->hi || !fp[p] || fp[p] != pad_fp(p)) *v = 0;
+        }
+        r->tab[0] = r->magic;
+        *r->dirty = 0;
     }
-    t->magic = magic;
-}
-NOINLINE static void tab_save(const struct stab *t, const char *path) {
-    unsigned char fp[120];
-    int p;
-    for (p = 0; p < 120; p++) fp[p] = pad_fp(p);
-    file_io(path, 1, (void *)t, TAB_HEAD, fp, 120);
 }
 /* An unsaved change (*d > 0): count the ms since it; 1 = write the file now (1 s after the last change, with the card
    ready). The timer restarts before the write, so a change made while it runs is written next time. */
@@ -213,6 +219,7 @@ NOINLINE static int due(volatile int *d, int ms) {
    until the first page is shown (the card updater has had its chance, DEV_NOTES "Power-on order"); the first tick past
    that clears the RAM (until then chr_play starts no voice), then every file is loaded (vari_need_load starts at 1). */
 NOINLINE int mute_tick(int ret, int ms) {
+    const struct srow *r;
     int load = vari_need_load, p;
     if (!load)                                      /* a pad whose sample changed since varispeed last looked (its */
         for (p = 0; p < 120; p++)                   /* fingerprint, which varispeed's resync then updates): 0 */
@@ -221,14 +228,8 @@ NOINLINE int mute_tick(int ret, int ms) {
                 if (pan_tab.v[p]) { pan_tab.v[p] = 0; pan_tab.dirty = 1; }
             }
     ret = chr_tick(ret, ms);
-    if (load) {
-        tab_load(MUTE_T, mute_path, MUTE_MAGIC, 0, 10);
-        tab_load(PAN_T, pan_path, PAN_MAGIC, -50, 50);
-        mute_st.dirty = 0;
-        pan_tab.dirty = 0;
-        return ret;
-    }
-    if (due(&mute_st.dirty, ms)) tab_save(MUTE_T, mute_path);
-    if (due(&pan_tab.dirty, ms)) tab_save(PAN_T, pan_path);
+    for (r = st_rows; r < st_rows + ST_ROWS; r++)
+        if (load) st_file(r, 0);
+        else if (due(r->dirty, ms)) st_file(r, 1);
     return ret;
 }
