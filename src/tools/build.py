@@ -761,7 +761,7 @@ PLACEMENT = (
     ('.entry', 'cave', ('.entry', '.text.cavestubs', 'vari_display', 'vari_ev', '.rodata.cave', A4, '.cavedata', 'chr_play',
                         '.text.polfind')),
     ('.text', 'dump', ('run.constprop.0.isra.0', 'vari_fill', '.rodata', '.rodata.str*', 'chop_fits')),
-    ('.persist', 'os', ('resync', 'vari_tick')),
+    ('.persist', 'os', ('resync',)),
     ('.wsp', 'wsp', ('.rodata.wsp',)),
     ('.helper', 'helper', ('.text.helper', 'chop_live')),
     ('.midi', 'midi', ('chr_show', 'chop_open')),
@@ -787,7 +787,7 @@ PLACEMENT = (
     ('.muteb', 'muteb', ('chop_load_pad',)),
     ('.muted', 'muted', ('vari_show', 'chop_cmd', 'chr_playmask', 'chop_unload')),
     ('.mutee', 'mutee', ('.rodata.mute', 'chop_apply', 'mute_page_refresh')),
-    ('.pand', 'pand', ('chr_menu_ev', 'chr_padkey', 'chr_holdget', 'chr_save')),
+    ('.pand', 'pand', ('chr_menu_ev', 'chr_padkey', 'chr_holdget')),
     ('.chopv', 'chopv', ('vari_xop',)),
     ('.chopm', 'chopm', ('pan_show',)),
     ('.chopy', 'chopy', ('.text.chrstubs2', 'chr_rread')),
@@ -798,11 +798,11 @@ PLACEMENT = (
     ('.polx1', 'polx1', ('chr_open', 'chr_menu')),
     ('.polx2', 'polx2', ('chr_vratio', 'chop_sum')),
     ('.polt', 'polt', ('chr_rvio', 'pol_serve', 'chr_off')),
-    ('.polf1', 'polf1', ('vari_save',)),
+    ('.polf1', 'polf1', ()),
     ('.polf2', 'polf2', ('pol_step', 'pol_set', 'pol_piece', 'pan_fill')),
     ('.vt', 'vt', ('.text.chopstubs', 'chop_find', 'chop_at', 'chop_slot', 'chop_knob', 'mute_show', 'chop_tabs', 'chop_valid',
-                   'chop_kept.constprop.0', 'chop_shut', 'chop_repoint', 'chop_cpath', 'chr_note', 'chr_load', '.text.polstart',
-                   'chr_page_event', 'chr_tick', 'mute_choke', '.text.polstubs', 'chr_cancel.isra.0', 'chr_keyof',
+                   'chop_kept.constprop.0', 'chop_shut', 'chop_repoint', 'chop_cpath', 'chr_note', '.text.polstart',
+                   'chr_page_event', 'mute_choke', '.text.polstubs', 'chr_cancel.isra.0', 'chr_keyof',
                    'chr_keydown', 'pan_pos', 'chr_free', 'chr_page', 'due', 'chr_srcbank', 'pan_open', 'vari_xset',
                    'chr_page_enter', 'mute_close', 'chr_holdclr', 'chr_fillbrk', '.text.fillstub')),
     ('.vtdata', 'vt', ('vtdata_start = .;', '.rodata.chop', A4, '.chopdata', A4, 'vtdata_end = .;')),
@@ -994,8 +994,8 @@ def pack(ins):
         return s[0]
     def target(u, it):                                     # the section an item would join in unit u (or None)
         if u == 'chopram' or any(p in DATA_PIECES for p in pieces_of(u)): return None
-        code = not it.startswith('.')
-        ss = [s for s in secs_of(u) if (s[0] not in DATA_SECS) == code]
+        code = not it.startswith('.')                      # (code only into code sections; data into any: in a code
+        ss = [s for s in secs_of(u) if not code or s[0] not in DATA_SECS]   # section the instruction check skips it)
         if ss: return ss[-1]
         new = [p for p in pieces_of(u) if code and any(n == p and k == 'code' for n, lo, hi, k, _ in NEW)]
         return ('.' + new[0], new[0], []) if new else None
@@ -1139,7 +1139,8 @@ def check_instructions(dis, syms, cave_len):
             (syms['pv_lits'], syms['pv_lits_end']),
             (syms['mute_path'], syms['mute_path'] + 34), (syms['pan_path'], syms['pan_path'] + 30),   # paths
             (syms['vari_need_load'], CAVE + cave_len),                     # .cavedata
-            (WSPFN, WSPFN_END)]                                            # ratio table + path
+            (WSPFN, WSPFN_END)] + \
+           [ITEMS[it] for it in ITEMS if it.startswith('.') and it != '.entry' and not it.startswith('.text')]   # data items
     bad, seen = [], set()
     for line in dis.splitlines():
         p = line.split('\t')

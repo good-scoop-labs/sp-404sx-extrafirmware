@@ -47,7 +47,6 @@ extern struct diag_ram diag;
 void diag_block(int brk);
 void diag_tick(int ms);
 int diag_ret(int k, int n, int i);
-int diag_wr(int k, int n);
 void diag_n(int i);
 void diag_save(int ok);
 u32 diag_vret(u32 r, int v);
@@ -66,14 +65,10 @@ u32 diag_vret(u32 r, int v);
 #endif
 #if DIAG_SETTINGS
 #define DIAG_SAVE(w, ok)  do { if (w) diag_save(ok); } while (0)
-#define DIAG_WR(x, n)     diag_wr((x), (n))           /* a settings write's result x of n bytes: done / failed */
 #define DIAG_SET(i)       diag_n(i)
-#define DIAG_SET_IF(c, i) do { if (c) diag_n(i); } while (0)
 #else
 #define DIAG_SAVE(w, ok)  ((void)0)
-#define DIAG_WR(x, n)     (x)
 #define DIAG_SET(i)       ((void)0)
-#define DIAG_SET_IF(c, i) ((void)0)
 #endif
 #else
 #define DIAG_N(i)         ((void)0)
@@ -83,7 +78,5 @@ u32 diag_vret(u32 r, int v);
 #define DIAG_TICK(ms)     ((void)0)
 #define DIAG_SAVE(w, ok)  ((void)0)
 #define DIAG_RET(x, n, i) (x)
-#define DIAG_WR(x, n)     (x)
 #define DIAG_SET(i)       ((void)0)
-#define DIAG_SET_IF(c, i) ((void)0)
 #endif

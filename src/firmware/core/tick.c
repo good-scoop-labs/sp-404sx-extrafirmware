@@ -1,5 +1,5 @@
 /* SP-404SX/A EXTRAfirmware: the 100 ms tick (tick_stub): its head, chop_tick, with the UI guard and the
-   heap RAM clear, then mute_tick -> chr_tick -> vari_tick (one translation unit: included by extra.c) */
+   heap RAM clear, then the settings tick (mute_tick, core/store.c) (one translation unit: included by extra.c) */
 /* Everything in Roland's heap RAM (link.ld ram_lo .. ram_hi: chop mode's slots, speeds, resampler state, pan, pan
    glide), garbage at power-on: cleared by the first tick past the UI guard (chop_tick). */
 #ifndef RAM_CLEAR

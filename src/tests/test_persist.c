@@ -10,10 +10,10 @@ static int dv(int a,int b){return a/b;}
 static void sn(int n){} static void ss(const char*s,int f){}
 static void lk(int n){ locks++; } static void ulk(int n){ locks--; }
 static int fd_mode=-1, fd_pos=0;
-static int cr(const char*p){ if(strcmp(p,"/ROLAND/SP-404SX/SMPL/VARISPD.BIN")) abort(); fd_mode=1; card_len=0; return 3; }
-static int op(const char*p,int m){ if(card_len<0) return -1; fd_mode=0; fd_pos=0; return 3; }
+static int cr(const char*p){ if(strcmp(p,"/ROLAND/SP-404SX/SMPL/VARISPD.BIN")) return 4; fd_mode=1; card_len=0; return 3; }   /* 4: another file, not kept */
+static int op(const char*p,int m){ if(card_len<0||strcmp(p,"/ROLAND/SP-404SX/SMPL/VARISPD.BIN")) return -1; fd_mode=0; fd_pos=0; return 3; }
 static int rd(int fd,void*b,int n){ int k=card_len-fd_pos<n?card_len-fd_pos:n; memcpy(b,card+fd_pos,k); fd_pos+=k; return k; }
-static int wr(int fd,const void*b,int n){ memcpy(card,b,n); card_len=n; writes++; return n; }
+static int wr(int fd,const void*b,int n){ if(fd!=3) return n; memcpy(card,b,n); card_len=n; writes++; return n; }
 static void cl(int fd){ fd_mode=-1; } static int cardok(void){return 1;}
 static void st(int id,int v,int pad,int f){} static int evo(void*p,void*e){return 0;} static void dsp(void*p){}
 #define R_SET st
@@ -45,7 +45,7 @@ static short knobs[3];
 static unsigned mock_ratio_now(int pad) { return chr_ratio(pad, pad_ratio(pad)); }
 #include "ratio.c"
 static void setpad(int p,unsigned len,int ch){ memset(padinfo+p*32,0,32); *(unsigned*)(padinfo+p*32+4)=len; padinfo[p*32+22]=ch; padinfo[p*32+21]=1; }
-static void ticks(int n){ for(int i=0;i<n;i++) vari_tick(1,100); }
+static void ticks(int n){ for(int i=0;i<n;i++) mute_tick(1,100); }   /* the settings tick (only VARISPD.BIN on this card) */
 /* Roland's copy / exchange worker: pads in params 60 / 61; a resync runs in the middle, as on hardware */
 static int job_fail, job_mid;
 static int job(void){ int a=p60,b=p61; unsigned char t2[32];
