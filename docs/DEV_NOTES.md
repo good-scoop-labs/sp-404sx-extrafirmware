@@ -2367,3 +2367,63 @@ c, e, f not done: stopped here by the size rule.
   the same way, as one more 12-entry table set at a fresh voice start. One record per voice would rewrite vari_fill,
   pan_fill and the POL glue without enabling anything; revisit it only when a feature needs several per-voice fields
   to move together. The neutral builds end here (N1, N2); next: the features, Backups first.
+
+## Backups (branch backups, off main at 75d9e97; step 0: investigation, no code change)
+Base checked: same.sh -> same (N2), host tests pass. Owner's choices (2026-12-17): a backup with no settings files
+loads as defaults; a change not yet written is written before Backup Save; DIAG.BIN stays out of backups.
+Traced in the official image (the earlier BACKUP_FEASIBILITY note was never in the repo).
+
+a. Roland's backup, as it is:
+   - A backup is not a copied folder: Backup Save packs the files into container files /BKUP/BKUP<slot>/BKUP<nn>.bin
+     (0x0C0F49D0 "%s/BKUP%02d.bin", slots "/BKUP/BKUP%1X"); each entry carries the file's full path and its bytes,
+     the container ends in a 16-byte tag (XOR 0xFF: "ROLANDSYNARCNEXT" / "...CEND").
+   - Save 0x0C08135C (called through the literal 0x0C0C182C, loaded only at 0x0C0C160E, by the backup page's step
+     0x0C0C157C: UI task): the file list (0x0C081174: SMPL and PTN scanned, a file kept if the name filter passes,
+     subfolders skipped, full paths + sizes into 0x0C164FD4), their total against the card's free space
+     (0x0C0D2E44; too little: -1), /BKUP and the slot's folder made (0x0C0D28A8), the slot emptied, then packed. The
+     page deletes the old slot first (0x0C0825CC).
+   - Load 0x0C0821DC (literal 0x0C0C121C, loaded only at 0x0C0C11C0, page step 0x0C0C0FEC: UI task) -> the
+     extractor 0x0C081A50: the backup's containers checked (tag), a space check (0x0C081950: the files there now,
+     through the same scanner and filter, will make room), then **/ROLAND/SP-404SX/SMPL and PTN deleted whole**
+     (0x0C0818F4 -> 0x0C082790: every file and subfolder, unfiltered, then the folder) and made again, then every
+     entry written to "/" + its stored path (R_CREATE + write; no filter on the way back).
+   - Delete 0x0C0825CC: the slot's folder deleted whole. Factory restore (0x0C082414, FCTRY%02d.bin) goes through
+     the same extractor.
+   - Around Save and Load the page turns the tick loop off (0x0C0EF4AC) and back on (0x0C0EF4BC): our tick (and
+     Roland's PAD_INFO auto-save) don't run during them.
+b. The filter 0x0C08104C (one caller: the scanner, 0x0C081254; used by Save and by Load's space check only): passes
+   PAD_INFO.BIN and STPINFO.BIN (strcmp through its own literal 0x0C081138 = 0x0C0F2F4C, the only word in the image
+   with that value, loaded only at 0x0C081052 / 0x0C081062), 12-character "PTN*.BIN" / ".bin", and 12-character
+   names starting A..J ending .WAV / .wav / .AIF / .aif. Our names (VARISPD.BIN 11, CHROMA.BIN 10, MUTEGRP.BIN 11,
+   PAN.BIN 7, CHOP.BIN 8 characters) pass nothing.
+c. So today: Backup Save leaves the five files out; Backup Load deletes them with the SMPL folder (every setting
+   lost: the tick then finds no files and starts at defaults); Backup Delete: not concerned. A backup holds Roland's
+   files only, so after a Load nothing of ours comes back.
+d. The design: three literal hooks, UI task only, nothing early.
+   - bk_stub at 0x0C081138 (the filter's strcmp): bk_name(name, ref, strcmp): our five names compare equal (the
+     filter passes them as it passes PAD_INFO.BIN); anything else as Roland's strcmp. The names: st_rows' paths and
+     chop's, after "/ROLAND/SP-404SX/SMPL/" (no second list: a later row is in backups by itself). With them in the
+     list, Save packs them, Load's space check counts them, and Load writes them back from the backup's paths.
+   - bks_stub at 0x0C0C182C (Save) and bkl_stub at 0x0C0C121C (Load): bk_job runs one tick of ours (chop_tick with
+     ms = 1000: the 1 s wait counted as over, so every file with a change is written, CHOP.BIN included) before
+     Roland's job. The tick loop is off by then, so nothing runs beside it. Before Load it also leaves nothing pending
+     that the tick could write into the restored folder when it resumes.
+   - A backup with no settings files (stock, v2.30, older): Load deletes ours with the folder and writes none back:
+     every setting at default (choice 1), with no code of ours. DIAG.BIN is in /ROLAND/SP-404SX, outside SMPL: never
+     scanned, never deleted (choice 3).
+   - Compatibility: a backup made with this build, loaded on stock, writes our files into SMPL (stock ignores them;
+     v2.30 reads the four it knows and CHOP.BIN, in the formats it wrote them: its settings come back too).
+   - Open: whether Roland reloads PAD_INFO after a Load (our load_stub then re-reads the restored files). Not proven
+     from the code (the page's after-load calls go to the sequencer's objects); the hardware checklist shows it (the
+     settings as saved without a power cycle). If not, bkl_stub sets vari_need_load = 2 after the job (a few bytes).
+e. Chop mode: Save holds PAD_INFO.BIN and CHOP.BIN as written together (bk_job writes CHOP.BIN first if it changed);
+   Load restores both, and the reload places the slices as at power-on. Roland closes every pad's buffer before the
+   folder is deleted (its own pads' files are open too); the slices' buffers are Roland's buffers: to confirm on
+   hardware (a chopped bank in the checklist).
+f. Size (prototype, the build's flags): bk_name 80 B, bk_job 44 B; three ENTRY stubs and their literals ~48 B:
+   ~170 B. No RAM. Three new HOOKS rows (literal; stock values and loads as above; UI task). Host tests first: the
+   filter modelled with bk_name as its strcmp (our five names pass, Roland's names as before, DIAG.BIN and near
+   misses don't); bk_job on the model card (a pending change written before the job, CHOP.BIN first, nothing when
+   nothing is pending, nothing while a load is pending). Not testable on the host: Roland's packing, the folder
+   deletion, the page and the tick loop: the hardware checklist.
+g. The diagnostics build: fits (free 3,896 B).
