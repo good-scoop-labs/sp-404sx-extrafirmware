@@ -2314,5 +2314,9 @@ If a setting is lost or wrong, stop and note which and how; N1 is the fallback.
 - "All seems good": the default build's checklist (items 1..7). N2 is the default build's baseline now (same.sh:
   SHA-256 d3287bf491086076...). src/tools/baseline.json stays as written from N1: N2 keeps every fixed item, patch
   site and audio byte of it.
-- Pending: the file comparison (item 8: the five files from N1 and from N2 after the same ten steps) and the N2
-  DIAG=1 run (item 9).
+- The file comparison (item 8): skipped (owner's call); the host test (test_store) stands for it.
+- The N2 DIAG=1 run (build 73bfae8, format 2; owner): 99 s, 6 intervals, 60.2 s sounding, written 4 times. A light run:
+  one voice at a time (queue max 1, speed x channels max 1.47), 38 turn breaks. No card-read failure, no DIAG.BIN
+  write failure, no slot stuck, no lone channel, no snapshot. Not a test under the reference's load (N1's: 11
+  voices, queue max 9); N2 leaves the audio path's bytes as N1's (checked by the build) and its settings code runs in
+  the tick, so N1's reference stands.
