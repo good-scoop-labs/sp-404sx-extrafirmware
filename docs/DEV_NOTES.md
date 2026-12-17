@@ -2309,3 +2309,10 @@ On the N2 DIAG=1 build (out/n2-diag/sp404sx_up.bin, identity 73bfae8):
 10. By ear: the same as the default build.
 
 If a setting is lost or wrong, stop and note which and how; N1 is the fallback.
+
+#### N2 on hardware: the default build (owner, 2026-12-17)
+- "All seems good": the default build's checklist (items 1..7). N2 is the default build's baseline now (same.sh:
+  SHA-256 d3287bf491086076...). src/tools/baseline.json stays as written from N1: N2 keeps every fixed item, patch
+  site and audio byte of it.
+- Pending: the file comparison (item 8: the five files from N1 and from N2 after the same ten steps) and the N2
+  DIAG=1 run (item 9).
