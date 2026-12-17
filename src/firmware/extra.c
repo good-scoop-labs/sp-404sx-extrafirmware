@@ -45,3 +45,4 @@
 #include "feat/poly.c"
 #include "feat/diag.c"
 #include "core/tick.c"
+#include "feat/backup.c"
