@@ -2320,3 +2320,42 @@ If a setting is lost or wrong, stop and note which and how; N1 is the fallback.
   write failure, no slot stuck, no lone channel, no snapshot. Not a test under the reference's load (N1's: 11
   voices, queue max 9); N2 leaves the audio path's bytes as N1's (checked by the build) and its settings code runs in
   the tick, so N1's reference stands.
+
+## N3: the dispatchers (branch n3, off main at 2d39bd9; step 0: investigation, no code change)
+Base checked: same.sh -> same (N2), host tests pass.
+
+Decisions (owner, 2026-12-17, on my recommendations): the plan's N3 split in two, N3 = the dispatchers (UI and tick
+hook points; the audio path's bytes stay N2's), N3b = the voice table (it rewrites vari_fill, pan_fill and the POL
+glue's chr_pv indexing: another kind of proof); scope: the chained hook points and the page entries beside them; the
+note path's single-feature hooks stay; size: not larger than today, else stop at step 0.
+
+a. The hook points in scope, as they are:
+
+   | Hook point | Today | Shape |
+   |---|---|---|
+   | TIME/BPM event (ev_stub) | pan_event -> vari_ev (chromatic: SHIFT + TIME/BPM, its menu, keys) -> vari_event | a chain: each returns 1 (taken) or 0 (Roland's), or calls the next |
+   | TIME/BPM display (disp_stub) | vari_display asks chr_menu first | a two-line chain inside one function |
+   | TIME/BPM enter / refresh (pan stubs) | pan_led: Roland's, then the pan menu's LEDs | one feature |
+   | Play page event (pev_stub) | mute_page_event (the mute group / chop menu) -> chr_page_event -> Roland's | a chain (the menu takes an event by returning 0 without calling Roland's) |
+   | Play page refresh (pref_stub) | mute_page_refresh -> chr_page_refresh -> Roland's, then the mute menu redrawn | a chain with a step after it |
+   | Play page enter (pen_stub) | chr_page_enter: Roland's, then chromatic's, pan's and the mute menu's state reset | one function, three features' state |
+   | Tick (tick_stub) | chop_tick (early, pinned): the guard, RAM clear, chop's load preparation, st_tick, CHOP.BIN, chop's work | chop's code runs before and after the settings tick |
+   | Copy / exchange (xcopy / xexch stubs) | chop_xop: refuses, or wraps the job (a slice copied: its file, two passes) around st_xop | chop wraps the settings code |
+
+   Only three are plain chains (TIME/BPM event, play page event, play page refresh). The tick and copy / exchange
+   are wrappers by nature (chop mode's work is around the settings', not before it), the display and the play page
+   enter are one function each.
+b. The dispatchers (prototyped outside the repo): tb_event (pan, chromatic, varispeed; each returns 1, 0 or NEXT),
+   play_event (the menu: taken or not; chromatic's want / show; Roland's), play_refresh (Roland's, C.ON, the mute
+   menu). Adding a feature to one of them afterwards: one line, plus its handler returning NEXT for what isn't its.
+d. Size, measured with the build's flags: tb_event +60, play_event +56, play_refresh +48; the features lose their
+   chain calls: pan_event -16, vari_ev -12, mute_page_event -28, chr_page_event -20, mute_page_refresh -48 (gone),
+   chr_page_refresh -12. Net **+28 B** (default and DIAG=1 alike). With tail calls allowed in them: +40 B (each tail
+   call copies an epilogue: why the size flags turn them off). The display and the play page enter as dispatchers
+   would only add more.
+   What they would buy, from the plan's "How each feature lands": of the eight features, only MFX on the effect
+   buttons joins an existing chained hook point (the play page event). The envelope joins the fill (audio path, N3b /
+   its own brief); every other feature brings new hook points (the pattern pages, the resampling page, the backup
+   and recorder filters), which get their own entry anyway (the two resampling features share one page: a dispatcher
+   there from the start).
+c, e, f not done: stopped here by the size rule.
