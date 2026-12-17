@@ -171,10 +171,10 @@ int main(int argc, char **argv) {
     queue(3); CHECK(chr_fillbrk(0) == 0 && diag.f.cnt[DC_BRK] == 2, "  no break: not counted");
     { unsigned b0 = diag.f.total.blocks; queue(0); chr_fillbrk(0); CHECK(diag.f.total.blocks == b0 + 1, "  every block recorded"); }
 #if DIAG_SETTINGS
-    { u32 n0 = diag.f.cnt[DC_SAVE_OK]; card_full = 0; chr_save();
-      CHECK(diag.f.cnt[DC_SAVE_OK] == n0 + 1, "settings save counted"); card_full = 1; chr_save();
+    { u32 n0 = diag.f.cnt[DC_SAVE_OK]; card_full = 0; st_file(&st_rows[ST_CHR], 1);
+      CHECK(diag.f.cnt[DC_SAVE_OK] == n0 + 1, "settings save counted"); card_full = 1; st_file(&st_rows[ST_CHR], 1);
       CHECK(diag.f.cnt[DC_SAVE_FAIL] == 1, "  a failed save counted"); card_full = 0; }
-    { u32 n0 = diag.f.cnt[DC_BAD_CHROMA]; chr_load(); CHECK(diag.f.cnt[DC_BAD_CHROMA] == n0 + 1, "a missing CHROMA.BIN counted"); }
+    { u32 n0 = diag.f.cnt[DC_BAD_CHROMA]; st_file(&st_rows[ST_CHR], 0); CHECK(diag.f.cnt[DC_BAD_CHROMA] == n0 + 1, "a missing CHROMA.BIN counted"); }
 #endif
 
     /* ---- the card-read hook: a failure counted on any pad (a short read is a sample's end there) */
@@ -185,13 +185,13 @@ int main(int argc, char **argv) {
       rd_ret = 0; }
     /* ---- VARISPD.BIN's own save, and a settings load with every file missing */
 #if DIAG_SETTINGS
-    card_full = 1; vari_save(); card_full = 0;
+    card_full = 1; st_file(&st_rows[ST_VARI], 1); card_full = 0;
     CHECK(diag.f.cnt[DC_SAVE_FAIL] == 2, "VARISPD.BIN save failing counted");
-    { u32 ok0 = diag.f.cnt[DC_SAVE_OK]; vari_save(); CHECK(diag.f.cnt[DC_SAVE_OK] == ok0 + 1, "  and done"); }
-    vari_need_load = 1; vari_tick(0, 100);
+    { u32 ok0 = diag.f.cnt[DC_SAVE_OK]; st_file(&st_rows[ST_VARI], 1); CHECK(diag.f.cnt[DC_SAVE_OK] == ok0 + 1, "  and done"); }
+    vari_need_load = 1; st_tick(0, 100);
     CHECK(diag.f.cnt[DC_LOAD] == 1 && diag.f.cnt[DC_BAD_VARI] == 1, "a load with VARISPD.BIN missing: counted");
 #else
-    card_full = 1; vari_save(); card_full = 0; vari_save(); chr_save(); chr_load(); vari_need_load = 1; vari_tick(0, 100);
+    card_full = 1; st_file(&st_rows[ST_VARI], 1); card_full = 0; st_file(&st_rows[ST_VARI], 1); st_file(&st_rows[ST_CHR], 1); st_file(&st_rows[ST_CHR], 0); vari_need_load = 1; st_tick(0, 100);
     CHECK(!diag.f.cnt[DC_SAVE_OK] && !diag.f.cnt[DC_SAVE_FAIL] && !diag.f.cnt[DC_LOAD] && !diag.f.cnt[DC_BAD_VARI] &&
           !diag.f.cnt[DC_BAD_CHROMA], "without DIAG_SETTINGS: saves and loads not counted (their places at 0)");
 #endif

@@ -101,10 +101,6 @@ NOINLINE int diag_ret(int k, int n, int i) {
 }
 #if DIAG_SETTINGS
 NOINLINE void diag_save(int ok) { if (!diag.writing) diag_n(ok ? DC_SAVE_OK : DC_SAVE_FAIL); }
-NOINLINE int diag_wr(int k, int n) {
-    diag_save(k == n);
-    return k;
-}
 #endif
 NOINLINE u32 diag_vret(u32 r, int v) { diag.vr[v & 15] = r; return r; }
 

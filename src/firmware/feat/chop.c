@@ -203,16 +203,15 @@ NOINLINE int chop_shut(int pad) {
 /* ---- the slices (sample task) */
 /* Speed (0), mute group (1) and pan (2) of n pads from `first`: read into v, or written from it. */
 NOINLINE static void chop_tabs(int put, s8 (*v)[12], int first, int n) {
-    int i;
-    for (i = 0; i < n; i++) {
-        int p = first + i;
-        if (put) {
-            vari_tab.e[p].pos = v[0][i]; mute_st.g[p] = (unsigned char)v[1][i]; pan_tab.v[p] = v[2][i];
-        } else {
-            v[0][i] = vari_tab.e[p].pos; v[1][i] = (s8)mute_st.g[p]; v[2][i] = pan_tab.v[p];
+    int i, k;
+    for (k = 0; k < 3; k++) {                       /* (the settings table's per-pad rows, core/store.c) */
+        const struct srow *r = ST_PADROW(k);
+        for (i = 0; i < n; i++) {
+            s8 *x = ST_VAL(r, first + i);
+            if (put) *x = v[k][i]; else v[k][i] = *x;
         }
+        if (put) *r->dirty = 1;
     }
-    if (put) { vari_dirty_ms = 1; mute_st.dirty = 1; pan_tab.dirty = 1; }
 }
 /* Cut the source's sample, between its start and end points, into n equal slices: sh[i] = its entry with the
    slice's points (multiples of 4 bytes from the start point, the last one ending on the end point), LOOP off, GATE
@@ -383,7 +382,7 @@ NOINLINE int chop_cpath(char *buf, int pad, pathfn orig) {
    pad above its slices, Roland would write the file the slices play).
    Copy of a slice: Roland's copy with the slice's pad naming the source's file (chop_cpath); it reads the entry to
    copy through the pointer table, so the new pad gets the source's whole file and the slice's entry (points, level,
-   GATE, LOOP), and vari_xop gives it the slice's speed / group / pan: a pad of its own. Roland opens the source's
+   GATE, LOOP), and st_xop gives it the slice's speed / group / pan: a pad of its own. Roland opens the source's
    file by name, which the driver refuses while anything has it open, so the bank's slices and the source's own
    buffer are closed first (as Roland closes the source pad's) and loaded again in the next steps (chop_set places
    the slices anew: the same pointers and values); again afterwards, as Roland has then loaded the slice's pad from
@@ -394,7 +393,7 @@ NOINLINE int chop_xop(int (*fn)(void), int exch) {
     int a = R_GET(60, -1), b = R_GET(61, -1), s, k, r = 1;
     if (chop_kept(b, 1) || (exch && chop_kept(a, 1))) return 1;
     pol_drop(a); pol_drop(b);
-    if (!chop_kept(a, 1)) return vari_xop(fn, exch);
+    if (!chop_kept(a, 1)) return st_xop(fn, exch);
     s = chop_at(a);
     chop_tabs(0, chop_tab.s[s].cur, chop_tab.s[s].bank * 12, chop_tab.s[s].n);
     chop_st.cto = chop_tab.s[s].src;
@@ -403,7 +402,7 @@ NOINLINE int chop_xop(int (*fn)(void), int exch) {
         chop_unload(chop_st.cto);
         if (!k) {
             chop_st.cfrom = (unsigned char)(a + 1); chop_st.guard = 1;
-            r = vari_xop(fn, 0);
+            r = st_xop(fn, 0);
             chop_st.guard = 0; chop_st.cfrom = 0;
         }
     }

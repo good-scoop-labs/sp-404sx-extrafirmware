@@ -2145,3 +2145,178 @@ tables block. If the stuck reverse POL note happens (a known issue, not N1's), n
   - Voices: no slot on the stopping / waiting lists, no lone channel, no snapshot.
   - Interval #13 (24 blocks, 0.0 s): a sound shorter than one 100 ms tick. Blocks open an interval when a voice
     exists, but sounding time counts only the ticks that see something playing.
+
+## N2: the settings table (branch n2, off main at dcfdbbd; step 0: investigation, no code change)
+Base checked: same.sh -> same (N1), host tests pass.
+
+Decision (owner, 2026-12-14), replacing decision 3 of 2026-12-05 (one new settings file, older cards migrated): the
+settings stay in their separate files. N2 is the table and its engine only; the files keep their names, formats and
+sizes, and what N2 writes must be byte for byte what N1 writes. Why: nearly all the benefit is in the table. One
+file would cost more code (every old reader kept for the import, a new format on top; the writers it removes are
+~210 B), freeze what v2.30 sees at the day of the upgrade, leave a stale CHOP.BIN that v2.30's own check accepts
+(size, magic, checksum and fingerprint all pass on a file this code wrote), and put every setting behind one write.
+
+a. Today's paths, side by side (the spec the engine must reproduce).
+   - Load: the tick that finds vari_need_load set (it starts at 1: the first tick past the UI guard; load_stub
+     sets 2 after Roland's PAD_INFO load) reads VARISPD, CHROMA, MUTEGRP, PAN in that order, CHOP.BIN last and only
+     after Roland's own load. A load never writes and leaves every table "unchanged".
+
+     | File | Invalid when | Then | Per value |
+     |---|---|---|---|
+     | VARISPD | missing, short, other magic | all 0 | not range-checked; a pad whose fingerprint differs takes the speed of the first other pad stored with that fingerprint, else 0 (resync) |
+     | CHROMA | missing, short, other magic | all 0 | a bank goes off (source = 0; its channel, mode, fingerprint bytes stay) if the source is out of range or not in its bank, channel > 15, octave > 4, mode > 15, or another fingerprint (chr_check) |
+     | MUTEGRP, PAN | missing, short, other magic | all 0 | 0 if outside 0..10 / -50..+50, the pad is empty, or another fingerprint |
+     | CHOP | missing, short, other magic, checksum | no slot | chop_valid (chop's own) |
+
+   - Every tick after that, in this order: group and pan of a pad go to 0 if its fingerprint differs from the one
+     varispeed last saw; speed follows the sample (resync); chr_check; then the files due, in the order VARISPD,
+     CHROMA, MUTEGRP, PAN, and CHOP.BIN after them. A file is due 1 s after its table last changed, with the card
+     ready (10 ticks; CHOP.BIN 8 ticks after a bank was just chopped, so it is written first).
+   - Copy / exchange (Roland's workers, vari_xop): speed, group and pan are read before the job and written after
+     it, to the destination (both pads on exchange); the speed's fingerprint is set at once.
+   - A chopped bank: chop_tabs reads or writes the three values of its pads (the pads' own / the slices').
+   - Corners where the paths differ (all kept in N2 unless decided otherwise below):
+     1. speed follows a sample by fingerprint; group and pan only reset (they move through copy / exchange only);
+     2. speed is not range-checked at a load; group and pan are;
+     3. an empty pad keeps a stored speed; a group or pan on an empty pad loads as 0;
+     4. MUTEGRP / PAN take the fingerprints at the save; VARISPD and CHROMA keep theirs in the table;
+     5. a chromatic bank turned off by chr_check keeps its other three bytes;
+     6. VARISPD clears its timer after the write, the other three before it. A change made by the UI task while
+        VARISPD is being written is therefore not written until the next change (the others write it a second
+        later). Not visible in a single-threaded host test.
+b. The table and the engine (prototyped outside the repo to measure it; not tested for behaviour yet).
+   - One row per file, 24 B: path, the table in RAM (it starts with its magic), its unsaved-change timer, magic,
+     the bytes saved from the table, the stride of its per-pad values (0: not per pad), and a range lo..hi
+     (lo < hi: the file ends with the fingerprints taken at the save, and a value out of range or on another
+     sample loads as 0). Four rows: VARISPD, CHROMA, MUTEGRP, PAN (the order of loads and saves).
+   - The engine: st_file (one row's file read and checked as its row says, or written), the tick (the load of every
+     row; else the resets, resync, chr_check, and every row that is due), copy / exchange over the per-pad rows.
+     chop_tabs loops over the per-pad rows. Gone: vari_tick, vari_save, vari_xset, chr_load, chr_save, chr_tick,
+     tab_load, tab_save.
+   - Stays feature code: resync (corner 1), chr_check, pad_fp, chop's shadow and CHOP.BIN's load and save (it loads
+     only after Roland's own load, carries a checksum, is due by checksum and has the early write: as a row it would
+     need four flags of its own for three lines of chop_tick).
+   - A new per-pad setting afterwards (the envelope's attack and release as the example): a row and a path string
+     per file (24 + ~34 B), its RAM table, and its index in the per-pad list; the engine's code doesn't grow. By
+     hand today it would be ~150 B per setting (load, save, reset, copy / exchange, chop's shadow). One thing it
+     does not solve: CHOP.BIN stores 3 values per pad (real / cur [3][12]); a 4th changes CHOP.BIN's layout, which
+     is the envelope brief's question.
+c. Size, measured on the prototype with the build's flags (default and DIAG=1 alike):
+
+   | | Today | Prototype |
+   |---|---|---|
+   | vari_tick, vari_save, vari_xset, chr_load, chr_save, chr_tick, tab_load, tab_save | 896 | 0 |
+   | mute_tick (the tick) | 312 | 292 |
+   | vari_xop | 272 | 284 |
+   | chop_tabs | 116 | 120 |
+   | st_file | 0 | 268 |
+   | the table | 0 | 96 |
+   | **net** | | **-536 B** |
+
+   Settings code without chop: 2,104 -> ~1,570 B. RAM: unchanged (the same tables).
+d. "Byte-identical files" on the host: a new test with a mock card that holds all five files and logs every create
+   and write (tick number, path, bytes). Scenarios: no files; valid files; each file missing / short / wrong magic /
+   out-of-range values / other fingerprints; a change of each setting; changes of several in one tick; copy,
+   exchange, a failed job; delete and record over (a fingerprint change); a sample moved to another pad; a chopped
+   bank (chop, slice values, off); PAD_INFO reloaded; card not ready; a failing create. The log today's code
+   produces is recorded first (a golden file); the engine must reproduce it line for line. The existing tests that
+   call vari_tick / chr_tick / tab_load directly move to the tick entry.
+e. The build.
+   - Functions gone or changed in size sit before fixed items in two sections: mute_tick (-20) before chr_rseek
+     (audio path) in chrw; chop_tabs, chr_load, chr_tick, tab_save, vari_xset before the POL glue, the stubs and
+     the early functions in the vtable block. Left alone, those would shift.
+   - Proposed: in the default build the link script anchors every fixed item at its baseline address
+     (`. = offset;` before it: a gap if what precedes it shrank, a link error if it grew). The fixed items' addresses
+     go into src/tools/baseline.json, rewritten from N1 (object hashes dropped: the source changes).
+   - With every stub, early function and audio function anchored (as in N1), N2 changes no byte outside our own
+     areas against N1: all 57 patch sites keep their values. The price is gaps inside sections: ~20 B in chrw and
+     ~360 B in the vtable block (116, 108, 80, 48, 4 B; chop_tabs takes chr_load's place), usable again once the
+     packer learns to fill gaps. The alternative (only the audio path anchored) leaves ~140 B of gaps and frees
+     ~240 B at the vtable block's end, but stubs and early functions shift inside their areas and patch sites change
+     value, as in every feature build before N1.
+   - st_file (268 B) and vari_xop (284 B, no longer fits chopv's 272) get places from the packer.
+   - Check: the pinned audio functions' bytes in the linked image equal N1's (the tables they address don't move).
+f. The diagnostics build: fits (the same -536 B). The settings counters count the same events: VARISPD's write is
+   counted by file_io like the others (done / failed), a missing or invalid VARISPD / CHROMA by st_file.
+
+### N2, step 1: built (commits f385050 .. 73bfae8; untested on hardware)
+Owner's choices after step 0 (2026-12-14): VARISPD.BIN's timer restarts before the write, like the others' (corner 6
+unified: a change made during the write is no longer lost; no host test sees a difference); every fixed item
+anchored at its N1 address.
+- test_store (f385050): one session on the model card (now src/tests/mock_card.h, shared with test_chop), every file
+  written logged with its tick and a hash of its bytes, every table after each step; run_tests.sh diffs the log with
+  store_expected.txt, written by N1's code. Shown failing once (a save one tick early). Every later commit: the same
+  log.
+- The baseline is N1 (16c4713): src/tools/baseline.json holds the start of 26 fixed items (stub sections, the audio
+  path, chr_playmask, the early functions), the 14 pinned functions, the 57 patch sites and a SHA-256 of each of the 10
+  audio functions' bytes (their literal pools included). In the default build the packer puts an anchor
+  (". = offset;") before each fixed item. Shown: chr_vratio moved -> "audio path not as in the baseline: vari_fill";
+  chop_valid moved out of the vtable block without anchors -> chop_repoint and chr_page away; with them -> passes, a
+  gap.
+- The engine (3d912da, fc6c5ac, 5f4f1eb): st_rows (VARISPD, CHROMA, MUTEGRP, PAN, 24 B each), st_file, st_tick (the
+  one settings tick), st_xop (copy / exchange over the per-pad rows), chop_tabs over the same rows. Gone: vari_tick,
+  vari_save, vari_xset, chr_load, chr_save, chr_tick, tab_load, tab_save, and the recorder's diag_wr / DIAG_WR /
+  DIAG_SET_IF. Corners 1..5 kept as they were. Tests that called the old functions call st_tick / st_file.
+- The build on the way: a PLACEMENT naming a function no object has stops it; a data item may go into a code section
+  (the instruction check skips its extent). The packer's places for the new code are written into PLACEMENT
+  (fdb251b), so the layout tested is the committed one.
+- Size: the settings code 508 B smaller (code + read-only data 15,479 -> 14,971 B; DIAG=1 alike). RAM unchanged.
+- N2 against N1: 3,537 bytes differ, all inside our areas; every patch site, pinned function and audio byte as in N1.
+
+| Build (commit 73bfae8) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| N2 default | `e94ff321ed588e12dea7fead0712dbbf` | `d3287bf491086076aff283e27f162aa330bb7e6a27b3c67f3b2063d60073c516` | 16,963 |
+| N2 `DIAG=1` (identity 73bfae8) | `1602100401b8cf4039697af9fc8e409d` | `26b02e477de472a3d546dcdd33c25b3c9dbec175f0005305a90ef6463d899c80` | 17,742 |
+
+- Free, default build: 4,552 B (N1: 4,768), plus 724 B of gaps the anchors leave inside sections (312 B where
+  mute_tick was in chrw before chr_rseek, the rest in the vtable block where chr_load, chr_tick, tab_save, vari_xset
+  and chop_knob were): 5,276 B in all. Largest free pieces: 768, 420, 404, 336, 308, 288, 248, 220 B (N1: 768, 420,
+  404, 348, 336, 308, 292, 220). The gaps are usable once the packer learns to fill them, or by unpinning.
+- The diagnostics build on N2: fits (no anchors there); the packer moves vari_ev and chop_fits for the recorder.
+  Free 3,896 B. Heap RAM 3,696 of 4,096 B, as before.
+- same.sh: "unconfirmed" with N2's hash until the hardware OK.
+
+#### N2 hardware checklist (for the owner; the result goes here)
+Keep a backup of the card, and N1's file (out/n1/sp404sx_up.bin) at hand.
+
+On the N2 default build (out/n2/sp404sx_up.bin):
+1. Install it on a card set up on N1 (speeds, mute groups, pans, a chromatic bank in MON and one in POL, a chopped
+   bank): every setting as it was.
+2. Change some of each; power cycle: as set.
+3. Copy / exchange / delete / record over a pad with a speed, a group and a pan: as on N1.
+4. A chopped bank: chop, re-slice, change a slice's speed / group / pan, power cycle, chop off.
+5. A card with no settings files: everything at default; each file appears after its first change.
+6. The card back in N1: the settings as N2 left them, changes included. Then N2 again.
+7. The regression as for N1: varispeed (CTRL 3, PTN), the chromatic menu and keys (MON and POL), mute groups, pan,
+   chop mode, copy / exchange / delete, a pattern, resampling.
+8. The file comparison, once on N1 and once on N2, each time starting from the same card backup. Use pads that
+   hold samples on your card (the same pads both times) and an empty pad for the copy:
+   1. restore the card backup; install the build; boot;
+   2. pad A1: TIME/BPM page, CTRL 3 fully right (PTN); pad A2: CTRL 3 fully left (OFF);
+   3. pad A1: SHIFT + MARK, CTRL 1 to `M 3`; pad A2: `M10`;
+   4. pad A1: SHIFT + START/END/LEVEL, CTRL 3 fully left (`L50`); pad A3: fully right (`R50`);
+   5. pad B1: SHIFT + TIME/BPM (chromatic): CTRL 2 to `POL`, CTRL 3 octave fully right (+2);
+   6. copy pad A1 onto the empty pad;
+   7. exchange pads A2 and A3;
+   8. pad C1: SHIFT + MARK, CTRL 2 `EqL`, CTRL 3 `C 4`, REC; then slice C2: CTRL 3 fully right (PTN);
+   9. wait 5 s; power cycle; wait 5 s; power off;
+   10. copy VARISPD.BIN, CHROMA.BIN, MUTEGRP.BIN, PAN.BIN and CHOP.BIN from /ROLAND/SP-404SX/SMPL/ off the card.
+   Send me both sets: they should be equal, byte for byte.
+
+On the N2 DIAG=1 build (out/n2-diag/sp404sx_up.bin, identity 73bfae8):
+9. The diagnostics checklist (one test per interval, at least 4 s of silence between); compare its report with N1's
+   reference.
+10. By ear: the same as the default build.
+
+If a setting is lost or wrong, stop and note which and how; N1 is the fallback.
+
+#### N2 on hardware: the default build (owner, 2026-12-17)
+- "All seems good": the default build's checklist (items 1..7). N2 is the default build's baseline now (same.sh:
+  SHA-256 d3287bf491086076...). src/tools/baseline.json stays as written from N1: N2 keeps every fixed item, patch
+  site and audio byte of it.
+- The file comparison (item 8): skipped (owner's call); the host test (test_store) stands for it.
+- The N2 DIAG=1 run (build 73bfae8, format 2; owner): 99 s, 6 intervals, 60.2 s sounding, written 4 times. A light run:
+  one voice at a time (queue max 1, speed x channels max 1.47), 38 turn breaks. No card-read failure, no DIAG.BIN
+  write failure, no slot stuck, no lone channel, no snapshot. Not a test under the reference's load (N1's: 11
+  voices, queue max 9); N2 leaves the audio path's bytes as N1's (checked by the build) and its settings code runs in
+  the tick, so N1's reference stands.
