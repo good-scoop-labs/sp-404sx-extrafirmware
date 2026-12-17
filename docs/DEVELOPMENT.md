@@ -115,7 +115,7 @@ src/firmware/                 extra.c (the one C file compiled: includes the res
                               addresses and ids), stubs.S (entry stubs), gen_ratio.py (knob table)
 src/firmware/core/            tick.c, store.c (the settings table: files, load, save, copy / exchange), voice.c, audio.c (fills, resampler, pan gain),
                               pages.c (hooked page entries), ui.c
-src/firmware/feat/            vari, chroma, poly, mute, pan, chop (.c; their state in .h)
+src/firmware/feat/            vari, chroma, poly, mute, pan, chop, backup (.c; their state in .h)
 build/                        build products: link.ld (from build.py's AREAS / PLACEMENT), objects, extra.elf, ratio.c, ...
 src/tools/build.py            builds sp404sx_up.bin from the official file and src/firmware, with safety checks
 src/tools/sp404fw.py          update container: unpack, pack, minimal-change repack (splice)
