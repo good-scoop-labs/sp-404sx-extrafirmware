@@ -98,6 +98,9 @@ The areas our code takes are `AREAS` there.
 | PAD_INFO save: table check | bsr | `0x0c089e1a` | `bf13 0009` | `reval_stub` | chop | task not traced; PAD_INFO save; chop_repoint does nothing while no slot is ready (chop_st: 0 in the image) |
 | FAT open: open-file lookup | literal | `0x0c0d6d68` | `0x0c0db59c` | `isopen_stub` | chop | may run before it (any file open; the updater's not ruled out): Roland's answer unless chop_st.guard, which is 0 in the image and set only in the sample task |
 | copy worker: file name | literal | `0x0c087d68` | `0x0c0953fc` | `path_stub` | chop | file task, on a copy the UI starts |
+| backup name filter: strcmp | literal | `0x0c081138` | `0x0c0f2f4c` | `bk_stub` | backup | UI task (page methods): started by the start task only after the update check (event 0x8000); the backup page (Save's file list, Load's space check) |
+| Backup Save | literal | `0x0c0c182c` | `0x0c08135c` | `bks_stub` | backup | UI task (page methods): started by the start task only after the update check (event 0x8000); the backup page, with the tick loop off |
+| Backup Load | literal | `0x0c0c121c` | `0x0c0821dc` | `bkl_stub` | backup | UI task (page methods): started by the start task only after the update check (event 0x8000); the backup page, with the tick loop off |
 <!-- patch sites: end -->
 
 ## Layout

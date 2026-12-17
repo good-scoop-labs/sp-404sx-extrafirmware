@@ -598,6 +598,26 @@ cmd_stub:
 .Lpath_orig:    .long 0x0C0953FC
         .global reset_stub, erase_stub, cmd_stub, isopen_stub, path_stub
 
+/* ---- backups (feat/backup.c), the backup page, UI task. Roland's original is passed as the next argument: the backup
+   name filter's strcmp (name, ref), Backup Save and Backup Load (slot, callback). */
+        .section .text.bkstubs,"ax"
+        .balign 2
+bk_stub:                                /* the name filter's strcmp, orig in r6 */
+        ENTRY   .Lbk_orig, r6, .Lc_bkname, 9f
+bks_stub:                               /* Backup Save, orig in r6 */
+        ENTRY   .Lbks_orig, r6, .Lc_bkjob, 9f
+bkl_stub:                               /* Backup Load, orig in r6 */
+        mov.l   .Lbkl_orig,r6
+        mov.l   .Lc_bkjob,r0
+9:      CALL_R0
+        .balign 4
+.Lc_bkname:     .long bk_name
+.Lbk_orig:      .long 0x0C0F2F4C
+.Lc_bkjob:      .long bk_job
+.Lbks_orig:     .long 0x0C08135C
+.Lbkl_orig:     .long 0x0C0821DC
+        .global bk_stub, bks_stub, bkl_stub
+
 /* ---- chop mode: Roland's PAD_INFO save (0x0C089DE4) first runs its table check 0x0C089C44 (no arguments), which
    points every pad back at its own entry; its bsr at 0x0C089E1A comes here instead (the dead filename helper, in
    bsr range): the check, then chop_repoint() puts the slices' pads back on their entries. */
