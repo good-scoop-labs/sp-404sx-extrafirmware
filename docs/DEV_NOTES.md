@@ -2359,3 +2359,5 @@ d. Size, measured with the build's flags: tb_event +60, play_event +56, play_ref
    and recorder filters), which get their own entry anyway (the two resampling features share one page: a dispatcher
    there from the start).
 c, e, f not done: stopped here by the size rule.
+- Decision (owner, 2026-12-17, on my recommendation): no N3 build. A chain becomes a dispatcher in the brief of the
+  feature that joins it (the play page event with the MFX buttons). Next: N3b, the voice table.
