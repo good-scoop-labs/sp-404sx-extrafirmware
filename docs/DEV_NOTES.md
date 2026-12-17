@@ -2361,3 +2361,9 @@ d. Size, measured with the build's flags: tb_event +60, play_event +56, play_ref
 c, e, f not done: stopped here by the size rule.
 - Decision (owner, 2026-12-17, on my recommendation): no N3 build. A chain becomes a dispatcher in the brief of the
   feature that joins it (the play page event with the MFX buttons). Next: N3b, the voice table.
+- Decision (owner, 2026-12-17, on my recommendation): no N3b (the voice table) either. Each per-voice table keeps
+  itself in step on its own (vari_vs and pan_gl notice a new note or a loop restart by the feeder's cursor in the
+  fill; chr_pv is set at a fresh voice start; chr_vpos by the reverse seek), and the envelope's level and phase fit
+  the same way, as one more 12-entry table set at a fresh voice start. One record per voice would rewrite vari_fill,
+  pan_fill and the POL glue without enabling anything; revisit it only when a feature needs several per-voice fields
+  to move together. The neutral builds end here (N1, N2); next: the features, Backups first.
