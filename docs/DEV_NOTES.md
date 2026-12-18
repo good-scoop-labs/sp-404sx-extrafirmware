@@ -2475,3 +2475,51 @@ If a backup or a setting comes out wrong, stop and note which; N2 is the fallbac
 - The DIAG=1 run: skipped (owner's call).
 - Build A is the default build's baseline (same.sh: 0abffb69b39e3703...). src/tools/baseline.json gains the three
   backup patch sites and the stub section's address (.text.bkstubs), so later builds keep them.
+
+## Chromatic notes in patterns (branch ptnkeys, off main at 99f52c9; step 0: investigation, no code change)
+Base checked: same.sh -> same (Backups A), host tests pass. Owner's choices (2026-12-17): a recorded key is resolved
+when the pattern plays (the bank's source and octave then; bank off: the pads themselves); MIDI notes are recorded
+only when they fall on the bank's 12 keys (a spare field for any note: to look for, a follow-up); pattern and live
+notes as stock treats a pad (a note is its pitch, owned by its latest trigger).
+Traced in the official image.
+
+a. Recording.
+   - A pattern's note is MIDI-like: a note number and a channel value. 0x0C0F1610(channel, note) maps it to a pad:
+     channel 0, notes 47..106 -> pads 0..59; channel 1, 47..106 -> pads 60..119; anything else -1 (no pad).
+   - The recorder is fed by Roland's note handler 0x0C089330 itself (calls at 0x0C0893EC / 0x0C08942C, and seven
+     other places) through the tap 0x0C0B9E60(event): kind 3 (MIDI) and 6 (panel) are converted (0x0C0B9CD4) and,
+     while recording (0x0C13B280 == 1), given to 0x0C0B9248, which keeps an event only if the filter 0x0C0B8D2C says
+     1: the note mapped to a pad, and Roland's "has a sample" test 0x0C0903D4 through the filter's own literal
+     0x0C0B8E84 (the only load: 0x0C0B8D5C).
+   - So today: on the pattern record page chromatic keys are not chromatic at all (chr_page() is 0 there: the pads
+     play as stock), a key on an empty pad is not recorded (no sample), a key with a sample is recorded as its pad,
+     and a MIDI note on a chromatic bank's channel never reaches the recorder (chr_note takes it before Roland's
+     handler).
+b. Playback. The engine 0x0C0B2F78(event): a note off (byte 4 >= 128) is forwarded only if the pad's GATE is on
+   (R_GET(38, pad) through its own literal 0x0C0B31A8, the only load 0x0C0B2FA0); note ons always. The forwarder
+   0x0C0BBC28 makes a note event of kind 2, which comes through the note handler (our chr_note sees it) to Roland's
+   play request (chr_request: kind 2 is not resolved as a key today) and release (chr_release).
+c. MON / POL. With a pattern's key resolved like a panel key (chr_keydown: the bank's key state, the pending pitch;
+   chr_play tags the voice with the key pad + 1), the pattern's note and the live key of the same pad are the same
+   note with the same owner, as one pad is on stock: the later trigger restarts it and either release stops it
+   (GATE on). Different pitches: independent in POL, newest wins in MON. No new owner value is needed.
+d. The design.
+   - chr_note brackets Roland's handler for kind-2 events (a flag, as chr_st.sub for SUB PAD): inside it, keys are
+     resolved whatever page is shown (chr_ok), so chr_request, chr_play and chr_release treat the pattern's note as
+     the key it is. chr_request takes kind 2 for keys.
+   - The pattern record page counts as a page where keys play (chr_page), so what is recorded is what is heard.
+   - Two literal hooks: the recorder filter's "has a sample" (0x0C0B8E84): a key of a chromatic bank counts as
+     having one; the engine's GATE lookup (0x0C0B31A8): a key answers with its source's GATE (as HOLD's lookup does,
+     but whatever the page).
+   - MIDI: chr_note, for a note of a chromatic bank's channel that is one of its 12 keys, also gives the recorder's
+     tap 0x0C0B9E60 a MIDI event of that key's pad (a call to Roland's tap, not a hook).
+   - Nothing in the pattern but Roland's own events (the key pads): stock and v2.30 play such a pattern as pads.
+   - Estimate: ~200..250 B, one byte of state, two new patch sites. Runs in the note handler's task and the
+     sequencer engine's (reads tables only there).
+e. Still to settle in step 1 (trace or hardware): whether the engine or the note handler drops a kind-2 note on of an
+   empty pad before chr_request sees it; the converter's handling of the panel event on the record page; which pages
+   a pattern can play under (keys are resolved on all); HOLD and pattern notes; a bank both chopped and in a pattern.
+f. For the follow-up question "any MIDI note": the channel value is the spare field. Stock's map gives no pad for a
+   channel above 1 or a note outside 47..106, and playback then drops the event. A note of any pitch could be stored
+   as (note, a channel value of ours). Not proven: that stock's playback, quantize and pattern edits ignore such
+   events cleanly; needs its own trace and a stock hardware test before anything is built on it.
