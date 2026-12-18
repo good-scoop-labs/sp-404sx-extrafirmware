@@ -2467,3 +2467,11 @@ First copy the whole card to a computer; keep N2's file (out/n2/sp404sx_up.bin) 
 On the DIAG=1 build (out/backups-a-diag/sp404sx_up.bin, identity bd1a2e7): the diagnostics checklist, with a load
 test this time (POL chords), against N1's reference report.
 If a backup or a setting comes out wrong, stop and note which; N2 is the fallback, and the card copy.
+
+#### Backups on hardware: test build A (owner, 2026-12-17)
+- "Backup seems fine": the checklist's backup items pass. After a Backup Load the settings came back at once, without
+  a power cycle: Roland reloads PAD_INFO after a Load (the open point of step 0, settled), and load_stub re-reads the
+  restored files.
+- The DIAG=1 run: skipped (owner's call).
+- Build A is the default build's baseline (same.sh: 0abffb69b39e3703...). src/tools/baseline.json gains the three
+  backup patch sites and the stub section's address (.text.bkstubs), so later builds keep them.
