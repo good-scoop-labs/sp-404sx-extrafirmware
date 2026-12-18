@@ -2523,3 +2523,28 @@ f. For the follow-up question "any MIDI note": the channel value is the spare fi
    channel above 1 or a note outside 47..106, and playback then drops the event. A note of any pitch could be stored
    as (note, a channel value of ours). Not proven: that stock's playback, quantize and pattern edits ignore such
    events cleanly; needs its own trace and a stock hardware test before anything is built on it.
+
+### Chromatic notes in patterns, step 1: the panel keys (commit 4bdaed2; untested on hardware)
+- Traces asked for with step 1:
+  - Roland's note handler 0x0C089330 maps a kind-2 note to its pad and calls 0x0C0892AC(kind, pad, velocity): the
+    release request at velocity 0, else the play request, with no sample test before our hook (an empty key pad
+    reaches chr_request).
+  - Correction to step 0 a: the recorder's tap 0x0C0B9E60 is called by the note handler only for SUB PAD (0x0C0893EC /
+    0x0C08942C); presses and MIDI notes are tapped where they are made (the pad scan: 0x0C0F16DC, 0x0C0F18CA,
+    0x0C0F1B4C, 0x0C0F1C80, 0x0C0F1EF0, 0x0C0F228C; the MIDI receiver: 0x0C0F2568).
+  - The converter 0x0C0B9CD4 keeps a MIDI note's number and stores its channel minus the SP's (param 2), 0..15, with
+    bit 7 (panel: bit 6). A note on a chromatic bank's channel is therefore (note, channel 2..15) at the filter: no pad,
+    dropped.
+  - HOLD (0x0C0F1D50) acts on panel presses only: a pattern's notes don't pass it. A pattern's note on a latched key
+    is the key's note, as a pattern playing a latched pad on stock. Chopped banks: untouched (chop_shut isn't asked for
+    kind 2, as before).
+- Built: see the commit. A consequence of "resolved at playback": a pattern recorded before its bank was chromatic
+  plays through the bank's keys once it is (the source's own pad too: it is the key of its position), as the pads do
+  live.
+- MIDI recording, for the owner to decide:
+  1. the 12-key rule (decided 2026-12-17): the event must be rewritten into the key pad's before the recorder (a hook
+     at the MIDI receiver's tap call); the pattern holds only Roland's events.
+  2. any note: let the filter pass a note on a chromatic bank's channel as it is. The pattern then holds (note,
+     channel 2..15); playback resolves it as the MIDI note (any pitch, the bank found by channel). Stock's playback
+     drops such an event (the note handler's map gives no pad: read). Not traced: Roland's pattern edits (quantize,
+     erase, copy) on such events.
