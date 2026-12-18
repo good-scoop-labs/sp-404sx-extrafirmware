@@ -864,9 +864,10 @@ UI_CODE = ('chr_free', 'chr_holdget', 'chr_knob', 'chr_menu', 'chr_menu_ev', 'ch
 # N1's layout (owner 2026-12-12): UI code into the two data blocks, chosen to empty whole areas (chrd, led, mutea,
 # chopm, chopw, polx1, chrs), so the space they free is in large pieces. (UI code followed by a stub stays: the vtable
 # block's, the free area's.)
-REQUESTS = {**dict.fromkeys(('chr_knob', 'chr_menu'), 'dumptxt'),
+REQUESTS = {'chr_knob': 'dumptxt',               # (with chr_menu until chr_knob grew: chromatic patterns, build B)
             **dict.fromkeys(('mute_page_event', 'chop_pend', 'pan_event', 'vari_event', 'chr_open', 'pan_show', 'chr_used',
-                             'chr_menu_ev', 'chr_padkey', 'chr_holdget', 'chr_page_refresh', 'mute_page_refresh',
+                             'chr_menu_ev', 'chr_holdget', 'chr_page_refresh', 'mute_page_refresh',   # (chr_padkey too,
+                             # until the chromatic menu's functions grew: chromatic patterns, build B)
                              'chr_off'), 'fxtab')}
 DATA_PIECES = frozenset(n for n, lo, hi, k, _ in NEW if k == 'rodata')
 DATA_SECS = frozenset({'.wsp', '.vtdata', '.chopram (NOLOAD)', *('.' + n for n in CHR_DATA)})   # no code goes in these

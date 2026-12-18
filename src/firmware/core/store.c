@@ -116,7 +116,7 @@ NOINLINE static int chr_check(void) {
     int b, any = 0;
     for (b = 0; b < 10; b++) {
         struct cbank *c = &chr_tab.b[b];
-        if (c->src && (c->src > 120 || chr_bankof(c->src - 1) != b || c->ch > 15 || (c->mode & 7) > 4 || c->mode > 15 ||
+        if (c->src && (c->src > 120 || chr_bankof(c->src - 1) != b || c->ch > 15 || (c->mode & 7) > 4 || c->mode > (15 | CHR_OFF) ||
                        pad_fp(c->src - 1) != c->fp)) { c->src = 0; any = 1; }
     }
     return any;

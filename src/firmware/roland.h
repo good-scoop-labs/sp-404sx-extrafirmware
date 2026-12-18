@@ -81,6 +81,7 @@ struct event { int type; unsigned char id; s8 val; };
 #define REQOBJ    ((void *)0x0CCAE0C4)                                /* the note handler's play request object   */
 #define R_SMPKICK ((int  (*)(void))0x0C08FDDC)                        /* sampler armed (resample RDY): start it   */
 #define R_SETPAGE ((void (*)(void *mgr, int slot))0x0C0BE884)         /* show page `slot` (1 = play page)         */
+#define R_KINDOK  ((int  (*)(int kind))0x0C0BDD1C)                    /* may a note of this kind play on this page? */
 #define HOLDST    ((volatile int *)0x0CE327DC)                        /* HOLD state per pressed pad, 3 = latched    */
 #define R_PMASK   ((unsigned (*)(int bank))0x0C085074)                /* bit n: pad n of the bank has a voice playing */
 #endif

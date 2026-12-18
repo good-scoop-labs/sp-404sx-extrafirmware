@@ -308,10 +308,10 @@ int main(void) {
   press(24); press(28); CHECK(nvoices(26) == 1 && sounding(26, 4), "  MON: one note at a time, as v2.30");
   set_mode(127); CHECK(nvoices(26) == 0, "MON -> POL: the note stops");
   press(24); press(28); open_menu(26); edit_ev(1, 1, 0); menu_done();
-  CHECK(nvoices(26) == 0 && !chr_tab.b[2].src, "POL -> OFF: all notes stop");
+  CHECK(nvoices(26) == 0 && !KEYS(2), "POL -> OFF: all notes stop");
   open_menu(26); edit_ev(1, 1, 127); menu_done(); press(24); press(28);
   open_menu(26); mock_shift = 1; mock_held = 1; { struct event e = { 0, BTN_CANCEL, 1 }; mock_page[0] = VT_EDIT; vari_ev(&tp, &e); } mock_shift = 0; mock_held = 0;
-  CHECK(nvoices(26) == 0 && !chr_tab.b[2].src && chr_playmask(2) == 0, "SHIFT + TIME/BPM + CANCEL: all notes stop, no key counts as sounding");
+  CHECK(nvoices(26) == 0 && !KEYS(2) && chr_playmask(2) == 0, "SHIFT + TIME/BPM + CANCEL: all notes stop, no key counts as sounding");
   open_menu(26); edit_ev(1, 1, 127); menu_done();
   /* ---- two POL banks, a POL and a MON bank */
   open_menu(13); edit_ev(1, 1, 127); menu_done();

@@ -18,7 +18,7 @@ NOINLINE static int chr_keyof(int pad) {
     int b;
     if (pad < 0 || pad >= 120 || !(chr_ok() || (pg && pg[0] == VT_PTNREC))) return -1;
     b = chr_bankof(pad);
-    return chr_tab.b[b].src ? b : -1;
+    return KEYS(b) ? b : -1;
 }
 /* Bank this pad is the chromatic source of, else -1. */
 NOINLINE static int chr_srcbank(int pad) {
@@ -32,7 +32,7 @@ NOINLINE static int chr_used(int ch, int self) {
     int b, own = R_GET(P_MIDICH, -1);
     if (own >= 0 && (ch == own || ch == own + 1)) return 1;
     for (b = 0; b < 10; b++)
-        if (b != self && chr_tab.b[b].src && chr_tab.b[b].ch == ch) return 1;
+        if (b != self && KEYS(b) && chr_tab.b[b].ch == ch) return 1;
     return 0;
 }
 /* The n-th free channel (n >= 0, -1 if none), or for n < 0 the number of free channels. */
@@ -52,7 +52,15 @@ NOINLINE static void chr_open(struct page *p) {
     chr_st.want = 0;
     if (pad < 0 || pad >= 120) return;
     b = chr_bankof(pad);
-    if (chr_tab.b[b].src != pad + 1) {
+    if (chr_tab.b[b].src == pad + 1 && (chr_tab.b[b].mode & CHR_OFF)) {
+        ch = chr_tab.b[b].ch;                   /* its remembered source: on again with what it had (its channel, */
+        if (chr_used(ch, b)) ch = chr_free(b, 0);   /* or the first free one if that was taken meanwhile) */
+        if (ch < 0) return;
+        chr_tab.b[b].ch = (unsigned char)ch;
+        chr_tab.b[b].mode &= (unsigned char)~CHR_OFF;
+        chr_st.cur[b] = 0;
+        chr_st.dirty = 1;
+    } else if (chr_tab.b[b].src != pad + 1) {
         ch = chr_free(b, 0);
         if (ch < 0) return;
         chr_tab.b[b].src = (unsigned char)(pad + 1);
@@ -68,31 +76,35 @@ NOINLINE static void chr_open(struct page *p) {
     chr_st.menu = 1;
     p->mode = MODE_CHR;
 }
-/* Bank off (CTRL 1 fully left, CANCEL): release the note sounding first; HOLD may have latched it on a key, whose
-   release no longer reaches the source once the bank is off. */
+/* Bank off (CTRL 2 in its left third, CANCEL), its source and settings remembered: release the note sounding first;
+   HOLD may have latched it on a key, whose release no longer reaches the source once the bank is off. */
 NOINLINE static void chr_off(struct cbank *c) {
-    int s = c->src;
-    c->src = 0;
-    if (s) R_RELPAD(s - 1);
+    if (c->src && !(c->mode & CHR_OFF)) { c->mode |= CHR_OFF; R_RELPAD(c->src - 1); }
 }
 NOINLINE static void chr_knob(int id, int v) {
     struct cbank *c = &chr_tab.b[chr_st.mb];
     u32 old = *(u32 *)c;
     if (v < 0) v = 0;
-    int n, b = chr_st.mb;
+    int n, k, b = chr_st.mb;
     if (id == 0) {                                  /* the bank's channel, among the free ones; on / off stays */
         if ((n = chr_free(b, -1)) != 0) c->ch = (unsigned char)chr_free(b, (v * n) >> 7);
     } else if (id == 1) {                           /* OFF in the left third (as chop mode's CTRL 2), MON, POL */
-        n = (c->mode & 7) | (v >= 85 && chop_find(b) < 0 ? 8 : 0);   /* POL: bit 3; a chopped bank: MON */
-        if (c->src && ((v < 43 ? 0 : n) ^ c->mode) & 8) chr_stop(c->src - 1);   /* MON <-> POL, POL off */
-        c->mode = (unsigned char)n;
-        if (v < 43) chr_off(c);
-        else if (!c->src && (n = chr_used(c->ch, b) ? chr_free(b, 0) : c->ch) >= 0) {
-            c->ch = (unsigned char)n;               /* on again: CTRL 1's channel, or the first free one if taken */
-            c->src = (unsigned char)(chr_st.mpad + 1);
-            c->fp = pad_fp(chr_st.mpad);
+        if (v < 43) {                               /* OFF: MON / POL stays as it was, remembered */
+            if (KEYS(b) && (c->mode & 8)) chr_stop(c->src - 1);
+            chr_off(c);
+        } else {
+            n = (c->mode & 7) | (v >= 85 && chop_find(b) < 0 ? 8 : 0);   /* POL: bit 3; a chopped bank: MON */
+            if (KEYS(b)) {
+                if ((n ^ c->mode) & 8) chr_stop(c->src - 1);             /* MON <-> POL */
+                c->mode = (unsigned char)n;
+            } else if ((k = chr_used(c->ch, b) ? chr_free(b, 0) : c->ch) >= 0) {
+                c->ch = (unsigned char)k;           /* on again: CTRL 1's channel, or the first free one if taken */
+                c->mode = (unsigned char)n;
+                c->src = (unsigned char)(chr_st.mpad + 1);
+                c->fp = pad_fp(chr_st.mpad);
+            }
         }
-    } else c->mode = (unsigned char)((c->mode & 8) | ((v * 5) >> 7));                   /* 5 zones: -2..+2 */
+    } else c->mode = (unsigned char)((c->mode & (8 | CHR_OFF)) | ((v * 5) >> 7));       /* 5 zones: -2..+2 */
     chr_st.mk = (unsigned char)id;
     if (*(u32 *)c != old) chr_st.dirty = 1;
 }
@@ -102,7 +114,7 @@ NOINLINE static void chr_show(void) {
     const char *s;
     char *t;
     int n;
-    if (chr_st.mk == 1) s = !c->src ? STR_OFF : c->mode & 8 ? chr_pol_s : chr_mon_s;
+    if (chr_st.mk == 1) s = !KEYS(chr_st.mb) ? STR_OFF : c->mode & 8 ? chr_pol_s : chr_mon_s;
     else if (chr_st.mk == 2) {                      /* o-2 .. o 2 */
         n = (c->mode & 7) - 2;
         s = t = show_num('o', n < 0 ? -n : n);
@@ -140,7 +152,7 @@ NOINLINE static int chr_cancel(struct event *e) {
 NOINLINE static int chr_menu_ev(struct event *e) {
     if (e->type == 1 && e->id <= 2) { chr_knob(e->id, e->val); chr_show(); return 1; }
     if (e->type != 0) return 0;
-    if (e->id >= 1 && e->id <= 12) return chr_tab.b[chr_st.mb].src != 0;
+    if (e->id >= 1 && e->id <= 12) return KEYS(chr_st.mb);
     if (e->id == BTN_BPM && e->val) { chr_st.menu = 0; R_SETPAGE(0, 1); return 1; }
     return 0;
 }
@@ -176,7 +188,7 @@ NOINLINE int chr_ptnrec(unsigned char *ev, recfn orig) {
                 note = pad - 12 * b + 12 * ((chr_tab.b[b].mode & 7) - 2) + 60;
         } else {
             for (ch += R_GET(P_MIDICH, -1), b = 9; b >= 0; b--)
-                if (chr_tab.b[b].src && chr_tab.b[b].ch == ch) break;
+                if (KEYS(b) && chr_tab.b[b].ch == ch) break;
             if (b < 0) return 0;
         }
         if (b >= 0) { ev[1] = (unsigned char)note; ev[2] = (unsigned char)((ev[2] & 0xC0) | (2 + b)); }
@@ -219,7 +231,7 @@ NOINLINE int chr_page_refresh(void *page, pgfn orig) {
     if (chr_st.show) {
         b = R_GET(P_BANK, -1);
         if (b >= 0 && b < 10) {
-            const char *m = chr_tab.b[b].src ? chr_on_s : chop_at(b * 12) >= 0 ? chop_on_s : 0;
+            const char *m = KEYS(b) ? chr_on_s : chop_at(b * 12) >= 0 ? chop_on_s : 0;
             if (m) R_MSG(m);
         }
     }
@@ -272,12 +284,13 @@ NOINLINE int chr_note(unsigned char *ev, notefn orig) {
     if (note > 127) return orig(ev);
     if (ev[1] == K_PTN) {                           /* a pattern's chromatic note (chr_ptnrec): channel 2 + bank; its
                                                        pad notes are Roland's */
-        b = ch - 2;
+        b = ch - 2;                                 /* (an off bank's too: its source is remembered) */
         if ((unsigned)b >= 10 || !chr_tab.b[b].src) return orig(ev);
+        if (vel != 0 && vel != 255 && !R_KINDOK(K_PTN)) return 0;   /* as Roland's handler asks before a note on */
     } else {
         if (ev[1] != K_MIDI) return orig(ev);
         for (b = 0; b < 10; b++)
-            if (chr_tab.b[b].src && chr_tab.b[b].ch == ch) break;
+            if (KEYS(b) && chr_tab.b[b].ch == ch) break;
         if (b == 10) return orig(ev);
     }
     R_SMPKICK();
@@ -333,7 +346,7 @@ NOINLINE static void chr_stop(int pad) {
 NOINLINE unsigned chr_playmask(int b) {
     unsigned m = R_PMASK(b);
     int src = chr_tab.b[b].src - 1, k;
-    if (m && src >= 0) {
+    if (m && KEYS(b)) {
         m = 0xFFF;
         if (POL(b)) for (m = 0, k = 0; k < 12; k++) if (chr_vfind(src, 0, 12 * b + k + 1) >= 0) m |= 1u << k;
     }
@@ -368,7 +381,8 @@ NOINLINE int chr_play(int kind, int pad, int vel) {
                 if (p != chr_st.cur[b] && R_PLAYING(pad)) chr_stop(pad);
             }
             chr_st.cur[b] = (unsigned char)p;
-        } else if (kind != K_PANEL || !chr_ok()) chr_st.cur[b] = 0;   /* pattern, other pages: its own pitch */
+        } else if (kind != K_PANEL || !chr_ok() || !KEYS(b)) chr_st.cur[b] = 0;   /* pattern, other pages, an off bank's
+                                                                                    source pad: its own pitch */
         /* else a panel-kind start with no key on a chromatic page: Roland restarting the source itself (e.g. MARK
            replays it from the new mark), so it keeps the note it is playing (POL: the newest one) */
         chr_st.tpad = (unsigned char)(pad + 1); chr_st.tpitch = chr_st.cur[b]; chr_st.tkey = pol ? chr_st.key[b] : 0;

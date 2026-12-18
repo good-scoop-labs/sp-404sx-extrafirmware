@@ -101,7 +101,7 @@ NOINLINE static int pol_step(int act) {
         struct pcache *c = &pol_c[b];
         int s = chr_tab.b[b].src, bad = 0, fd = -1, want = 0;
         u32 base = 0, cnt = 0, first = 0;
-        if (s && POL(b) && chop_find(b) < 0) {
+        if (KEYS(b) && POL(b) && chop_find(b) < 0) {        /* (an off bank gives its pads back) */
             const unsigned char *h = HEADBUF(s - 1);
             fd = *(const int *)(h + HB_FILE);
             base = *(const u32 *)(h + HB_BASE); cnt = *(const u32 *)(h + HB_CNT);

@@ -8,6 +8,11 @@ struct cbank { unsigned char src, ch, mode, fp; };
 struct ctab { u32 magic; struct cbank b[10]; };
 struct ctab chr_tab SECT(".chrdata");
 #define CHR_MAGIC 0x43485231u     /* "CHR1" */
+/* Mode bit 4: off, with the source and the settings remembered (build B of the pattern notes): no keys, no MIDI
+   channel, no C.ON, the pads are pads; a pattern's chromatic notes of the bank still play. Earlier builds read a mode
+   above 15 as an invalid bank and turn it off. src = 0: no source at all. */
+#define CHR_OFF   0x10
+#define KEYS(k)   (chr_tab.b[k].src && !(chr_tab.b[k].mode & CHR_OFF))
 /* Running state (not saved): per bank the key pad + 1 / MIDI note + 1 that sounds (for releases) and the
    pitch the source's voice plays (semitones + 64, 0 = its own pitch); the pitch of the start in progress; the
    menu (bank, source pad, last knob, open request); C.ON redraw request; ram: the tables in Roland's heap RAM are

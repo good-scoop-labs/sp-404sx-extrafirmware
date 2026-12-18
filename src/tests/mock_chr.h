@@ -45,6 +45,9 @@ static void mock_msg_fn(const char *s) { mock_msg = s; mock_msgs++; }
 #define REQOBJ    ((void *)0)
 static int mock_kicks; static int mock_kick(void) { mock_kicks++; return 0; }   /* Roland: armed sampler starts */
 #define R_SMPKICK mock_kick
+static int kind_ok = 1, kind_asked;                         /* Roland: may a note of this kind play on this page? */
+static int mock_kindok(int kind) { kind_asked = kind; return kind_ok; }
+#define R_KINDOK mock_kindok
 static int mock_setpage_slot = -1; static void mock_setpage(void *mgr, int slot) { mock_setpage_slot = slot; }
 #define R_SETPAGE mock_setpage
 static int mock_holdst[120];                                 /* Roland's HOLD state per pressed pad (3 = latched) */
