@@ -2621,3 +2621,7 @@ If a pattern plays wrong, or anything on stock misbehaves with these patterns, s
   which is what makes chords of a long sample at a high pitch play cleanly (build E1). An off bank's pads play
   again, so the cache is given back: a pattern's POL chords of a long sample at a high octave, in an off bank, are
   back to the pre-E1 state (late or flammed notes). Short samples (no card pieces) and MON are not affected.
+- Decided (owner, 2026-12-18): the POL cache of an off bank: option A (while off, the cache keeps only the bank's
+  empty pads; pads holding samples are given back), as build C with its own load test. Build B: pad lights, the new
+  storage, off with memory, an off bank giving its whole cache back for now. A dedicated cache in Roland's heap
+  (needs a measurement of how full the heap gets) stays an idea.
