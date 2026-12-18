@@ -2595,3 +2595,29 @@ If a pattern plays wrong, or anything on stock misbehaves with these patterns, s
   the velocity byte was set aside). (3) Changes to the source sample apply to all its notes: already so.
 - Chop mode's slices persisting in patterns after chop is off: left out (a slice needs a pad's preload buffer; set
   aside until a card-read delay is measured).
+
+### Chromatic patterns, build B: investigation (no code change)
+- Pad lights. Roland lights a pad through 0x0C095348(pad, on): the pad's bank and index (0x0C0F167C), and if that bank
+  is the one shown (R_GET(53)), the LED (0x0C0BDCCC(index, on)); "off" also ends MARK's pad (0x0C131B98). Two callers,
+  each through a literal: play_pad 0x0C084974 at 0x0C084B2A (on, at a voice's start) and the voice stop 0x0C084400 at
+  0x0C0844DE (off). POL's own stop (chr_vstop, poly.c) already calls it itself. Design: both literals -> one stub ->
+  for a chromatic source with keys on, the key of the note starting / stopping (pitch less the bank's octave, 0..11,
+  else no pad) instead of the source; the lit key kept with the voice (chr_pv's spare byte; MON: per bank) so the off
+  finds it after an octave change. Keys off: Roland's call as it is (the source lights).
+- Storage. Every chromatic note as (note = pitch as a MIDI note, 60 = the source's own; channel = 2 + bank), which no
+  Roland reader takes for a pad. One hook at the recorder's input (the literal at 0x0C0B9A80, the only caller of
+  0x0C0B9248; the event there is the recorder's own 8-byte copy): a key pad's event and a chromatic channel's MIDI
+  note are rewritten. The filter's map hook stays (channel 2 + bank: the bank's source). Gone from build A: the
+  "has a sample" hook, the GATE lookup hook, the kind-2 bracket and chr_st.ptn (a pattern's pad notes are pads again,
+  as stock). Playback: chr_note, kind 2, channel 2..11: the bank's source at the note's pitch, as a MIDI note is
+  played. Limit: a MIDI note on a chromatic channel below the SP's own is dropped by Roland's converter before the
+  recorder (channel - own must be 0..15).
+- "Off" with memory. Off = a flag (mode bit 4) with the source kept; v2.30 and earlier builds read mode > 15 as an
+  invalid bank and turn it off, which is the same thing to them. With the flag: no keys, no MIDI channel (and it
+  isn't reserved), no C.ON, HOLD and the play mask as plain pads; chr_srcbank, the pitch and the voices as now, so a
+  pattern's notes play. A source whose sample changed (fingerprint) is forgotten as today; chopping the bank forgets
+  it.
+- The catch: POL's cache. A POL bank keeps its source's card pieces in the bank's other 11 head buffers (pol_step),
+  which is what makes chords of a long sample at a high pitch play cleanly (build E1). An off bank's pads play
+  again, so the cache is given back: a pattern's POL chords of a long sample at a high octave, in an off bank, are
+  back to the pre-E1 state (late or flammed notes). Short samples (no card pieces) and MON are not affected.
