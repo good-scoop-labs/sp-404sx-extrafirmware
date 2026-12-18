@@ -326,6 +326,11 @@ OPEN_FN_LITS = [0x0C0D64BC, 0x0C0D6D68, 0x0C0D9AB4, 0x0C0D9F08]
 # literal (three loads, all in the worker; the function's other literals belong to other code and are left alone).
 # Build B: -> path_stub (a slice's pad names its source's file while it is copied).
 PATH_PTR, PATH_FN, PATH_LOADS = 0x0C087D68, 0x0C0953FC, [0x0C087A92, 0x0C087A9C, 0x0C087BBA]
+# Backups (DEV_NOTES "Backups"): the backup name filter 0x0C08104C compares with strcmp through its own literal; the
+# backup page (UI task, Roland's tick loop off) calls Backup Save / Load through literals of its own (slot, callback)
+BKCMP_PTR, BKCMP_FN, BKCMP_LOADS = 0x0C081138, 0x0C0F2F4C, (0x0C081052, 0x0C081062)
+BKSAVE_PTR, BKSAVE_FN, BKSAVE_LOAD = 0x0C0C182C, 0x0C08135C, 0x0C0C160E
+BKLOAD_PTR, BKLOAD_FN, BKLOAD_LOAD = 0x0C0C121C, 0x0C0821DC, 0x0C0C11C0
 HEAP_LO, HEAP_HI = 0x0C138F50, 0x0CFA0000
 HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, literal) of the start / limit word's address
 CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
@@ -501,6 +506,13 @@ HOOKS = (
       'in the image and set only in the sample task', at=((6, '430b'),), only=tuple(OPEN_FN_LITS), nobranch=(-2, 2)),
     H('copy worker: file name', 'literal', {PATH_PTR: tuple(PATH_LOADS)}, PATH_FN, 'path_stub', 'chop',
       'file task, on a copy the UI starts', at=((0, 'd3'),), check=(_path_loads, 'the copy worker\'s file name literal')),
+    # ---- backups
+    H('backup name filter: strcmp', 'literal', {BKCMP_PTR: BKCMP_LOADS}, BKCMP_FN, 'bk_stub', 'backup',
+      UI + '; the backup page (Save\'s file list, Load\'s space check)', at=((4, '430b'),), only=True),
+    H('Backup Save', 'literal', {BKSAVE_PTR: (BKSAVE_LOAD,)}, BKSAVE_FN, 'bks_stub', 'backup',
+      UI + '; the backup page, with the tick loop off', at=((4, '434b'),), only=True),
+    H('Backup Load', 'literal', {BKLOAD_PTR: (BKLOAD_LOAD,)}, BKLOAD_FN, 'bkl_stub', 'backup',
+      UI + '; the backup page, with the tick loop off', at=((4, '434b'),), only=True),
 )
 
 def hook_value(h, syms):
@@ -765,7 +777,7 @@ PLACEMENT = (
     ('.wsp', 'wsp', ('.rodata.wsp',)),
     ('.helper', 'helper', ('.text.helper', 'chop_live')),
     ('.midi', 'midi', ('chr_show', 'chop_open')),
-    ('.led', 'led', ('chr_knob',)),
+    ('.led', 'led', ('chr_knob', '.text.bkstubs')),
     ('.dev', 'dev', ('base_bpm', 'cur_pad', 'show_bpm', 'pad_ratio')),
     ('.chra', 'chra', ('chop_xop',)),
     ('.chrb', 'chrb', ()),
@@ -789,11 +801,12 @@ PLACEMENT = (
     ('.mutee', 'mutee', ('.rodata.mute', 'chop_apply', 'mute_page_refresh')),
     ('.pand', 'pand', ('chr_menu_ev', 'chr_padkey', 'chr_holdget')),
     ('.chopv', 'chopv', ()),
-    ('.chopm', 'chopm', ('pan_show',)),
+    ('.chopm', 'chopm', ('pan_show', 'bk_name')),
     ('.chopy', 'chopy', ('.text.chrstubs2', 'chr_rread')),
     ('.chopz', 'chopz', ('pad_fp',)),
     ('.chopw', 'chopw', ('vari_event',)),
     ('.polh', 'polh', ('chop_isopen',)),
+    ('.bd764', 'bd764', ('bk_job',)),
     ('.polk', 'polk', ('chr_bankof',)),
     ('.polx1', 'polx1', ('chr_open', 'chr_menu', 'st_xop')),
     ('.polx2', 'polx2', ('chr_vratio', 'chop_sum')),
@@ -847,8 +860,9 @@ REQUESTS = {**dict.fromkeys(('chr_knob', 'chr_menu'), 'dumptxt'),
 DATA_PIECES = frozenset(n for n, lo, hi, k, _ in NEW if k == 'rodata')
 DATA_SECS = frozenset({'.wsp', '.vtdata', '.chopram (NOLOAD)', *('.' + n for n in CHR_DATA)})   # no code goes in these
 assert all(it in UI_CODE for it, pc in REQUESTS.items() if pc in DATA_PIECES), 'only UI code into a data piece'
-NEW_USED, MOVES, ITEMS, GAPS = (), (), {}, 0             # set by the packer: NEW pieces holding sections, what moved,
-                                                         # each item's (start, end), the bytes the anchors leave free
+# Set by the build: NEW pieces holding sections, what moved, each item's (start, end), the bytes the anchors leave free
+# (the packer); patch sites not in the baseline (build: a feature's new sites, into the baseline after the hardware OK)
+NEW_USED, MOVES, ITEMS, GAPS, NEW_SITES = (), (), {}, 0, []
 # Read-only data pieces overwritten whole (N1, owner 2026-12-12): the bytes their sections don't cover become FILL_BYTE,
 # so the hardware checklist tests every byte (if a table were live, what reads it gets zeros: an effect sounds wrong).
 FILL, FILL_BYTE = ('dumptxt', 'fxtab'), 0x00
@@ -1410,10 +1424,12 @@ def build(official):
         all(syms['ram_lo'] <= syms[n] and syms[n] + syms['size'][n] <= syms['ram_hi']
             for n in ('vari_tab', 'vari_dirty_ms', 'vari_vs', 'vari_snap', 'pan_tab', 'pan_gl')), 'heap RAM layout'
     changed = apply_hooks(img, new, syms)                 # every patch site (HOOKS)
-    if not DIAG:                                         # every patch site gets what it gets in the baseline
+    if not DIAG:                                         # every patch site of the baseline gets what it gets there
         got = {f'{s:#010x}': f'{hook_value(h, syms):#x}' for h in HOOKS if h['to'] is not None for s in h['sites']}
-        bad = sorted(s for s in {*got, *BASELINE['sites']} if got.get(s) != BASELINE['sites'].get(s))
+        bad = sorted(s for s in BASELINE['sites'] if got.get(s) != BASELINE['sites'][s])
         assert not bad, f'patch sites not as in the baseline: {bad}'
+        NEW_SITES[:] = sorted(s for s in got if s not in BASELINE['sites'])   # (a feature's: into the baseline after
+                                                                             #  the hardware OK)
         # the audio path: its functions' bytes as in the baseline, where they are in it (literal pools included: what
         # they call and read hasn't moved either)
         bad = [it for it, h in BASELINE.get('audio', {}).items() if it not in ITEMS or int(BASELINE['fixed'][it], 16) !=
@@ -1524,5 +1540,6 @@ if __name__ == '__main__':
     big = sorted(info['free'], key=lambda p: (p[0] - p[1], p[0]))[:8]
     print(f"free: {sum(e - s for s, e in info['free'])} B in {len(info['free'])} pieces; the largest: " +
           ', '.join(f'{e - s} B at {s:#x}' for s, e in big) + f"; gaps the anchors leave in sections: {GAPS} B")
+    if NEW_SITES: print('patch sites not in the baseline (new):', ' '.join(NEW_SITES))
     for it, n, old, to in MOVES:
         print(f'packer: {it} ({n} B) {"from " + old if old else "(not in PLACEMENT)"} -> {to}')
