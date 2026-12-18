@@ -2585,3 +2585,13 @@ With a copy of the card and Backups A's file (out/backups-a/sp404sx_up.bin) at h
 On the DIAG=1 build (out/ptnkeys-a-diag/sp404sx_up.bin, identity c6abc83): a POL pattern of chords at octave +2,
 looped a minute, with live notes over it; send me its DIAG.BIN (against N1's reference report).
 If a pattern plays wrong, or anything on stock misbehaves with these patterns, stop and note what.
+
+#### Chromatic patterns on hardware: test build A (owner, 2026-12-18)
+- "It looks to be working." Build A is superseded by the owner's refinements (build B), so it is not made the baseline.
+- Decided for build B: (1) the pad of the exact note lights, not the source (a note outside the octave shown: no pad);
+  (2) with chromatic mode off, a pattern still plays its recorded chromatic notes at pitch, the source pad lighting;
+  on again: as (1). So every chromatic note (keys too) is stored as pitch + bank, not as its key pad: recorded keys
+  are silent on stock / v2.30 (accepted), and an off bank remembers one source (bank-level memory; per-pad memory in
+  the velocity byte was set aside). (3) Changes to the source sample apply to all its notes: already so.
+- Chop mode's slices persisting in patterns after chop is off: left out (a slice needs a pad's preload buffer; set
+  aside until a card-read delay is measured).
