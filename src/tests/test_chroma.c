@@ -68,6 +68,11 @@ static int gate(int kind, int ch, int n){ unsigned char ev[4]={(unsigned char)n,
 static const char *CPATH = "/ROLAND/SP-404SX/SMPL/CHROMA.BIN";
 static int asked=-1; static int g2(int id,int pad){ asked=pad; return id; }   /* Roland's R_GET, for the HOLD lookup */
 
+/* Roland's note handler for a pattern's note (kind 2), as traced: the pad from note and channel, then the release
+   request at velocity 0 / 255, else the play request */
+static int rol_ptn(unsigned char *ev){ int pad=ev[0]-47+(ev[2]?60:0); if(ev[3]==0||ev[3]==255) chr_release(pad); else chr_request(0,ev[1],pad,ev[3]); return 0; }
+static void ptn(int pad,int vel){ unsigned char ev[4]={(unsigned char)(pad<60?pad+47:pad-13),2,(unsigned char)(pad>=60),(unsigned char)vel}; chr_note(ev,rol_ptn); }
+static int has_calls; static int has_orig(int pad){ has_calls++; return 7; }
 int main(){
   chr_st.ram = 1;                                /* (the first tick past the UI guard has run: pads play; test_boot covers before) */
   setfp(26,40000); setfp(30,50000); setfp(13,60000); setfp(70,30000);     /* C3, C7, B2, F11 have samples */
@@ -304,5 +309,36 @@ int main(){
   chr_page_refresh(0,mock_pg); CHECK(mock_msgs==1, "drawn once, not every refresh");
   note(6,25); chr_page_refresh(0,mock_pg); CHECK(mock_msgs==2, "after a chromatic note: C.ON again");
   mock_bank=5; chr_page_enter(0,mock_pg); mock_msgs=0; chr_page_refresh(0,mock_pg); CHECK(mock_msgs==0, "on a normal bank: nothing drawn");
+  /* ---- chromatic notes in patterns. The sequencer's notes come through the note handler as kind 2 (K_PTN): note
+     47 + pad on channel 0 for pads 0..59 (Roland's map 0x0C0F1610); its handler asks the play request, or the release
+     at velocity 0 / 255 (0x0C0892AC). chr_note brackets it, so a key is resolved whatever page is shown. */
+  memset(&chr_tab.b[2],0,4); chr_tab.b[2].src=27; chr_tab.b[2].ch=5; chr_tab.b[2].mode=2; chr_tab.b[2].fp=pad_fp(26);
+  mock_loaded[26]=1; mock_loaded[29]=1; mock_loaded[25]=0; mock_loaded[50]=1; mock_playing=-1;
+  mock_page[0]=0x0C12EFE0u;                                  /* the pattern select page: no chromatic keys there */
+  mock_play_pad=-2; note(6,29); CHECK(mock_play_pad==29, "(pattern page, a panel press: the pad itself, as before)");
+  mock_playing=-1; ptn(29,100); CHECK(mock_play_pad==26 && mock_req_kind==2 && near(mock_attack,5), "pattern note of a key: the source at the key's pitch, on any page");
+  CHECK(!chr_st.ptn, "  the pattern bracket is closed after it");
+  mock_relpad=-2; ptn(28,0); CHECK(mock_relpad==-2, "  another key's note off: nothing released");
+  ptn(29,0); CHECK(mock_relpad==26, "  its note off: the source released");
+  mock_playing=-1; ptn(25,100); CHECK(mock_play_pad==26 && near(mock_attack,1), "an empty key pad in a pattern: still the source, at its pitch");
+  mock_relpad=-2; ptn(25,255); CHECK(mock_relpad==26, "  velocity 255 is a note off too");
+  mock_playing=-1; ptn(50,100); CHECK(mock_play_pad==50 && mock_attack==UNITY, "a pattern note of a pad in a normal bank: the pad itself");
+  mock_relpad=-2; ptn(50,0); CHECK(mock_relpad==50, "  and its release");
+  mock_page[0]=VT_PLAY; mock_playing=-1; note(6,29); ptn(29,100);
+  CHECK(mock_play_pad==26 && chr_st.key[2]==30, "a key played live, then by the pattern: one note, the key's");
+  mock_relpad=-2; chr_release(29); CHECK(mock_relpad==26, "  either release stops it (as one pad on stock)");
+  { unsigned char m=chr_tab.b[2].src; chr_tab.b[2].src=0; mock_playing=-1; mock_page[0]=0x0C12EFE0u;
+    ptn(29,100); CHECK(mock_play_pad==29 && mock_attack==UNITY, "the bank turned off: the pattern plays the pad itself");
+    chr_tab.b[2].src=m; }
+  /* the pattern record page: keys play there, so what is recorded is what is heard */
+  mock_page[0]=VT_PTNREC; mock_playing=-1; note(6,31);
+  CHECK(mock_play_pad==26 && near(mock_attack,7), "pattern record page: a key plays the source at its pitch");
+  /* the recorder's filter ("has a sample") and the engine's GATE lookup, both on any page */
+  mock_page[0]=0x0C12EFE0u;
+  CHECK(chr_ptnhas(25,has_orig)==1 && has_calls==0, "recorder: a key of a chromatic bank counts as having a sample");
+  CHECK(chr_ptnhas(50,has_orig)==7 && has_calls==1 && chr_ptnhas(60,has_orig)==7, "  any other pad: Roland's answer");
+  asked=-1; CHECK(chr_ptnget(38,29,g2)==38 && asked==26, "engine's GATE lookup: a key answers with its source");
+  asked=-1; chr_ptnget(38,50,g2); CHECK(asked==50, "  any other pad: its own");
+  mock_page[0]=VT_PLAY;
   printf(fails?"%d FAILED\n":"all ok\n",fails); return fails!=0;
 }

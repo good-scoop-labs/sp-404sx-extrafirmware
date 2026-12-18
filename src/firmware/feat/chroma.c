@@ -11,10 +11,13 @@ NOINLINE static int chr_bankof(int pad) {
     while (pad >= 12) { pad -= 12; b++; }
     return b;
 }
-/* Bank whose chromatic keys include this pad, while keys are usable, else -1. */
+/* Bank whose chromatic keys include this pad, while keys are usable, else -1. Usable: on the pages chr_page allows,
+   on the pattern record page (what is recorded is what is heard), and for a pattern's own notes on any page
+   (chr_st.ptn: chr_note brackets Roland's handler for them). */
 NOINLINE static int chr_keyof(int pad) {
+    const u32 *pg = CURPAGE;
     int b;
-    if (pad < 0 || pad >= 120 || !chr_ok()) return -1;
+    if (pad < 0 || pad >= 120 || !(chr_st.ptn || chr_ok() || (pg && pg[0] == VT_PTNREC))) return -1;
     b = chr_bankof(pad);
     return chr_tab.b[b].src ? b : -1;
 }
@@ -157,6 +160,19 @@ NOINLINE int chr_holdget(int id, int pad, getfn orig) {
     if (b >= 0) pad = chr_tab.b[b].src - 1;
     return orig(id, pad);
 }
+/* Patterns (DEV_NOTES "Chromatic notes in patterns"). The recorder keeps a note only if its pad has a sample (the
+   filter's own literal to Roland's test, ptnhas_stub): a key of a chromatic bank counts as having one. The sequencer
+   sends a note off only if the pad's GATE is on (its own literal to R_GET, ptnget_stub): a key answers with its
+   source's setting, as for HOLD, but on any page. */
+typedef int (*hasfn)(int pad);
+NOINLINE int chr_ptnhas(int pad, hasfn orig) {
+    return (unsigned)pad < 120 && chr_tab.b[chr_bankof(pad)].src ? 1 : orig(pad);
+}
+NOINLINE int chr_ptnget(int id, int pad, getfn orig) {
+    int s;
+    if ((unsigned)pad < 120 && (s = chr_tab.b[chr_bankof(pad)].src) != 0) pad = s - 1;
+    return orig(id, pad);
+}
 /* Play page event hook (after the mute group menu's, mute_page_event): SHIFT + TIME/BPM / SHIFT + START/END/LEVEL ask
    the TIME/BPM page that Roland is about to open for the chromatic (1) / pan (2) menu; any other press: neither. A
    bank button (25..30, Roland's button -> LED table) asks for the new bank's C.ON / X.ON on the next refresh. */
@@ -209,7 +225,7 @@ NOINLINE int chr_request(void *q, int kind, int pad, int vel) {
     if (kind == K_PANEL || kind == K_MIDI) {
         b = chr_keyof(pad);
         if (b < 0 && chop_shut(pad)) return 0;      /* chop mode: only the slices play, as only a chromatic bank's keys */
-    }
+    } else if (kind == K_PTN) b = chr_keyof(pad);   /* a pattern's note: the key it was recorded as (chop mode isn't asked) */
     if (b >= 0) {
         /* SUB PAD: Roland plays its last pad again, which for a chromatic key is the source: the pitch last played from
            the bank's pads instead, as SUB PAD's own note (MON: the key's, so its release releases it) */
@@ -233,6 +249,11 @@ NOINLINE int chr_note(unsigned char *ev, notefn orig) {
     if (ev[1] == K_PANEL && note == BTN_SUBNOTE) {  /* SUB PAD (and its release): Roland's; chr_request / chr_release
                                                        know it is SUB PAD */
         chr_st.sub = 1; k = orig(ev); chr_st.sub = 0;
+        return k;
+    }
+    if (ev[1] == K_PTN) {                           /* a pattern's note: Roland's handler asks the play request or the
+                                                       release, which resolve it as a key on any page */
+        chr_st.ptn = 1; k = orig(ev); chr_st.ptn = 0;
         return k;
     }
     if (ev[1] != K_MIDI || note > 127) return orig(ev);

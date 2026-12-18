@@ -101,6 +101,8 @@ The areas our code takes are `AREAS` there.
 | backup name filter: strcmp | literal | `0x0c081138` | `0x0c0f2f4c` | `bk_stub` | backup | UI task (page methods): started by the start task only after the update check (event 0x8000); the backup page (Save's file list, Load's space check) |
 | Backup Save | literal | `0x0c0c182c` | `0x0c08135c` | `bks_stub` | backup | UI task (page methods): started by the start task only after the update check (event 0x8000); the backup page, with the tick loop off |
 | Backup Load | literal | `0x0c0c121c` | `0x0c0821dc` | `bkl_stub` | backup | UI task (page methods): started by the start task only after the update check (event 0x8000); the backup page, with the tick loop off |
+| pattern recorder: has a sample | literal | `0x0c0b8e84` | `0x0c0903d4` | `ptnhas_stub` | chroma | task not traced; only while a pattern is recorded; chromatic tables are 0 until loaded (Roland's answer) |
+| sequencer: GATE lookup | literal | `0x0c0b31a8` | `0x0c082b34` | `ptnget_stub` | chroma | task not traced; a pattern playing; chromatic tables are 0 until loaded (Roland's answer) |
 <!-- patch sites: end -->
 
 ## Layout

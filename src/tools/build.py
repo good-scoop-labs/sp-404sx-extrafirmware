@@ -331,6 +331,10 @@ PATH_PTR, PATH_FN, PATH_LOADS = 0x0C087D68, 0x0C0953FC, [0x0C087A92, 0x0C087A9C,
 BKCMP_PTR, BKCMP_FN, BKCMP_LOADS = 0x0C081138, 0x0C0F2F4C, (0x0C081052, 0x0C081062)
 BKSAVE_PTR, BKSAVE_FN, BKSAVE_LOAD = 0x0C0C182C, 0x0C08135C, 0x0C0C160E
 BKLOAD_PTR, BKLOAD_FN, BKLOAD_LOAD = 0x0C0C121C, 0x0C0821DC, 0x0C0C11C0
+# Chromatic notes in patterns (DEV_NOTES): the pattern recorder's filter 0x0C0B8D2C asks Roland's "has a sample" test
+# through its own literal; the sequencer 0x0C0B2F78 asks R_GET(38 = GATE, pad) through its own before a note off
+PTNHAS_PTR, PTNHAS_FN, PTNHAS_LOAD = 0x0C0B8E84, 0x0C0903D4, 0x0C0B8D5C
+PTNGET_PTR, PTNGET_FN, PTNGET_LOAD = 0x0C0B31A8, 0x0C082B34, 0x0C0B2FA0
 HEAP_LO, HEAP_HI = 0x0C138F50, 0x0CFA0000
 HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, literal) of the start / limit word's address
 CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
@@ -513,6 +517,13 @@ HOOKS = (
       UI + '; the backup page, with the tick loop off', at=((4, '434b'),), only=True),
     H('Backup Load', 'literal', {BKLOAD_PTR: (BKLOAD_LOAD,)}, BKLOAD_FN, 'bkl_stub', 'backup',
       UI + '; the backup page, with the tick loop off', at=((4, '434b'),), only=True),
+    # ---- chromatic notes in patterns
+    H('pattern recorder: has a sample', 'literal', {PTNHAS_PTR: (PTNHAS_LOAD,)}, PTNHAS_FN, 'ptnhas_stub', 'chroma',
+      UNTRACED + 'only while a pattern is recorded; chromatic tables are 0 until loaded (Roland\'s answer)',
+      at=((2, '434b'),)),
+    H('sequencer: GATE lookup', 'literal', {PTNGET_PTR: (PTNGET_LOAD,)}, PTNGET_FN, 'ptnget_stub', 'chroma',
+      UNTRACED + 'a pattern playing; chromatic tables are 0 until loaded (Roland\'s answer)',
+      at=((2, '430b'), (4, 'e426'))),
 )
 
 def hook_value(h, syms):
@@ -777,7 +788,7 @@ PLACEMENT = (
     ('.wsp', 'wsp', ('.rodata.wsp',)),
     ('.helper', 'helper', ('.text.helper', 'chop_live')),
     ('.midi', 'midi', ('chr_show', 'chop_open')),
-    ('.led', 'led', ('chr_knob', '.text.bkstubs')),
+    ('.led', 'led', ('chr_knob', '.text.bkstubs', '.text.ptnstubs')),
     ('.dev', 'dev', ('base_bpm', 'cur_pad', 'show_bpm', 'pad_ratio')),
     ('.chra', 'chra', ('chop_xop',)),
     ('.chrb', 'chrb', ()),

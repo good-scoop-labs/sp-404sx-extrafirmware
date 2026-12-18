@@ -490,7 +490,8 @@ int main(void) {
   midi(5, 62, 0); m_runq(); silence(); chr_pblk = 0;
   press(28); release(28); subpad(1); { int v = voice_at(26, 4); chr_pblk = 0; if (v >= 0) m_block(v, 1); CHECK(v >= 0 && chr_pblk == 1, "  a SUB PAD note's: flagged"); }
   subpad(0); m_runq(); silence(); chr_pblk = 0;
-  { chr_request(REQOBJ, 2, 26, 100); int v = voice_at(26, 0); chr_pblk = 0; m_block(v, 1); CHECK(v >= 0 && !chr_pblk, "  pattern playback of the source: not flagged"); }
+  { chr_request(REQOBJ, 2, 26, 100); int v = voice_at(26, 2); chr_pblk = 0; if (v >= 0) m_block(v, 1);   /* (the source's pad is the bank's 3rd key) */
+    CHECK(v >= 0 && chr_pblk == 1, "  a pattern's note of a key (the source's own pad too): a POL note like the key's, flagged"); }
   silence(); set_mode(64); press(24); { int v = voice_at(26, 0); chr_pblk = 0; m_block(v, 1); CHECK(v >= 0 && !chr_pblk, "  a MON note: not flagged"); }
   release(24); silence(); set_mode(127);
   { chr_request(REQOBJ, K_PANEL, 70, 100); int v = -1; for (int i = 0; i < 12; i++) if (slots[i][15] == 3 && S_PAD(slots[i]) == 70 && !slots[i][22]) v = slots[i][23];

@@ -16,6 +16,7 @@ struct page  { void *vt; int mode; int f8; int f12; };   /* f12 == 1: CTRL 2 sho
 struct event { int type; unsigned char id; s8 val; };
 #define VT_PLAY  0x0C12E044u   /* CPagePlay vtable     */
 #define VT_EDIT  0x0C12F3F8u   /* CPageSmplEdit (TIME/BPM page) vtable */
+#define VT_PTNREC 0x0C12EF24u  /* CPagePtnRec (pattern recording) vtable */
 #define VT_RESMP 0x0C12F270u   /* CPageReSmpling vtable; page +8 = state: 1..2 choosing the destination pad
                                   (pads select it), 3 / 4 RDY / 5 REC (pads ignored by the page) */
 
@@ -33,6 +34,7 @@ struct event { int type; unsigned char id; s8 val; };
 #define P_NOTM   40                 /* 1: Time Modify not available on this pad (stock shows "---") */
 #define P_BANK   53            /* current bank 0..9: panel pad n of the bank is pad bank * 12 + n */
 #define P_MIDICH 2             /* the SP-404SX's MIDI channel (< 0: off); pads 60..119 use the next channel */
+#define K_PTN    2             /* note event source: the sequencer playing a pattern */
 #define K_MIDI   3             /* note event sources that are someone playing: MIDI in, panel pads */
 #define K_PANEL  6
 #ifndef R_TEMPO
