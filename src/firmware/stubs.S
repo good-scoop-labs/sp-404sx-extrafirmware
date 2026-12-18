@@ -619,11 +619,14 @@ bkl_stub:                               /* Backup Load, orig in r6 */
         .global bk_stub, bks_stub, bkl_stub
 
 /* ---- chromatic notes in patterns (feat/chroma.c). Roland's original is passed as the next argument: the pattern
-   recorder's input (its event) and its filter's note -> pad map (channel, note). */
+   recorder's input (its event) and its filter's note -> pad map (channel, note); Roland's pad light (pad, on) as
+   play_pad and the voice stop call it. */
         .section .text.ptnstubs,"ax"
         .balign 2
 ptnrec_stub:                            /* the recorder's input, orig in r5 */
         ENTRY   .Lptnrec_orig, r5, .Lc_ptnrec, 9f
+padled_stub:                            /* the pad light, orig in r6 */
+        ENTRY   .Lpadled_orig, r6, .Lc_padled, 9f
 ptnmap_stub:                            /* the recorder filter's note -> pad map, orig in r6 */
         mov.l   .Lptnmap_orig,r6
         mov.l   .Lc_ptnmap,r0
@@ -633,7 +636,9 @@ ptnmap_stub:                            /* the recorder filter's note -> pad map
 .Lptnrec_orig:  .long 0x0C0B9248
 .Lc_ptnmap:     .long chr_ptnmap
 .Lptnmap_orig:  .long 0x0C0F1610
-        .global ptnrec_stub, ptnmap_stub
+.Lc_padled:     .long chr_padled
+.Lpadled_orig:  .long 0x0C095348
+        .global ptnrec_stub, ptnmap_stub, padled_stub
 
 /* ---- chop mode: Roland's PAD_INFO save (0x0C089DE4) first runs its table check 0x0C089C44 (no arguments), which
    points every pad back at its own entry; its bsr at 0x0C089E1A comes here instead (the dead filename helper, in

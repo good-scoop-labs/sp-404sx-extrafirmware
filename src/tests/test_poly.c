@@ -102,7 +102,8 @@ static void m_sreset(void *s) { unsigned char *t = s; S_PAD(t) = -1; t[20] = 0; 
 static void m_vstop(void *vo, int pad, int how) { vstops[((unsigned char (*)[24])vo) - voiceobj]++; }
 static void m_vfree(int n) { for (int i = 0; i < 12; i++) if (slots[i][15] == 7) { slots[i][15] = 8; slots[i][17] = 4; } }
 static void m_vfree2(void) { for (int i = 0; i < 12; i++) if (slots[i][15] == 8) { slots[i][15] = 0; slots[i][17] = 0; } }
-static void m_led(int pad, int on) { led[pad] = on; if (!on) ledoffs[pad]++; }
+static void m_led(int pad, int on) { led[pad] = on; if (!on) ledoffs[pad]++; }   /* Roland's pad LED 0x0C095348 */
+void chr_padled(int pad, int on, void (*orig)(int, int));   /* its two callers reach it through our hook (padled_stub) */
 static int m_playing(int pad) { for (int i = 0; i < 12; i++) if (slots[i][15] == 3 && S_PAD(slots[i]) == pad) return 1; return 0; }
 static void m_stopvoice(int v, int how) {                /* every slot of voice v: Roland's per-slot stop steps */
   for (int i = 0; i < 12; i++) { unsigned char *s = slots[i];
@@ -111,7 +112,7 @@ static void m_stopvoice(int v, int how) {                /* every slot of voice 
 static void m_stop(int pad, int how) {                   /* Roland's stop 0x0C084400: every voice of the pad, then its LED */
   if (!m_playing(pad)) return;
   for (int i = 0; i < 12; i++) if (slots[i][15] == 3 && S_PAD(slots[i]) == pad) m_stopvoice(slots[i][23], how);
-  m_led(pad, 0);
+  chr_padled(pad, 0, m_led);
 }
 static int nfree(void) { int n = 0; for (int i = 0; i < 12; i++) if (slots[i][15] == 0 || slots[i][15] == 8) n++; return n; }
 static int steal(int n) {                                /* 0x0C0846E0: the oldest voice of the softest band, never the newest */
@@ -138,7 +139,7 @@ static int m_tail(int kind, int pad, int vel) {          /* play_pad from 0x0C08
   chr_vstart(ch, pad, feeder[v], 0x0C094050u);           /* voice start: vstart_stub's hook, then the first blocks */
   m_start(v);
   attack[v] = chr_vratio(pad, v, pad_ratio(pad));
-  m_led(pad, 1);
+  chr_padled(pad, 1, m_led);
   if (kind == 6) lastpad = pad;
   return 1;
 }
@@ -220,6 +221,16 @@ static int orig_notes; static int orig_note(unsigned char *ev) {   /* Roland's n
   return 0; }
 static void subpad(int on) { unsigned char ev[4] = { 45, 6, 0, (unsigned char)(on ? 100 : 255) }; m_runq(); chr_note(ev, orig_note); }
 static void midi(int ch, int n, int vel) { unsigned char ev[4] = { (unsigned char)n, 3, (unsigned char)ch, (unsigned char)vel }; m_runq(); chr_note(ev, orig_note); }
+static unsigned lit_keys(void) { unsigned m = 0; for (int k = 0; k < 12; k++) if (led[24 + k]) m |= 1u << k; return m; }   /* bank C's */
+static unsigned want_keys(void) {                        /* of each voice of the source playing: its note's key, if one of the 12 shown */
+  unsigned m = 0;
+  for (int i = 0; i < 12; i++) { unsigned char *sl = slots[i]; int p, k;
+    if (sl[15] != 3 || S_PAD(sl) != 26) continue;
+    p = POL(2) ? (chr_pv[sl[23]].pad == 27 ? chr_pv[sl[23]].pitch : 0) : chr_st.cur[2];
+    k = (p ? p - S0 : 0) - 12 * ((chr_tab.b[2].mode & 7) - 2);
+    if (k >= 0 && k < 12) m |= 1u << k; }
+  return m;
+}
 static void silence(void) { for (int i = 0; i < 12; i++) { slots[i][15] = 0; slots[i][17] = 0; S_PAD(slots[i]) = -1; } memset(mock_holdst, 0, sizeof mock_holdst); memset(led, 0, sizeof led); }
 static void set_mode(int mon_pol) { open_menu(26); edit_ev(1, 1, mon_pol); menu_done(); }   /* CTRL 2: 64 MON, 127 POL */
 static void set_oct(int knob) { open_menu(26); edit_ev(1, 2, knob); menu_done(); }
@@ -236,12 +247,33 @@ int main(void) {
   CHECK(nvoices(26) == 3 && sounding(26, 0) && sounding(26, 4) && sounding(26, 7), "a chord from three keys: three voices of the source, each at its own pitch");
   { int v0 = voice_at(26, 0), v4 = voice_at(26, 4), v7 = voice_at(26, 7);
     CHECK(near(attack[v0], 0) && near(attack[v4], 4) && near(attack[v7], 7), "  each note's first block already at its pitch (tagged before the start renders)"); }
-  CHECK(led[26] == 1, "  the source's LED on");
+  CHECK(led[24] == 1 && led[28] == 1 && led[31] == 1 && !led[26], "  each note's own key lit, not the source");
   release(28);
   CHECK(nvoices(26) == 2 && sounding(26, 0) && sounding(26, 7) && !sounding(26, 4), "release (GATE on): only that key's note stops");
-  CHECK(led[26] == 1 && ledoffs[26] == 0, "  the LED stays on while notes sound");
+  CHECK(!led[28] && led[24] == 1 && led[31] == 1, "  its key goes dark, the others stay lit");
   release(24); release(31);
-  CHECK(nvoices(26) == 0 && led[26] == 0 && ledoffs[26] == 1, "the last note released: the LED off, once");
+  CHECK(nvoices(26) == 0 && !led[24] && !led[31] && !led[26], "the last notes released: every key dark");
+  /* ---- the pad lights (pattern notes, build B): the key of each sounding note, at the octave shown */
+  press(24); set_oct(100);                                 /* octave +1: the note sounding is below the 12 keys now */
+  CHECK(nvoices(26) == 1 && !led[24] && !led[26], "the octave changed under a note: no key of it to light");
+  set_oct(64); CHECK(led[24] == 1, "  back: its key lit again");
+  release(24);
+  midi(chr_tab.b[2].ch, 60 + 24, 100); CHECK(nvoices(26) == 1 && lit_keys() == 0 && !led[26], "a MIDI note two octaves up: sounds, no pad lit (outside the octave shown)");
+  midi(chr_tab.b[2].ch, 60 + 24, 0);
+  midi(chr_tab.b[2].ch, 65, 100); CHECK(lit_keys() == 1u << 5, "a MIDI note inside it: its key lit"); midi(chr_tab.b[2].ch, 65, 0); CHECK(lit_keys() == 0, "  and dark at its note off");
+  { unsigned char on[4] = { 67, 2, 4, 100 }, off[4] = { 67, 2, 4, 255 };
+    chr_note(on, orig_note); CHECK(lit_keys() == 1u << 7, "a pattern's chromatic note: its key lit");
+    chr_note(off, orig_note); CHECK(lit_keys() == 0, "  dark at its note off");
+    press(24); press(28); m_stop(26, 0); CHECK(nvoices(26) == 0 && lit_keys() == 0, "Roland stops the source (all its voices): every key dark");
+    press(24); open_menu(26); edit_ev(1, 1, 0); menu_done();
+    CHECK(!KEYS(2) && lit_keys() == 0, "the bank turned off under a lit key: dark");
+    chr_note(on, orig_note); CHECK(nvoices(26) == 1 && led[26] == 1 && lit_keys() == 1u << 2, "off: a pattern's note lights the source's pad (Roland's own light)");
+    chr_note(off, orig_note); CHECK(!led[26], "  and it goes dark with it");
+    open_menu(26); menu_done(); CHECK(KEYS(2), "(on again)"); }
+  set_mode(64); press(28); CHECK(lit_keys() == 1u << 4, "MON: the key of the note");
+  press(24); CHECK(lit_keys() == 1u << 0, "  the next note: its key, the other dark");
+  release(24); CHECK(lit_keys() == 0, "  released: dark");
+  set_mode(127);
   /* every key x octave x source speed: each note's attack within 0.1 cent, earlier notes untouched */
   { int ok = 1;
     for (int o = 0; o < 5 && ok; o++) { set_oct(o * 26 + 5);
@@ -332,7 +364,7 @@ int main(void) {
   CHECK(nvoices(26) == 3 && sounding(26, 0) && sounding(26, 4) && sounding(26, 7), "a MIDI chord: three voices, each at its pitch");
   { int v = voice_at(26, 4); CHECK(v >= 0 && near(attack[v], 4) && slots[v][20] == 90, "  each from its first block, at its own velocity"); }
   midi(5, 64, 0); CHECK(nvoices(26) == 2 && !sounding(26, 4) && sounding(26, 0) && sounding(26, 7), "note-off (GATE on): only that note stops");
-  midi(5, 67, 0); midi(5, 60, 0); CHECK(nvoices(26) == 0 && led[26] == 0, "note-offs in another order: each its own; the LED off with the last");
+  midi(5, 67, 0); midi(5, 60, 0); CHECK(nvoices(26) == 0 && lit_keys() == 0, "note-offs in another order: each its own; every key dark with the last");
   midi(5, 64, 0); CHECK(nvoices(26) == 0, "a note-off for a note already gone: nothing");
   midi(5, 72, 100); midi(5, 60, 100); { int v = voice_at(26, 12); m_stopvoice(v, 1); m_vfree(7); m_vfree2(); }
   midi(5, 72, 0); CHECK(nvoices(26) == 1 && sounding(26, 0), "  (its voice ended on its own meanwhile: nothing else stops)");
@@ -451,6 +483,7 @@ int main(void) {
     set_mode(64); }
   /* ---- random chords: presses, releases, octaves, HOLD, other pads, mode switches; the bookkeeping stays right */
   { int ok = 1, maxv = 0; srand(11); set_mode(127);
+    int stale = 0;
     for (int i = 0; i < 20000 && ok; i++) {
       int r = rand() % 100, pad = 24 + rand() % 12;
       if (r < 40) press(pad); else if (r < 75) release(pad);
@@ -472,7 +505,10 @@ int main(void) {
           if (pol && chr_pv[v].key) keys |= 1u << (chr_pv[v].key - 25); } }
       if (n > maxv) maxv = n;
       if (!pol && n > 1) ok = 0;                           /* MON: one note */
-      if (n && !led[26]) ok = 0;                           /* never dark while a note sounds */
+      if (KEYS(2) && lit_keys() != want_keys()) stale++;   /* (a voice stolen for another note: no light call) */
+      chr_ledtick();                                       /* the 100 ms tick */
+      if (KEYS(2) && lit_keys() != want_keys()) ok = 0;    /* the keys lit: those of the notes sounding (by the next tick
+                                                              at the latest after a stolen voice) */
       if (pol && chr_playmask(2) != (n ? keys : 0)) ok = 0;
       if (!ok) printf("  (step %d, r %d)\n", i, r);
     }

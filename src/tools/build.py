@@ -335,6 +335,9 @@ BKLOAD_PTR, BKLOAD_FN, BKLOAD_LOAD = 0x0C0C121C, 0x0C0821DC, 0x0C0C11C0
 # 0x0C0B9A6C, with its own copy of the event); its filter 0x0C0B8D2C maps a note to a pad through its own literal
 PTNREC_PTR, PTNREC_FN, PTNREC_LOAD = 0x0C0B9D44, 0x0C0B9248, 0x0C0B9A80
 PTNMAP_PTR, PTNMAP_FN, PTNMAP_LOAD = 0x0C0B8E80, 0x0C0F1610, 0x0C0B8D52
+# Roland's pad light 0x0C095348(pad, on): its two callers, each through a literal of its own: the voice stop 0x0C084400
+# (off) and play_pad 0x0C084974 (on)
+PADLED_FN, PADLED_LITS = 0x0C095348, {0x0C08452C: 0x0C0844DE, 0x0C084D2C: 0x0C084B2A}
 HEAP_LO, HEAP_HI = 0x0C138F50, 0x0CFA0000
 HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, literal) of the start / limit word's address
 CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
@@ -521,6 +524,9 @@ HOOKS = (
     H('pattern recorder: input', 'literal', {PTNREC_PTR: (PTNREC_LOAD,)}, PTNREC_FN, 'ptnrec_stub', 'chroma',
       UNTRACED + 'only while a pattern is recorded; chromatic tables are 0 until loaded (the event untouched)',
       at=((2, '430b'), (4, '64f3')), only=True),
+    H('pad light', 'literal', {lit: (site,) for lit, site in PADLED_LITS.items()}, PADLED_FN, 'padled_stub', 'chroma',
+      UNTRACED + 'a pad starting or stopped; chromatic tables are 0 until loaded (Roland\'s call as it is)',
+      at={0x0C0844DE: ((4, '430b'), (6, 'e500')), 0x0C084B2A: ((4, '430b'), (6, 'e501'))}, only=True),
     H('pattern recorder: note to pad', 'literal', {PTNMAP_PTR: (PTNMAP_LOAD,)}, PTNMAP_FN, 'ptnmap_stub', 'chroma',
       UNTRACED + 'only while a pattern is recorded; chromatic tables are 0 until loaded (Roland\'s answer)',
       at=((2, '434b'), (4, '6403'))),
@@ -834,7 +840,7 @@ PLACEMENT = (
     # all cleared by the first tick past the UI guard (ram_lo .. ram_hi): chop mode's slots, speeds, resampler state,
     # pan, pan glide
     ('.chopram (NOLOAD)', 'chopram', ('ram_lo = .;', '.chopram', A4, '.vbss', A4, '.pandata', A4, '.panram', A4,
-                                      'ram_hi = .;')))
+                                      '.ledram', A4, 'ram_hi = .;')))
 # The placement packer (N1, owner 2026-12-12): what the build links, from PLACEMENT (the committed layout), REQUESTS and
 # the compiled objects' section sizes. Everything stays where PLACEMENT puts it, except: a requested move (item: piece);
 # a section PLACEMENT doesn't name (the recorder, in diagnostics builds) gets a place; a unit that overflows (a piece, or

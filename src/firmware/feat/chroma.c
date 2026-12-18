@@ -76,6 +76,55 @@ NOINLINE static void chr_open(struct page *p) {
     chr_st.menu = 1;
     p->mode = MODE_CHR;
 }
+/* The pad lights of a chromatic bank: the key of each note sounding, at the octave shown, not the source's pad (a
+   note outside the 12 keys: no pad). chr_ledsync brings bank b's lights in line: of each voice of its source playing
+   (Roland's slots), the key of its note (POL: the voice's tag; MON: the bank's note); only what changed is switched.
+   An off bank has none (Roland lights the source's pad). */
+NOINLINE static void chr_ledsync(int b) {
+    const struct cbank *c = &chr_tab.b[b];
+    const unsigned char *s = SLOTS, *e = s + 32 * MAXV;
+    unsigned want = 0, ch;
+    int k, p;
+    if (KEYS(b))
+        for (; s < e; s += 32) {
+            if (s[15] != 3 || *(const s16 *)(s + 12) != c->src - 1) continue;
+            p = chr_st.cur[b];
+            if (c->mode & 8) p = chr_pv[s[23] & 15].pad == c->src ? chr_pv[s[23] & 15].pitch : 0;
+            k = (p ? p - S0 : 0) - 12 * ((c->mode & 7) - 2);
+            if ((unsigned)k < 12) want |= 1u << k;
+        }
+    ch = want ^ chr_lit[b];
+    chr_lit[b] = (unsigned short)want;
+    for (k = 0; ch; k++, ch >>= 1)
+        if (ch & 1) R_PADLED(12 * b + k, (int)(want >> k & 1));
+}
+/* POL's stop of one voice of bank b's source (chr_vstop), then the lights: with the pad's last voice chr_vstop turns
+   the source's own pad dark itself, so that pad is then taken as dark. */
+NOINLINE static void chr_vstopk(int b, int src, int v, int how) {
+    chr_vstop(src, v, how);
+    if (!R_PLAYING(src)) chr_lit[b] &= (unsigned short)~(1u << (src - 12 * b));
+    chr_ledsync(b);
+}
+/* Every 100 ms (st_tick): a voice Roland ended without a pad light call (stolen for another note) leaves its key
+   lit; any bank with keys on or lit is brought in line. */
+NOINLINE static void chr_ledtick(void) {
+    int b;
+    for (b = 0; b < 10; b++)
+        if (chr_lit[b] || KEYS(b)) chr_ledsync(b);
+}
+/* Roland's two calls of its pad light (padled_stub): on at a voice's start (play_pad), off when a pad's voices were
+   stopped. For a chromatic source they light the keys instead. Off still goes to Roland for the source's pad (it also
+   ends MARK's pad); if that pad is a lit key, the sync lights it again. */
+typedef void (*ledfn)(int pad, int on);
+NOINLINE void chr_padled(int pad, int on, ledfn orig) {
+    int b = chr_srcbank(pad);
+    if (b < 0) { orig(pad, on); return; }
+    if (!on || !KEYS(b)) {
+        orig(pad, on);
+        if (!on) chr_lit[b] &= (unsigned short)~(1u << (pad - 12 * b));
+    }
+    chr_ledsync(b);
+}
 /* Bank off (CTRL 2 in its left third, CANCEL), its source and settings remembered: release the note sounding first;
    HOLD may have latched it on a key, whose release no longer reaches the source once the bank is off. */
 NOINLINE static void chr_off(struct cbank *c) {
@@ -106,7 +155,7 @@ NOINLINE static void chr_knob(int id, int v) {
         }
     } else c->mode = (unsigned char)((c->mode & (8 | CHR_OFF)) | ((v * 5) >> 7));       /* 5 zones: -2..+2 */
     chr_st.mk = (unsigned char)id;
-    if (*(u32 *)c != old) chr_st.dirty = 1;
+    if (*(u32 *)c != old) { chr_st.dirty = 1; chr_ledsync(b); }   /* (the octave, on / off: the keys lit follow) */
 }
 static char *show_num(int c, int n);
 NOINLINE static void chr_show(void) {
@@ -299,7 +348,7 @@ NOINLINE int chr_note(unsigned char *ev, notefn orig) {
     k = v >= 0 ? chr_pv[v].key : 0;
     if (vel == 0 || vel == 255) {
         if (POL(b)) {                               /* its own note, if MIDI still owns it; GATE on, as a release */
-            if (k == KEY_MIDI && PAD_E(src)[19]) chr_vstop(src, v, 1);
+            if (k == KEY_MIDI && PAD_E(src)[19]) chr_vstopk(b, src, v, 1);
         } else if (chr_st.mkey[b] == note + 1) { chr_st.mkey[b] = 0; R_RELPAD(src); }
         return 0;
     }
@@ -373,7 +422,7 @@ NOINLINE int chr_play(int kind, int pad, int vel) {
                 pol = 1;
                 if ((v = chr_vfind(pad, p, 0)) >= 0) {
                     DIAG_N(DC_POL_RESTART);
-                    chr_vstop(pad, v, 0);
+                    chr_vstopk(b, pad, v, 0);
                     if (!PAD_E(pad)[19] && PAD_E(pad)[18] == 1) return 1;
                 }
             } else {
@@ -397,7 +446,7 @@ NOINLINE void chr_release(int pad) {
     if (b >= 0) {
         src = chr_tab.b[b].src - 1;
         if (POL(b)) {                               /* the key's own note, as Roland's release: only with GATE on */
-            if ((v = chr_vfind(src, 0, chr_st.sub ? KEY_SUB : pad + 1)) >= 0 && PAD_E(src)[19]) chr_vstop(src, v, 1);
+            if ((v = chr_vfind(src, 0, chr_st.sub ? KEY_SUB : pad + 1)) >= 0 && PAD_E(src)[19]) chr_vstopk(b, src, v, 1);
             return;
         }
         if (chr_st.key[b] != pad + 1) return;

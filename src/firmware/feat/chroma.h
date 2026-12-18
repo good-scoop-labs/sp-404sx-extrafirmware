@@ -36,6 +36,9 @@ unsigned char chr_lastp[10] SECT(".vbss");
 struct pvoice chr_pv[MAXV] SECT(".vbss");
 /* Test build F: a block of a POL note (a voice with a key) was just made (pan_fill); read and cleared by chr_fillbrk. */
 unsigned char chr_pblk SECT(".vbss");
+/* Per bank the keys whose pads are lit for its notes (bit k: pad 12 b + k; chr_ledsync). Heap RAM, cleared; in a
+   section of its own at the end of it, so no table the audio path addresses moves. */
+unsigned short chr_lit[10] SECT(".ledram");
 /* A POL bank's cache (chop.c, test build E1): the source's card pieces in the bank's other 11 head buffers. Per bank:
    pieces filled, how many to fill, the source pad + 1 whose bank it took, taken (the 11 pads unloaded); what was
    cached: the source's file handle, its head's end in the file, its number of card pieces; the first piece cached (0,

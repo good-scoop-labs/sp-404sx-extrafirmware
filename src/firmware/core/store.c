@@ -148,6 +148,7 @@ NOINLINE int st_tick(int ret, int ms) {
         }
     if (resync()) vari_dirty_ms = 1;
     if (chr_check()) chr_st.dirty = 1;
+    chr_ledtick();
     for (r = st_rows; r < st_rows + ST_ROWS; r++)
         if (due(r->dirty, ms)) st_file(r, 1);
     return ret;
