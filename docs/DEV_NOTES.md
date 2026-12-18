@@ -2427,3 +2427,43 @@ f. Size (prototype, the build's flags): bk_name 80 B, bk_job 44 B; three ENTRY s
    nothing is pending, nothing while a load is pending). Not testable on the host: Roland's packing, the folder
    deletion, the page and the tick loop: the hardware checklist.
 g. The diagnostics build: fits (free 3,896 B).
+
+### Backups, test build A (commits e1306c1 .. bd1a2e7; untested on hardware)
+- feat/backup.c: bk_name (the backup filter's strcmp: our five files compare equal; 80 B) and bk_job (one tick of ours
+  with the 1 s wait counted as over, before Save / Load; 44 B). Three literal hooks (bk_stub 0x0C081138, bks_stub
+  0x0C0C182C, bkl_stub 0x0C0C121C), stubs in led; each row shown refusing a wrong image. test_backup: written first,
+  shown failing, then passing.
+- Found while testing: with every timer due at once, the tick writes the settings files, then CHOP.BIN (the normal
+  tick writes CHOP.BIN first after a chop only because its timer starts earlier). Kept (the window is a few ms, right
+  after a chop); stated in the code.
+- The patch-site check holds N2's 57 sites to their values and lists the new ones (into the baseline after the
+  hardware OK). Build A against N2: 185 bytes differ, all inside our areas or at the three new sites.
+- Not settled from the code: whether Roland reloads PAD_INFO after a Load (our load hook then re-reads the restored
+  files). The checklist shows it. A forced reload after Load was rejected: run before Roland's reload, chop's check
+  would turn a restored chopped bank off and write that.
+
+| Build (commit bd1a2e7) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Backups A default | `10cfa990d81da9b9896e941a6dd4eaad` | `0abffb69b39e37030a43ae337d6c86dfff84a6bf3bf4f5209a0d7d810fbc5119` | 17,148 |
+| Backups A `DIAG=1` (identity bd1a2e7) | `80d8fb750c0d0b4fb60c0dd144a708ae` | `536bea032822e11e15e753d223e96208a69184c1bd2467d9eaa83fd4a2f9658c` | 17,916 |
+
+- Free, default build: 4,368 B (N2: 4,552) plus 724 B of gaps; largest pieces 768, 420, 344, 336, 308 B.
+
+#### Backups hardware checklist (for the owner; the result goes here)
+First copy the whole card to a computer; keep N2's file (out/n2/sp404sx_up.bin) at hand. On build A
+(out/backups-a/sp404sx_up.bin):
+1. Set speeds, mute groups, pans, a chromatic bank (MON and one POL) and a chopped bank. Backup Save to a free slot.
+2. Change every one of those settings and delete a sample. Backup Load that slot: the samples and every setting as
+   saved, the chopped bank chopped, **without a power cycle** (if the settings only come back after one, tell me:
+   that is the open point).
+3. Load a backup made before this build (on N2 or v2.30; it has no settings files): samples as saved, every setting
+   at default, nothing odd.
+4. Change a setting and start Backup Save within a second: Load that backup later: the change is in it.
+5. Backup Delete a slot: gone, as on stock.
+6. Backup Save with the card nearly full: Roland's message, as on stock; the card unharmed.
+7. On N2 (or v2.30), load a backup made with build A: works as today (v2.30 also gets its settings back).
+8. The regression as for N2 (varispeed, chromatic MON / POL, mute, pan, chop, copy / exchange / delete, a pattern,
+   resampling).
+On the DIAG=1 build (out/backups-a-diag/sp404sx_up.bin, identity bd1a2e7): the diagnostics checklist, with a load
+test this time (POL chords), against N1's reference report.
+If a backup or a setting comes out wrong, stop and note which; N2 is the fallback, and the card copy.
