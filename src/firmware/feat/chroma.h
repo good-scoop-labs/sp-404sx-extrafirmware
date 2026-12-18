@@ -15,7 +15,7 @@ struct ctab chr_tab SECT(".chrdata");
    sub: SUB PAD's event is on its way through Roland's note handler (chr_note); unsaved-change timer; display text. In a
    POL bank cur is the newest note's pitch. */
 struct chr { unsigned char key[10], mkey[10], cur[10], pend, mb, mpad, mk, want, show, menu, ram, tpad, tpitch, tkey,
-             sub, ptn; volatile int dirty; char txt[4]; };
+             sub; volatile int dirty; char txt[4]; };
 struct chr chr_st SECT(".chrdata");
 /* POL banks (mode bit 3; test build B): every key its own voice of the source. Per Roland voice: the source pad + 1
    it was started on (0: none, or another pad's), its pitch (semitones + 64), the key pad + 1 that started it (0:

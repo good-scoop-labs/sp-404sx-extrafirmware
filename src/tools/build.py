@@ -331,11 +331,10 @@ PATH_PTR, PATH_FN, PATH_LOADS = 0x0C087D68, 0x0C0953FC, [0x0C087A92, 0x0C087A9C,
 BKCMP_PTR, BKCMP_FN, BKCMP_LOADS = 0x0C081138, 0x0C0F2F4C, (0x0C081052, 0x0C081062)
 BKSAVE_PTR, BKSAVE_FN, BKSAVE_LOAD = 0x0C0C182C, 0x0C08135C, 0x0C0C160E
 BKLOAD_PTR, BKLOAD_FN, BKLOAD_LOAD = 0x0C0C121C, 0x0C0821DC, 0x0C0C11C0
-# Chromatic notes in patterns (DEV_NOTES): the pattern recorder's filter 0x0C0B8D2C asks Roland's "has a sample" test
-# through its own literal; the sequencer 0x0C0B2F78 asks R_GET(38 = GATE, pad) through its own before a note off
-PTNHAS_PTR, PTNHAS_FN, PTNHAS_LOAD = 0x0C0B8E84, 0x0C0903D4, 0x0C0B8D5C
-PTNGET_PTR, PTNGET_FN, PTNGET_LOAD = 0x0C0B31A8, 0x0C082B34, 0x0C0B2FA0
-PTNMAP_PTR, PTNMAP_FN, PTNMAP_LOAD = 0x0C0B8E80, 0x0C0F1610, 0x0C0B8D52   # the filter's note -> pad map (channel, note)
+# Chromatic notes in patterns (DEV_NOTES): the pattern recorder's input 0x0C0B9248 is called through one literal (by
+# 0x0C0B9A6C, with its own copy of the event); its filter 0x0C0B8D2C maps a note to a pad through its own literal
+PTNREC_PTR, PTNREC_FN, PTNREC_LOAD = 0x0C0B9D44, 0x0C0B9248, 0x0C0B9A80
+PTNMAP_PTR, PTNMAP_FN, PTNMAP_LOAD = 0x0C0B8E80, 0x0C0F1610, 0x0C0B8D52
 HEAP_LO, HEAP_HI = 0x0C138F50, 0x0CFA0000
 HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, literal) of the start / limit word's address
 CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
@@ -519,15 +518,12 @@ HOOKS = (
     H('Backup Load', 'literal', {BKLOAD_PTR: (BKLOAD_LOAD,)}, BKLOAD_FN, 'bkl_stub', 'backup',
       UI + '; the backup page, with the tick loop off', at=((4, '434b'),), only=True),
     # ---- chromatic notes in patterns
-    H('pattern recorder: has a sample', 'literal', {PTNHAS_PTR: (PTNHAS_LOAD,)}, PTNHAS_FN, 'ptnhas_stub', 'chroma',
-      UNTRACED + 'only while a pattern is recorded; chromatic tables are 0 until loaded (Roland\'s answer)',
-      at=((2, '434b'),)),
+    H('pattern recorder: input', 'literal', {PTNREC_PTR: (PTNREC_LOAD,)}, PTNREC_FN, 'ptnrec_stub', 'chroma',
+      UNTRACED + 'only while a pattern is recorded; chromatic tables are 0 until loaded (the event untouched)',
+      at=((2, '430b'), (4, '64f3')), only=True),
     H('pattern recorder: note to pad', 'literal', {PTNMAP_PTR: (PTNMAP_LOAD,)}, PTNMAP_FN, 'ptnmap_stub', 'chroma',
       UNTRACED + 'only while a pattern is recorded; chromatic tables are 0 until loaded (Roland\'s answer)',
       at=((2, '434b'), (4, '6403'))),
-    H('sequencer: GATE lookup', 'literal', {PTNGET_PTR: (PTNGET_LOAD,)}, PTNGET_FN, 'ptnget_stub', 'chroma',
-      UNTRACED + 'a pattern playing; chromatic tables are 0 until loaded (Roland\'s answer)',
-      at=((2, '430b'), (4, 'e426'))),
 )
 
 def hook_value(h, syms):
@@ -819,15 +815,14 @@ PLACEMENT = (
     ('.chopm', 'chopm', ('pan_show', 'bk_name')),
     ('.chopy', 'chopy', ('.text.chrstubs2', 'chr_rread')),
     ('.chopz', 'chopz', ('pad_fp',)),
-    ('.chopw', 'chopw', ('vari_event',)),
+    ('.chopw', 'chopw', ('vari_event', 'chr_ptnrec')),
     ('.polh', 'polh', ('chop_isopen',)),
     ('.bd764', 'bd764', ('bk_job',)),
-    ('.bd7c4', 'bd7c4', ('chr_ptnhas',)),
     ('.polk', 'polk', ('chr_bankof',)),
     ('.polx1', 'polx1', ('chr_open', 'chr_menu', 'st_xop')),
     ('.polx2', 'polx2', ('chr_vratio', 'chop_sum')),
     ('.polt', 'polt', ('chr_rvio', 'pol_serve', 'chr_off')),
-    ('.polf1', 'polf1', ('chr_ptnget',)),
+    ('.polf1', 'polf1', ()),
     ('.polf2', 'polf2', ('pol_step', 'pol_set', 'pol_piece', 'pan_fill')),
     ('.vt', 'vt', ('.text.chopstubs', 'chop_find', 'chop_at', 'chop_slot', 'mute_show', 'chop_tabs', 'chop_valid',
                    'chop_kept.constprop.0', 'chop_shut', 'chop_repoint', 'chop_cpath', 'chr_note', '.text.polstart',

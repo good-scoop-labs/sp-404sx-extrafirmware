@@ -619,26 +619,21 @@ bkl_stub:                               /* Backup Load, orig in r6 */
         .global bk_stub, bks_stub, bkl_stub
 
 /* ---- chromatic notes in patterns (feat/chroma.c). Roland's original is passed as the next argument: the pattern
-   recorder's "has a sample" test (pad) and its note -> pad map (channel, note), the sequencer's GATE lookup
-   R_GET(id, pad). */
+   recorder's input (its event) and its filter's note -> pad map (channel, note). */
         .section .text.ptnstubs,"ax"
         .balign 2
-ptnhas_stub:                            /* the recorder filter's sample test, orig in r5 */
-        ENTRY   .Lptnhas_orig, r5, .Lc_ptnhas, 9f
+ptnrec_stub:                            /* the recorder's input, orig in r5 */
+        ENTRY   .Lptnrec_orig, r5, .Lc_ptnrec, 9f
 ptnmap_stub:                            /* the recorder filter's note -> pad map, orig in r6 */
-        ENTRY   .Lptnmap_orig, r6, .Lc_ptnmap, 9f
-ptnget_stub:                            /* the sequencer's GATE lookup, orig in r6 */
-        mov.l   .Lptnget_orig,r6
-        mov.l   .Lc_ptnget,r0
+        mov.l   .Lptnmap_orig,r6
+        mov.l   .Lc_ptnmap,r0
 9:      CALL_R0
         .balign 4
-.Lc_ptnhas:     .long chr_ptnhas
-.Lptnhas_orig:  .long 0x0C0903D4
-.Lc_ptnget:     .long chr_ptnget
-.Lptnget_orig:  .long 0x0C082B34
+.Lc_ptnrec:     .long chr_ptnrec
+.Lptnrec_orig:  .long 0x0C0B9248
 .Lc_ptnmap:     .long chr_ptnmap
 .Lptnmap_orig:  .long 0x0C0F1610
-        .global ptnhas_stub, ptnget_stub, ptnmap_stub
+        .global ptnrec_stub, ptnmap_stub
 
 /* ---- chop mode: Roland's PAD_INFO save (0x0C089DE4) first runs its table check 0x0C089C44 (no arguments), which
    points every pad back at its own entry; its bsr at 0x0C089E1A comes here instead (the dead filename helper, in
