@@ -335,6 +335,7 @@ BKLOAD_PTR, BKLOAD_FN, BKLOAD_LOAD = 0x0C0C121C, 0x0C0821DC, 0x0C0C11C0
 # through its own literal; the sequencer 0x0C0B2F78 asks R_GET(38 = GATE, pad) through its own before a note off
 PTNHAS_PTR, PTNHAS_FN, PTNHAS_LOAD = 0x0C0B8E84, 0x0C0903D4, 0x0C0B8D5C
 PTNGET_PTR, PTNGET_FN, PTNGET_LOAD = 0x0C0B31A8, 0x0C082B34, 0x0C0B2FA0
+PTNMAP_PTR, PTNMAP_FN, PTNMAP_LOAD = 0x0C0B8E80, 0x0C0F1610, 0x0C0B8D52   # the filter's note -> pad map (channel, note)
 HEAP_LO, HEAP_HI = 0x0C138F50, 0x0CFA0000
 HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, literal) of the start / limit word's address
 CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
@@ -521,6 +522,9 @@ HOOKS = (
     H('pattern recorder: has a sample', 'literal', {PTNHAS_PTR: (PTNHAS_LOAD,)}, PTNHAS_FN, 'ptnhas_stub', 'chroma',
       UNTRACED + 'only while a pattern is recorded; chromatic tables are 0 until loaded (Roland\'s answer)',
       at=((2, '434b'),)),
+    H('pattern recorder: note to pad', 'literal', {PTNMAP_PTR: (PTNMAP_LOAD,)}, PTNMAP_FN, 'ptnmap_stub', 'chroma',
+      UNTRACED + 'only while a pattern is recorded; chromatic tables are 0 until loaded (Roland\'s answer)',
+      at=((2, '434b'), (4, '6403'))),
     H('sequencer: GATE lookup', 'literal', {PTNGET_PTR: (PTNGET_LOAD,)}, PTNGET_FN, 'ptnget_stub', 'chroma',
       UNTRACED + 'a pattern playing; chromatic tables are 0 until loaded (Roland\'s answer)',
       at=((2, '430b'), (4, 'e426'))),

@@ -73,6 +73,8 @@ static int asked=-1; static int g2(int id,int pad){ asked=pad; return id; }   /*
 static int rol_ptn(unsigned char *ev){ int pad=ev[0]-47+(ev[2]?60:0); if(ev[3]==0||ev[3]==255) chr_release(pad); else chr_request(0,ev[1],pad,ev[3]); return 0; }
 static void ptn(int pad,int vel){ unsigned char ev[4]={(unsigned char)(pad<60?pad+47:pad-13),2,(unsigned char)(pad>=60),(unsigned char)vel}; chr_note(ev,rol_ptn); }
 static int has_calls; static int has_orig(int pad){ has_calls++; return 7; }
+static int map_calls; static int map_orig(int ch,int n){ map_calls++; return ch==0&&n>=47&&n<107 ? n-47 : ch==1&&n>=47&&n<107 ? n+13 : -1; }   /* Roland's 0x0C0F1610 */
+static void ptnm(int ch,int n,int vel){ unsigned char ev[4]={(unsigned char)n,2,(unsigned char)ch,(unsigned char)vel}; chr_note(ev,orig_note); }
 int main(){
   chr_st.ram = 1;                                /* (the first tick past the UI guard has run: pads play; test_boot covers before) */
   setfp(26,40000); setfp(30,50000); setfp(13,60000); setfp(70,30000);     /* C3, C7, B2, F11 have samples */
@@ -339,6 +341,23 @@ int main(){
   CHECK(chr_ptnhas(50,has_orig)==7 && has_calls==1 && chr_ptnhas(60,has_orig)==7, "  any other pad: Roland's answer");
   asked=-1; CHECK(chr_ptnget(38,29,g2)==38 && asked==26, "engine's GATE lookup: a key answers with its source");
   asked=-1; chr_ptnget(38,50,g2); CHECK(asked==50, "  any other pad: its own");
+  /* MIDI notes in patterns. The recorder's converter stores a MIDI note as (note, channel - the SP's channel); for a
+     chromatic bank's channel that is 2..15, which Roland's map gives no pad: the filter's map (chr_ptnmap) answers
+     with the bank's source, so the note is recorded as played. Played back it comes as kind 2 with that channel. */
+  mock_midich=1; chr_tab.b[2].ch=6;                          /* the bank's channel 6 = the SP's + 5 */
+  map_calls=0; CHECK(chr_ptnmap(5,72,map_orig)==26 && chr_ptnmap(5,0,map_orig)==26 && chr_ptnmap(5,127,map_orig)==26,
+        "recorder: any note on a chromatic bank's channel counts as its source's pad");
+  CHECK(chr_ptnmap(4,72,map_orig)==-1 && chr_ptnmap(0,20,map_orig)==-1, "  another channel, or a note Roland has no pad for: no pad, as stock");
+  CHECK(chr_ptnmap(0,50,map_orig)==3 && chr_ptnmap(1,50,map_orig)==63, "  Roland's own notes: Roland's pads");
+  mock_page[0]=0x0C12EFE0u; mock_playing=-1; orig_notes=0;
+  ptnm(5,67,100); CHECK(mock_play_pad==26 && near(mock_attack,7) && chr_st.mkey[2]==68 && !orig_notes, "a pattern's MIDI note: the source at the note's pitch (60 = its own), on any page");
+  mock_relpad=-2; ptnm(5,66,255); CHECK(mock_relpad==-2, "  another note's off: nothing released");
+  ptnm(5,67,255); CHECK(mock_relpad==26, "  its note off: the source released");
+  mock_playing=-1; ptnm(5,36,100); CHECK(mock_play_pad==26 && near(mock_attack,-24), "  two octaves down: any pitch, not only the 12 keys");
+  ptnm(5,36,0);
+  orig_notes=0; ptnm(4,67,100); CHECK(orig_notes==1, "a pattern's note on no bank's channel: Roland's (which drops it)");
+  { unsigned char m=chr_tab.b[2].src; chr_tab.b[2].src=0; orig_notes=0; ptnm(5,67,100); CHECK(orig_notes==1, "the bank turned off: Roland's (dropped)"); chr_tab.b[2].src=m; }
+  mock_midich=0; chr_tab.b[2].ch=5;
   mock_page[0]=VT_PLAY;
   printf(fails?"%d FAILED\n":"all ok\n",fails); return fails!=0;
 }

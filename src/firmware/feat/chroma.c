@@ -168,6 +168,18 @@ typedef int (*hasfn)(int pad);
 NOINLINE int chr_ptnhas(int pad, hasfn orig) {
     return (unsigned)pad < 120 && chr_tab.b[chr_bankof(pad)].src ? 1 : orig(pad);
 }
+/* The recorder's filter maps a note to its pad first (its own literal to Roland's map, ptnmap_stub; no pad: not
+   recorded). A MIDI note on a chromatic bank's channel arrives as (channel less the SP's: 2..15, note): it counts as
+   the bank's source, so it is recorded as it is, and chr_note plays it back at its pitch. Stock gives it no pad and
+   drops it, in every place it reads a pattern's note as a pad (DEV_NOTES). */
+typedef int (*mapfn)(int ch, int note);
+NOINLINE int chr_ptnmap(int ch, int note, mapfn orig) {
+    int r = orig(ch, note), b;
+    if (r < 0 && ch >= 2)
+        for (ch += R_GET(P_MIDICH, -1), b = 0; b < 10; b++)
+            if (chr_tab.b[b].src && chr_tab.b[b].ch == ch) return chr_tab.b[b].src - 1;
+    return r;
+}
 NOINLINE int chr_ptnget(int id, int pad, getfn orig) {
     int s;
     if ((unsigned)pad < 120 && (s = chr_tab.b[chr_bankof(pad)].src) != 0) pad = s - 1;
@@ -245,20 +257,24 @@ NOINLINE int chr_request(void *q, int kind, int pad, int vel) {
    every event first lets an armed sampler start (a note starts the resample at RDY). */
 typedef int (*notefn)(unsigned char *ev);
 NOINLINE int chr_note(unsigned char *ev, notefn orig) {
-    int b, note = ev[0], vel = ev[3], src, v, k;
+    int b, note = ev[0], vel = ev[3], src, v, k, ch = ev[2];
     if (ev[1] == K_PANEL && note == BTN_SUBNOTE) {  /* SUB PAD (and its release): Roland's; chr_request / chr_release
                                                        know it is SUB PAD */
         chr_st.sub = 1; k = orig(ev); chr_st.sub = 0;
         return k;
     }
-    if (ev[1] == K_PTN) {                           /* a pattern's note: Roland's handler asks the play request or the
-                                                       release, which resolve it as a key on any page */
-        chr_st.ptn = 1; k = orig(ev); chr_st.ptn = 0;
-        return k;
-    }
-    if (ev[1] != K_MIDI || note > 127) return orig(ev);
+    if (ev[1] == K_PTN) {
+        if (ch < 2) {                               /* a pattern's pad note: Roland's handler asks the play request or
+                                                       the release, which resolve it as a key on any page */
+            chr_st.ptn = 1; k = orig(ev); chr_st.ptn = 0;
+            return k;
+        }
+        ch += R_GET(P_MIDICH, -1);                  /* a MIDI note it recorded (chr_ptnmap): its channel is stored
+                                                       less the SP's; played as the MIDI note it was */
+    } else if (ev[1] != K_MIDI) return orig(ev);
+    if (note > 127) return orig(ev);
     for (b = 0; b < 10; b++)
-        if (chr_tab.b[b].src && chr_tab.b[b].ch == ev[2]) break;
+        if (chr_tab.b[b].src && chr_tab.b[b].ch == ch) break;
     if (b == 10) return orig(ev);
     R_SMPKICK();
     src = chr_tab.b[b].src - 1;
