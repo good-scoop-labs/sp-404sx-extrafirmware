@@ -2548,3 +2548,40 @@ f. For the follow-up question "any MIDI note": the channel value is the spare fi
      channel 2..15); playback resolves it as the MIDI note (any pitch, the bank found by channel). Stock's playback
      drops such an event (the note handler's map gives no pad: read). Not traced: Roland's pattern edits (quantize,
      erase, copy) on such events.
+
+### Chromatic notes in patterns, test build A (commits 4bdaed2 .. c6abc83; untested on hardware)
+- MIDI recording: option 2 (owner, 2026-12-17: any note, on condition of the trace). The trace: the map 0x0C0F1610
+  has five users, and each checks for "no pad" before using it (note handler: dropped; sequencer note off: forwarded
+  without the GATE lookup; playback dispatcher 0x0C0B8C0C: its per-pad table 0x0CDADEC0 only below 120; the
+  recorder's filter; the pad side). Limit: erasing by pad doesn't match such a note (no pad); erasing the pattern does.
+- Three hooks: ptnhas_stub 0x0C0B8E84, ptnmap_stub 0x0C0B8E80, ptnget_stub 0x0C0B31A8 (stubs in led). One byte of
+  state (chr_st.ptn). Code: +432 B against Backups A (17,022 -> 17,454 changed program bytes; free 4,368 -> 4,076 B,
+  gaps 724 -> 620 B). Build A against Backups A: 1,424 bytes differ, all inside our areas or at the three new sites.
+
+| Build (commit c6abc83) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Chromatic patterns A default | `1b63dcfdaf5020f80245f8fb678ce8f2` | `b883948c8511bc4edbbcc2088d60b3321fb4bdece25a50a652b28fbe6fbc7757` | 17,454 |
+| Chromatic patterns A `DIAG=1` (identity c6abc83) | `0692abe5afb771afd9acf1795dcb6d3f` | `a4056b4fa0b677c871799c400b282744e6abd0d709a9b6e775e32d482088f993` | 18,329 |
+
+#### Chromatic patterns hardware checklist (for the owner; the result goes here)
+With a copy of the card and Backups A's file (out/backups-a/sp404sx_up.bin) at hand. On build A
+(out/ptnkeys-a/sp404sx_up.bin):
+1. A MON bank: record a pattern playing its keys (a melody, some keys on empty pads). The keys sound chromatic while
+   recording. Play it back: as played.
+2. A POL bank: record chords. Play back: as played.
+3. Note lengths: short and long notes, with GATE on and with GATE off at the source: as recorded (GATE off: each
+   note plays to its end).
+4. Over a playing pattern, play keys live, in the same bank (the same key too) and in another bank.
+5. While it plays: change the bank's octave, then its source, then turn chromatic off: the pattern follows (off: it
+   plays the pads themselves, empty ones silent). Turn it on again.
+6. MIDI: record notes on the bank's channel, inside and well outside the 12 keys' range (two octaves up and down).
+   Play back: every note at its pitch.
+7. Erase: hold-pad erase of a key's notes; erasing a whole pattern holding MIDI notes.
+8. Quantize / pattern length settings while recording keys and MIDI notes: nothing odd.
+9. Pattern chains, a tempo change, resampling a playing pattern, HOLD on a key while the pattern plays it.
+10. **On stock or v2.30** (or Backups A): play the patterns made above. Keys play as the pads themselves; the MIDI notes
+    are silent; nothing hangs or crashes. Edit and save one there, then play it on build A again.
+11. The regression as for Backups A.
+On the DIAG=1 build (out/ptnkeys-a-diag/sp404sx_up.bin, identity c6abc83): a POL pattern of chords at octave +2,
+looped a minute, with live notes over it; send me its DIAG.BIN (against N1's reference report).
+If a pattern plays wrong, or anything on stock misbehaves with these patterns, stop and note what.
