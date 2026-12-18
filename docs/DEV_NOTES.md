@@ -2555,8 +2555,8 @@ f. For the follow-up question "any MIDI note": the channel value is the spare fi
   without the GATE lookup; playback dispatcher 0x0C0B8C0C: its per-pad table 0x0CDADEC0 only below 120; the
   recorder's filter; the pad side). Limit: erasing by pad doesn't match such a note (no pad); erasing the pattern does.
 - Three hooks: ptnhas_stub 0x0C0B8E84, ptnmap_stub 0x0C0B8E80, ptnget_stub 0x0C0B31A8 (stubs in led). One byte of
-  state (chr_st.ptn). Code: +432 B against Backups A (17,022 -> 17,454 changed program bytes; free 4,368 -> 4,076 B,
-  gaps 724 -> 620 B). Build A against Backups A: 1,424 bytes differ, all inside our areas or at the three new sites.
+  state (chr_st.ptn). Space taken against Backups A: about 400 B (free 4,368 -> 4,076 B, and 104 B of the gaps,
+  724 -> 620 B); changed program bytes 17,148 -> 17,454. Build A against Backups A: 1,424 bytes differ, all inside our areas or at the three new sites.
 
 | Build (commit c6abc83) | MD5 | SHA-256 | Program bytes changed |
 |---|---|---|---|
