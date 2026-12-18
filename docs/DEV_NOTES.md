@@ -2625,3 +2625,49 @@ If a pattern plays wrong, or anything on stock misbehaves with these patterns, s
   empty pads; pads holding samples are given back), as build C with its own load test. Build B: pad lights, the new
   storage, off with memory, an off bank giving its whole cache back for now. A dedicated cache in Roland's heap
   (needs a measurement of how full the heap gets) stays an idea.
+
+### Chromatic notes in patterns, test build B (commits 8f2f0c6, 6a8e61b, b08bfde; untested on hardware)
+- B1 storage: every chromatic note (keys and MIDI) as (60 + semitones, channel 2 + bank); hooks ptnrec_stub
+  0x0C0B9D44 (the recorder's input) and ptnmap_stub 0x0C0B8E80. A MIDI note on any other foreign channel is not
+  recorded (its stored channel could be a bank's). A pattern's pad notes are Roland's again. Build A's two other
+  hooks, its kind-2 bracket and chr_st.ptn are gone. Patterns recorded on build A don't carry over.
+- B2 off with memory: mode bit 4 (CHR_OFF), source / octave / MON-POL kept; no keys, MIDI channel, C.ON, play mask,
+  POL cache; a pattern's notes still play (Roland's per-kind page check 0x0C0BDD1C asked first); on again: what it
+  had. A changed sample or chopping the bank forgets it. v2.30 and earlier builds: mode > 15 = invalid = off.
+- B3 pad lights: padled_stub at Roland's two pad light calls (0x0C08452C, 0x0C084D2C); the keys of the notes sounding
+  at the octave shown; off banks: the source's pad (Roland's own). Synced also by the tick (a stolen voice makes no
+  light call: stale for up to 100 ms). Known: when another bank is shown and the chromatic bank shown again, Roland
+  redraws the pads from its own state (the source's pad) until the next note event.
+- Size: free 4,368 (Backups A) -> 3,096 B, gaps 724 -> 768 B; changed program bytes 17,148 -> 18,281. 20 B of heap
+  RAM (chr_lit, last in the block). The dump texts' request is chr_knob alone, the effects tables' without
+  chr_padkey (the menu functions grew). The packer moves 6 existing functions (not written into PLACEMENT yet).
+- Build B against Backups A: 7,752 bytes differ, all inside our areas or at the four new sites.
+
+| Build (commit b08bfde) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Chromatic patterns B default | `702e8a128cc34828f67e9f43d112c7ec` | `14d036cc48b4753ab5d853fbb2b20a3fe9deaa64d94a9446154a02a33cc4e56e` | 18,281 |
+| Chromatic patterns B `DIAG=1` (identity b08bfde) | `4da4e46adec0ad2cac034912d5b5b866` | `4c61b090991ce6ad357e747e6bfa42a2b622e6df494cf0c37ac03cd6fffb60b0` | 19,118 |
+
+#### Chromatic patterns hardware checklist, build B (for the owner; the result goes here)
+With a copy of the card and Backups A's file at hand. On build B (out/ptnkeys-b/sp404sx_up.bin). Record new patterns
+(build A's don't carry over).
+1. Pad lights, live: in a MON and a POL bank, each key lights its own pad while its note sounds, not the source's;
+   chords light every key; a release darkens only its key. Change the octave (CTRL 3) under a held note.
+2. Pad lights, MIDI: notes inside the octave shown light their key; notes outside it sound and light nothing.
+3. Record a melody (MON) and chords (POL), with keys on empty pads; play back: as played, the keys lighting.
+4. MIDI recorded at any pitch (two octaves up and down): every note back at its pitch.
+5. Chromatic OFF (CTRL 2 left): the bank's pads are plain pads (play one); the pattern still plays its chromatic
+   notes at pitch, the source's pad lighting. The source's own pad pressed: its own pitch.
+6. ON again (SHIFT + TIME/BPM on the source, or CTRL 2): octave, MON / POL and channel as they were; lights as in 1.
+7. Power cycle with a bank off: still off, still remembered; the pattern still plays.
+8. While a pattern plays: change the octave, then the source's speed (varispeed) and its start point: every note
+   follows. Make another pad of the bank the source: the pattern plays that pad.
+9. A long sample in POL at octave +2, chromatic OFF, a pattern of chords: expected to flam (the cache is given back:
+   build C). Note how bad.
+10. Show another bank and come back while notes sound: note what the pads show.
+11. Erase, quantize, chains, tempo, resampling, HOLD, as for build A.
+12. On stock, v2.30 or Backups A: play these patterns: chromatic notes silent, pad notes as pads, nothing hangs. A
+    card with an off bank on v2.30 / Backups A: the bank is off there, nothing odd.
+13. The regression as for Backups A (chromatic MON / POL live, chop, mute, pan, varispeed, backups).
+On the DIAG=1 build (out/ptnkeys-b-diag/sp404sx_up.bin, identity b08bfde): a looped POL chord pattern at octave +2
+with live notes over it; send its DIAG.BIN.
