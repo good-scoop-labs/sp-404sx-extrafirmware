@@ -338,6 +338,9 @@ PTNMAP_PTR, PTNMAP_FN, PTNMAP_LOAD = 0x0C0B8E80, 0x0C0F1610, 0x0C0B8D52
 # Roland's pad light 0x0C095348(pad, on): its two callers, each through a literal of its own: the voice stop 0x0C084400
 # (off) and play_pad 0x0C084974 (on)
 PADLED_FN, PADLED_LITS = 0x0C095348, {0x0C08452C: 0x0C0844DE, 0x0C084D2C: 0x0C084B2A}
+# The pages draw the pad lights from the playing pads' mask of the bank shown, 0x0C085220, which five of their
+# functions reach through one wrapper (0x0C09031C) and its literal
+LEDMASK_PTR, LEDMASK_FN, LEDMASK_LOAD = 0x0C090570, 0x0C085220, 0x0C09031E
 HEAP_LO, HEAP_HI = 0x0C138F50, 0x0CFA0000
 HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, literal) of the start / limit word's address
 CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
@@ -527,6 +530,9 @@ HOOKS = (
     H('pad light', 'literal', {lit: (site,) for lit, site in PADLED_LITS.items()}, PADLED_FN, 'padled_stub', 'chroma',
       UNTRACED + 'a pad starting or stopped; chromatic tables are 0 until loaded (Roland\'s call as it is)',
       at={0x0C0844DE: ((4, '430b'), (6, 'e500')), 0x0C084B2A: ((4, '430b'), (6, 'e501'))}, only=True),
+    H('pad lights: playing pads of the bank shown', 'literal', {LEDMASK_PTR: (LEDMASK_LOAD,)}, LEDMASK_FN,
+      'ledmask_stub', 'chroma', UI + '; chromatic tables are 0 until loaded (Roland\'s mask as it is)',
+      at=((2, '434b'), (4, '4f26')), only=True),
     H('pattern recorder: note to pad', 'literal', {PTNMAP_PTR: (PTNMAP_LOAD,)}, PTNMAP_FN, 'ptnmap_stub', 'chroma',
       UNTRACED + 'only while a pattern is recorded; chromatic tables are 0 until loaded (Roland\'s answer)',
       at=((2, '434b'), (4, '6403'))),
@@ -870,10 +876,9 @@ UI_CODE = ('chr_free', 'chr_holdget', 'chr_knob', 'chr_menu', 'chr_menu_ev', 'ch
 # N1's layout (owner 2026-12-12): UI code into the two data blocks, chosen to empty whole areas (chrd, led, mutea,
 # chopm, chopw, polx1, chrs), so the space they free is in large pieces. (UI code followed by a stub stays: the vtable
 # block's, the free area's.)
-REQUESTS = {'chr_knob': 'dumptxt',               # (with chr_menu until chr_knob grew: chromatic patterns, build B)
+REQUESTS = {'chr_knob': 'dumptxt',               # (with chr_menu until chr_knob grew: chromatic patterns)
             **dict.fromkeys(('mute_page_event', 'chop_pend', 'pan_event', 'vari_event', 'chr_open', 'pan_show', 'chr_used',
-                             'chr_menu_ev', 'chr_holdget', 'chr_page_refresh', 'mute_page_refresh',   # (chr_padkey too,
-                             # until the chromatic menu's functions grew: chromatic patterns, build B)
+                             'chr_menu_ev', 'chr_padkey', 'chr_holdget', 'chr_page_refresh', 'mute_page_refresh',
                              'chr_off'), 'fxtab')}
 DATA_PIECES = frozenset(n for n, lo, hi, k, _ in NEW if k == 'rodata')
 DATA_SECS = frozenset({'.wsp', '.vtdata', '.chopram (NOLOAD)', *('.' + n for n in CHR_DATA)})   # no code goes in these

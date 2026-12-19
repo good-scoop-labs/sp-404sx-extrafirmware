@@ -102,7 +102,7 @@ NOINLINE static int chop_pend(void) {
     if (!chop_st.m_mode) return sl;
     if (chop_st.m_n < 2) return 0;                  /* (C--: too short to chop) */
     s = chr_bankof(mute_st.pad);
-    if (KEYS(s) && POL(s)) return 0;                /* a POL bank: its pads hold the source's cache */
+    if (chr_tab.b[s].src && POL(s)) return 0;       /* a POL bank: its pads hold the source's cache */
     s = chop_find(s);
     if (sl) return (chop_st.turned & 2) || chop_tab.s[s].n != chop_st.m_n;
     return s < 0 && chop_find(-1) >= 0;
@@ -291,8 +291,6 @@ NOINLINE static void chop_apply(void) {
     t = &chop_tab.s[s];
     t->bank = (unsigned char)b; t->src = (unsigned char)src; t->n = (unsigned char)n;
     t->fp = pad_fp(src);
-    if (chr_tab.b[b].src && (chr_tab.b[b].mode & CHR_OFF)) { chr_tab.b[b].src = 0; chr_st.dirty = 1; }   /* an off chromatic
-                                                       bank's remembered source: forgotten (its pad may be a slice's now) */
     chop_plan(src, n, t->sh);
     chop_tabs(0, t->real, b * 12, n);
     for (i = 0; i < n; i++) {                   /* the slices start with the source's speed, group and pan */

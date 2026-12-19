@@ -231,6 +231,7 @@ static unsigned want_keys(void) {                        /* of each voice of the
     if (k >= 0 && k < 12) m |= 1u << k; }
   return m;
 }
+static unsigned m_shown(void) { return m_pmask(mock_bank); }   /* Roland's 0x0C085220: the bank shown */
 static void silence(void) { for (int i = 0; i < 12; i++) { slots[i][15] = 0; slots[i][17] = 0; S_PAD(slots[i]) = -1; } memset(mock_holdst, 0, sizeof mock_holdst); memset(led, 0, sizeof led); }
 static void set_mode(int mon_pol) { open_menu(26); edit_ev(1, 1, mon_pol); menu_done(); }   /* CTRL 2: 64 MON, 127 POL */
 static void set_oct(int knob) { open_menu(26); edit_ev(1, 2, knob); menu_done(); }
@@ -267,9 +268,19 @@ int main(void) {
     press(24); press(28); m_stop(26, 0); CHECK(nvoices(26) == 0 && lit_keys() == 0, "Roland stops the source (all its voices): every key dark");
     press(24); open_menu(26); edit_ev(1, 1, 0); menu_done();
     CHECK(!KEYS(2) && lit_keys() == 0, "the bank turned off under a lit key: dark");
-    chr_note(on, orig_note); CHECK(nvoices(26) == 1 && led[26] == 1 && lit_keys() == 1u << 2, "off: a pattern's note lights the source's pad (Roland's own light)");
-    chr_note(off, orig_note); CHECK(!led[26], "  and it goes dark with it");
-    open_menu(26); menu_done(); CHECK(KEYS(2), "(on again)"); }
+    { int n0 = orig_notes; chr_note(on, orig_note); CHECK(nvoices(26) == 0 && orig_notes == n0 + 1, "off: a pattern's chromatic note is Roland's (dropped): chromatic mode must be on"); }
+    open_menu(26); edit_ev(1, 1, 127); menu_done(); CHECK(KEYS(2), "(on again)"); }
+  /* the pads Roland draws lit for the bank shown (0x0C085220, through the pages' own literal: ledmask_stub) */
+  mock_bank = 2; press(24); press(28);
+  CHECK(m_pmask(2) == 1u << 2 && chr_ledmask(m_shown) == ((1u << 0) | (1u << 4)), "Roland's lit pads for a chromatic bank: the notes' keys, not the source's pad");
+  release(24); CHECK(chr_ledmask(m_shown) == 1u << 4, "  a key released: its bit gone");
+  release(28); CHECK(chr_ledmask(m_shown) == 0, "  nothing sounding: none");
+  midi(chr_tab.b[2].ch, 60 + 24, 100); CHECK(m_pmask(2) == 1u << 2 && chr_ledmask(m_shown) == 0, "  a note outside the octave shown: no pad");
+  midi(chr_tab.b[2].ch, 60 + 24, 0);
+  press(26); CHECK(chr_ledmask(m_shown) == 1u << 2, "  the source's own pad as a key: its bit");
+  release(26);
+  chr_request(REQOBJ, K_PANEL, 50, 100); mock_bank = 4; CHECK(chr_ledmask(m_shown) == m_pmask(4) && m_pmask(4), "another bank shown: Roland's mask"); mock_bank = 2;
+  silence();
   set_mode(64); press(28); CHECK(lit_keys() == 1u << 4, "MON: the key of the note");
   press(24); CHECK(lit_keys() == 1u << 0, "  the next note: its key, the other dark");
   release(24); CHECK(lit_keys() == 0, "  released: dark");
@@ -340,10 +351,10 @@ int main(void) {
   press(24); press(28); CHECK(nvoices(26) == 1 && sounding(26, 4), "  MON: one note at a time, as v2.30");
   set_mode(127); CHECK(nvoices(26) == 0, "MON -> POL: the note stops");
   press(24); press(28); open_menu(26); edit_ev(1, 1, 0); menu_done();
-  CHECK(nvoices(26) == 0 && !KEYS(2), "POL -> OFF: all notes stop");
+  CHECK(nvoices(26) == 0 && !chr_tab.b[2].src, "POL -> OFF: all notes stop");
   open_menu(26); edit_ev(1, 1, 127); menu_done(); press(24); press(28);
   open_menu(26); mock_shift = 1; mock_held = 1; { struct event e = { 0, BTN_CANCEL, 1 }; mock_page[0] = VT_EDIT; vari_ev(&tp, &e); } mock_shift = 0; mock_held = 0;
-  CHECK(nvoices(26) == 0 && !KEYS(2) && chr_playmask(2) == 0, "SHIFT + TIME/BPM + CANCEL: all notes stop, no key counts as sounding");
+  CHECK(nvoices(26) == 0 && !chr_tab.b[2].src && chr_playmask(2) == 0, "SHIFT + TIME/BPM + CANCEL: all notes stop, no key counts as sounding");
   open_menu(26); edit_ev(1, 1, 127); menu_done();
   /* ---- two POL banks, a POL and a MON bank */
   open_menu(13); edit_ev(1, 1, 127); menu_done();
