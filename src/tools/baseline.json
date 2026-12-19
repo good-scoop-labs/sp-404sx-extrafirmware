@@ -1,5 +1,5 @@
 {
- "_what": "the N1 build's fixed items, pinned functions, patch sites and audio bytes (N1, SHA-256 44a6a0d8..., confirmed 2026-12-14; N2 kept them all), with the Backups build's three patch sites and its stub section (Backups A, SHA-256 0abffb69..., confirmed 2026-12-17). build.py checks the default build against it.",
+ "_what": "N1's fixed items, pinned functions, patch sites and audio bytes (kept by every build since), with the patch sites and stub sections of Backups A and of chromatic patterns C (SHA-256 4e2185d8..., confirmed 2026-12-19). build.py checks the default build against it.",
  "fixed": {
   ".entry": "0x0c080400",
   ".text.cavestubs": "0x0c0804a0",
@@ -27,7 +27,8 @@
   ".text.polstubs": "0x0c12fef4",
   "chr_page": "0x0c130120",
   ".text.fillstub": "0x0c1302ec",
-  ".text.bkstubs": "0x0c0cd768"
+  ".text.bkstubs": "0x0c0cd768",
+  ".text.ptnstubs": "0x0c0cd7a4"
  },
  "pinned": {
   "chop_isopen": "0x0c0bd794",
@@ -47,6 +48,8 @@
  },
  "sites": {
   "0x0c081138": "0xc0cd768",
+  "0x0c08452c": "0xc0cd7b4",
+  "0x0c084d2c": "0xc0cd7b4",
   "0x0c087d68": "0xc12f6b8",
   "0x0c088bf8": "0xc0bdaca",
   "0x0c088c58": "0xc12f6c8",
@@ -58,6 +61,7 @@
   "0x0c08aae0": "0xc12f6c0",
   "0x0c08f778": "0xc0bdaa0",
   "0x0c08f78c": "0xc12f6d0",
+  "0x0c090570": "0xc0cd7ac",
   "0x0c091498": "0xc12ff18",
   "0x0c092184": "0xc12ff1e",
   "0x0c092188": "0xc12ff1e",
@@ -71,6 +75,8 @@
   "0x0c0945c0": "0xc0cd19c",
   "0x0c09468c": "0xc0cd19c",
   "0x0c09511c": "0xc1302ec",
+  "0x0c0b8e80": "0xc0cd7bc",
+  "0x0c0b9d44": "0xc0cd7a4",
   "0x0c0c121c": "0xc0cd778",
   "0x0c0c182c": "0xc0cd770",
   "0x0c0c26fc": "0xc08047e",

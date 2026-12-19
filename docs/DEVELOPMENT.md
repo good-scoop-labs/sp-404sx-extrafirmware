@@ -101,6 +101,10 @@ The areas our code takes are `AREAS` there.
 | backup name filter: strcmp | literal | `0x0c081138` | `0x0c0f2f4c` | `bk_stub` | backup | UI task (page methods): started by the start task only after the update check (event 0x8000); the backup page (Save's file list, Load's space check) |
 | Backup Save | literal | `0x0c0c182c` | `0x0c08135c` | `bks_stub` | backup | UI task (page methods): started by the start task only after the update check (event 0x8000); the backup page, with the tick loop off |
 | Backup Load | literal | `0x0c0c121c` | `0x0c0821dc` | `bkl_stub` | backup | UI task (page methods): started by the start task only after the update check (event 0x8000); the backup page, with the tick loop off |
+| pattern recorder: input | literal | `0x0c0b9d44` | `0x0c0b9248` | `ptnrec_stub` | chroma | task not traced; only while a pattern is recorded; chromatic tables are 0 until loaded (the event untouched) |
+| pad light | literal | `0x0c08452c`, `0x0c084d2c` | `0x0c095348` | `padled_stub` | chroma | task not traced; a pad starting or stopped; chromatic tables are 0 until loaded (Roland's call as it is) |
+| pad lights: playing pads of the bank shown | literal | `0x0c090570` | `0x0c085220` | `ledmask_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000); chromatic tables are 0 until loaded (Roland's mask as it is) |
+| pattern recorder: note to pad | literal | `0x0c0b8e80` | `0x0c0f1610` | `ptnmap_stub` | chroma | task not traced; only while a pattern is recorded; chromatic tables are 0 until loaded (Roland's answer) |
 <!-- patch sites: end -->
 
 ## Layout

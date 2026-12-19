@@ -2,9 +2,9 @@
 # Restructure check: rebuild every supported build (today: the default build) and compare it with the baseline
 # recorded in docs/DEV_NOTES.md. Prints one line: "same", the builds that differ (with the hash they gave), or, while
 # a build has no confirmed baseline, "unconfirmed" with its hash.
-# The default build's baseline: Backups test build A, confirmed on hardware by the owner 2026-12-17 (N2's,
-# d3287bf491086076..., before it; N1's and E3b's before that). build.py checks the fixed items, patch sites and audio
-# bytes against src/tools/baseline.json (N1's, with the backup hooks added).
+# The default build's baseline: chromatic patterns test build D, confirmed on hardware by the owner 2026-12-19
+# (build C's, 4e2185d83463fc56..., before it). build.py checks the fixed items, patch sites and audio bytes against
+# src/tools/baseline.json.
 # usage: sh src/tools/same.sh        (SH cross toolchain on PATH, or SH_PREFIX=<its bin directory>;
 #                                     Roland's official file in official/sp404sx_up.bin)
 cd "$(dirname "$0")/../.." || exit 2
@@ -23,6 +23,6 @@ check() {
   if [ -z "$want" ]; then unconfirmed="$unconfirmed $name ($got)"
   elif [ "$got" != "$want" ]; then differ="$differ $name ($got)"; fi
 }
-check default 0abffb69b39e37030a43ae337d6c86dfff84a6bf3bf4f5209a0d7d810fbc5119
+check default b64d9343b5f703f23d5224538b799706a1b8fd6e0866558848212b9256e6fe8d
 if [ -n "$differ" ]; then echo "differ:$differ"; exit 1; fi
 if [ -n "$unconfirmed" ]; then echo "unconfirmed (no baseline until the hardware OK):$unconfirmed"; else echo same; fi

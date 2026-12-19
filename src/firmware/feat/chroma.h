@@ -8,6 +8,7 @@ struct cbank { unsigned char src, ch, mode, fp; };
 struct ctab { u32 magic; struct cbank b[10]; };
 struct ctab chr_tab SECT(".chrdata");
 #define CHR_MAGIC 0x43485231u     /* "CHR1" */
+#define KEYS(k)   (chr_tab.b[k].src != 0)   /* bank k is chromatic (on) */
 /* Running state (not saved): per bank the key pad + 1 / MIDI note + 1 that sounds (for releases) and the
    pitch the source's voice plays (semitones + 64, 0 = its own pitch); the pitch of the start in progress; the
    menu (bank, source pad, last knob, open request); C.ON redraw request; ram: the tables in Roland's heap RAM are
@@ -31,6 +32,9 @@ unsigned char chr_lastp[10] SECT(".vbss");
 struct pvoice chr_pv[MAXV] SECT(".vbss");
 /* Test build F: a block of a POL note (a voice with a key) was just made (pan_fill); read and cleared by chr_fillbrk. */
 unsigned char chr_pblk SECT(".vbss");
+/* Per bank the keys whose pads are lit for its notes (bit k: pad 12 b + k; chr_ledsync). Heap RAM, cleared; in a
+   section of its own at the end of it, so no table the audio path addresses moves. */
+unsigned short chr_lit[10] SECT(".ledram");
 /* A POL bank's cache (chop.c, test build E1): the source's card pieces in the bank's other 11 head buffers. Per bank:
    pieces filled, how many to fill, the source pad + 1 whose bank it took, taken (the 11 pads unloaded); what was
    cached: the source's file handle, its head's end in the file, its number of card pieces; the first piece cached (0,
@@ -52,6 +56,7 @@ static const u16 chr_semi[12] SECT(".rodata.chr") = { 0, 3897, 8026, 12400, 1703
 static const char chr_on_s[] SECT(".rodata.chr") = "C.ON";
 static const char chop_on_s[] SECT(".rodata.chr") = "X.ON";      /* chop mode's, shown the same way */
 static int chop_at(int pad);
+static int chop_slot(int pad);         /* chop.c: the slice on this pad, or -1 */
 static const char chr_mon_s[] SECT(".rodata.chr") = "MON";
 static const char chr_pol_s[] SECT(".rodata.chr") = "POL";
 static int chr_menu(struct page *p);

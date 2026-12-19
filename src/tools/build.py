@@ -331,6 +331,16 @@ PATH_PTR, PATH_FN, PATH_LOADS = 0x0C087D68, 0x0C0953FC, [0x0C087A92, 0x0C087A9C,
 BKCMP_PTR, BKCMP_FN, BKCMP_LOADS = 0x0C081138, 0x0C0F2F4C, (0x0C081052, 0x0C081062)
 BKSAVE_PTR, BKSAVE_FN, BKSAVE_LOAD = 0x0C0C182C, 0x0C08135C, 0x0C0C160E
 BKLOAD_PTR, BKLOAD_FN, BKLOAD_LOAD = 0x0C0C121C, 0x0C0821DC, 0x0C0C11C0
+# Chromatic notes in patterns (DEV_NOTES): the pattern recorder's input 0x0C0B9248 is called through one literal (by
+# 0x0C0B9A6C, with its own copy of the event); its filter 0x0C0B8D2C maps a note to a pad through its own literal
+PTNREC_PTR, PTNREC_FN, PTNREC_LOAD = 0x0C0B9D44, 0x0C0B9248, 0x0C0B9A80
+PTNMAP_PTR, PTNMAP_FN, PTNMAP_LOAD = 0x0C0B8E80, 0x0C0F1610, 0x0C0B8D52
+# Roland's pad light 0x0C095348(pad, on): its two callers, each through a literal of its own: the voice stop 0x0C084400
+# (off) and play_pad 0x0C084974 (on)
+PADLED_FN, PADLED_LITS = 0x0C095348, {0x0C08452C: 0x0C0844DE, 0x0C084D2C: 0x0C084B2A}
+# The pages draw the pad lights from the playing pads' mask of the bank shown, 0x0C085220, which five of their
+# functions reach through one wrapper (0x0C09031C) and its literal
+LEDMASK_PTR, LEDMASK_FN, LEDMASK_LOAD = 0x0C090570, 0x0C085220, 0x0C09031E
 HEAP_LO, HEAP_HI = 0x0C138F50, 0x0CFA0000
 HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, literal) of the start / limit word's address
 CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
@@ -513,6 +523,19 @@ HOOKS = (
       UI + '; the backup page, with the tick loop off', at=((4, '434b'),), only=True),
     H('Backup Load', 'literal', {BKLOAD_PTR: (BKLOAD_LOAD,)}, BKLOAD_FN, 'bkl_stub', 'backup',
       UI + '; the backup page, with the tick loop off', at=((4, '434b'),), only=True),
+    # ---- chromatic notes in patterns
+    H('pattern recorder: input', 'literal', {PTNREC_PTR: (PTNREC_LOAD,)}, PTNREC_FN, 'ptnrec_stub', 'chroma',
+      UNTRACED + 'only while a pattern is recorded; chromatic tables are 0 until loaded (the event untouched)',
+      at=((2, '430b'), (4, '64f3')), only=True),
+    H('pad light', 'literal', {lit: (site,) for lit, site in PADLED_LITS.items()}, PADLED_FN, 'padled_stub', 'chroma',
+      UNTRACED + 'a pad starting or stopped; chromatic tables are 0 until loaded (Roland\'s call as it is)',
+      at={0x0C0844DE: ((4, '430b'), (6, 'e500')), 0x0C084B2A: ((4, '430b'), (6, 'e501'))}, only=True),
+    H('pad lights: playing pads of the bank shown', 'literal', {LEDMASK_PTR: (LEDMASK_LOAD,)}, LEDMASK_FN,
+      'ledmask_stub', 'chroma', UI + '; chromatic tables are 0 until loaded (Roland\'s mask as it is)',
+      at=((2, '434b'), (4, '4f26')), only=True),
+    H('pattern recorder: note to pad', 'literal', {PTNMAP_PTR: (PTNMAP_LOAD,)}, PTNMAP_FN, 'ptnmap_stub', 'chroma',
+      UNTRACED + 'only while a pattern is recorded; chromatic tables are 0 until loaded (Roland\'s answer)',
+      at=((2, '434b'), (4, '6403'))),
 )
 
 def hook_value(h, syms):
@@ -777,7 +800,7 @@ PLACEMENT = (
     ('.wsp', 'wsp', ('.rodata.wsp',)),
     ('.helper', 'helper', ('.text.helper', 'chop_live')),
     ('.midi', 'midi', ('chr_show', 'chop_open')),
-    ('.led', 'led', ('chr_knob', '.text.bkstubs')),
+    ('.led', 'led', ('chr_knob', '.text.bkstubs', '.text.ptnstubs')),
     ('.dev', 'dev', ('base_bpm', 'cur_pad', 'show_bpm', 'pad_ratio')),
     ('.chra', 'chra', ('chop_xop',)),
     ('.chrb', 'chrb', ()),
@@ -788,7 +811,7 @@ PLACEMENT = (
     ('.chrm', 'chrm', ('tm_rate', 'stream_refill', 'ctrl3')),
     ('.chrp', 'chrp', ('chr_gate', 'chr_gate2')),
     ('.chrq', 'chrq', ('show_num',)),
-    ('.chrs', 'chrs', ('chr_used',)),
+    ('.chrs', 'chrs', ('chr_used', 'chr_ptnmap')),
     ('.chru', 'chru', ('.text.chrstubs', 'chop_plan')),
     ('.chrv', 'chrv', ('chr_release', 'chop_erase', 'pan_channels')),
     ('.chrx', 'chrx', ('chr_check', 'chop_confirm', 'chop_count', 'pan_led')),
@@ -804,7 +827,7 @@ PLACEMENT = (
     ('.chopm', 'chopm', ('pan_show', 'bk_name')),
     ('.chopy', 'chopy', ('.text.chrstubs2', 'chr_rread')),
     ('.chopz', 'chopz', ('pad_fp',)),
-    ('.chopw', 'chopw', ('vari_event',)),
+    ('.chopw', 'chopw', ('vari_event', 'chr_ptnrec')),
     ('.polh', 'polh', ('chop_isopen',)),
     ('.bd764', 'bd764', ('bk_job',)),
     ('.polk', 'polk', ('chr_bankof',)),
@@ -823,7 +846,7 @@ PLACEMENT = (
     # all cleared by the first tick past the UI guard (ram_lo .. ram_hi): chop mode's slots, speeds, resampler state,
     # pan, pan glide
     ('.chopram (NOLOAD)', 'chopram', ('ram_lo = .;', '.chopram', A4, '.vbss', A4, '.pandata', A4, '.panram', A4,
-                                      'ram_hi = .;')))
+                                      '.ledram', A4, 'ram_hi = .;')))
 # The placement packer (N1, owner 2026-12-12): what the build links, from PLACEMENT (the committed layout), REQUESTS and
 # the compiled objects' section sizes. Everything stays where PLACEMENT puts it, except: a requested move (item: piece);
 # a section PLACEMENT doesn't name (the recorder, in diagnostics builds) gets a place; a unit that overflows (a piece, or
@@ -853,7 +876,7 @@ UI_CODE = ('chr_free', 'chr_holdget', 'chr_knob', 'chr_menu', 'chr_menu_ev', 'ch
 # N1's layout (owner 2026-12-12): UI code into the two data blocks, chosen to empty whole areas (chrd, led, mutea,
 # chopm, chopw, polx1, chrs), so the space they free is in large pieces. (UI code followed by a stub stays: the vtable
 # block's, the free area's.)
-REQUESTS = {**dict.fromkeys(('chr_knob', 'chr_menu'), 'dumptxt'),
+REQUESTS = {'chr_knob': 'dumptxt',               # (with chr_menu until chr_knob grew: chromatic patterns)
             **dict.fromkeys(('mute_page_event', 'chop_pend', 'pan_event', 'vari_event', 'chr_open', 'pan_show', 'chr_used',
                              'chr_menu_ev', 'chr_padkey', 'chr_holdget', 'chr_page_refresh', 'mute_page_refresh',
                              'chr_off'), 'fxtab')}

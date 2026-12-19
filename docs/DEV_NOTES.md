@@ -2475,3 +2475,278 @@ If a backup or a setting comes out wrong, stop and note which; N2 is the fallbac
 - The DIAG=1 run: skipped (owner's call).
 - Build A is the default build's baseline (same.sh: 0abffb69b39e3703...). src/tools/baseline.json gains the three
   backup patch sites and the stub section's address (.text.bkstubs), so later builds keep them.
+
+## Chromatic notes in patterns (branch ptnkeys, off main at 99f52c9; step 0: investigation, no code change)
+Base checked: same.sh -> same (Backups A), host tests pass. Owner's choices (2026-12-17): a recorded key is resolved
+when the pattern plays (the bank's source and octave then; bank off: the pads themselves); MIDI notes are recorded
+only when they fall on the bank's 12 keys (a spare field for any note: to look for, a follow-up); pattern and live
+notes as stock treats a pad (a note is its pitch, owned by its latest trigger).
+Traced in the official image.
+
+a. Recording.
+   - A pattern's note is MIDI-like: a note number and a channel value. 0x0C0F1610(channel, note) maps it to a pad:
+     channel 0, notes 47..106 -> pads 0..59; channel 1, 47..106 -> pads 60..119; anything else -1 (no pad).
+   - The recorder is fed by Roland's note handler 0x0C089330 itself (calls at 0x0C0893EC / 0x0C08942C, and seven
+     other places) through the tap 0x0C0B9E60(event): kind 3 (MIDI) and 6 (panel) are converted (0x0C0B9CD4) and,
+     while recording (0x0C13B280 == 1), given to 0x0C0B9248, which keeps an event only if the filter 0x0C0B8D2C says
+     1: the note mapped to a pad, and Roland's "has a sample" test 0x0C0903D4 through the filter's own literal
+     0x0C0B8E84 (the only load: 0x0C0B8D5C).
+   - So today: on the pattern record page chromatic keys are not chromatic at all (chr_page() is 0 there: the pads
+     play as stock), a key on an empty pad is not recorded (no sample), a key with a sample is recorded as its pad,
+     and a MIDI note on a chromatic bank's channel never reaches the recorder (chr_note takes it before Roland's
+     handler).
+b. Playback. The engine 0x0C0B2F78(event): a note off (byte 4 >= 128) is forwarded only if the pad's GATE is on
+   (R_GET(38, pad) through its own literal 0x0C0B31A8, the only load 0x0C0B2FA0); note ons always. The forwarder
+   0x0C0BBC28 makes a note event of kind 2, which comes through the note handler (our chr_note sees it) to Roland's
+   play request (chr_request: kind 2 is not resolved as a key today) and release (chr_release).
+c. MON / POL. With a pattern's key resolved like a panel key (chr_keydown: the bank's key state, the pending pitch;
+   chr_play tags the voice with the key pad + 1), the pattern's note and the live key of the same pad are the same
+   note with the same owner, as one pad is on stock: the later trigger restarts it and either release stops it
+   (GATE on). Different pitches: independent in POL, newest wins in MON. No new owner value is needed.
+d. The design.
+   - chr_note brackets Roland's handler for kind-2 events (a flag, as chr_st.sub for SUB PAD): inside it, keys are
+     resolved whatever page is shown (chr_ok), so chr_request, chr_play and chr_release treat the pattern's note as
+     the key it is. chr_request takes kind 2 for keys.
+   - The pattern record page counts as a page where keys play (chr_page), so what is recorded is what is heard.
+   - Two literal hooks: the recorder filter's "has a sample" (0x0C0B8E84): a key of a chromatic bank counts as
+     having one; the engine's GATE lookup (0x0C0B31A8): a key answers with its source's GATE (as HOLD's lookup does,
+     but whatever the page).
+   - MIDI: chr_note, for a note of a chromatic bank's channel that is one of its 12 keys, also gives the recorder's
+     tap 0x0C0B9E60 a MIDI event of that key's pad (a call to Roland's tap, not a hook).
+   - Nothing in the pattern but Roland's own events (the key pads): stock and v2.30 play such a pattern as pads.
+   - Estimate: ~200..250 B, one byte of state, two new patch sites. Runs in the note handler's task and the
+     sequencer engine's (reads tables only there).
+e. Still to settle in step 1 (trace or hardware): whether the engine or the note handler drops a kind-2 note on of an
+   empty pad before chr_request sees it; the converter's handling of the panel event on the record page; which pages
+   a pattern can play under (keys are resolved on all); HOLD and pattern notes; a bank both chopped and in a pattern.
+f. For the follow-up question "any MIDI note": the channel value is the spare field. Stock's map gives no pad for a
+   channel above 1 or a note outside 47..106, and playback then drops the event. A note of any pitch could be stored
+   as (note, a channel value of ours). Not proven: that stock's playback, quantize and pattern edits ignore such
+   events cleanly; needs its own trace and a stock hardware test before anything is built on it.
+
+### Chromatic notes in patterns, step 1: the panel keys (commit 4bdaed2; untested on hardware)
+- Traces asked for with step 1:
+  - Roland's note handler 0x0C089330 maps a kind-2 note to its pad and calls 0x0C0892AC(kind, pad, velocity): the
+    release request at velocity 0, else the play request, with no sample test before our hook (an empty key pad
+    reaches chr_request).
+  - Correction to step 0 a: the recorder's tap 0x0C0B9E60 is called by the note handler only for SUB PAD (0x0C0893EC /
+    0x0C08942C); presses and MIDI notes are tapped where they are made (the pad scan: 0x0C0F16DC, 0x0C0F18CA,
+    0x0C0F1B4C, 0x0C0F1C80, 0x0C0F1EF0, 0x0C0F228C; the MIDI receiver: 0x0C0F2568).
+  - The converter 0x0C0B9CD4 keeps a MIDI note's number and stores its channel minus the SP's (param 2), 0..15, with
+    bit 7 (panel: bit 6). A note on a chromatic bank's channel is therefore (note, channel 2..15) at the filter: no pad,
+    dropped.
+  - HOLD (0x0C0F1D50) acts on panel presses only: a pattern's notes don't pass it. A pattern's note on a latched key
+    is the key's note, as a pattern playing a latched pad on stock. Chopped banks: untouched (chop_shut isn't asked for
+    kind 2, as before).
+- Built: see the commit. A consequence of "resolved at playback": a pattern recorded before its bank was chromatic
+  plays through the bank's keys once it is (the source's own pad too: it is the key of its position), as the pads do
+  live.
+- MIDI recording, for the owner to decide:
+  1. the 12-key rule (decided 2026-12-17): the event must be rewritten into the key pad's before the recorder (a hook
+     at the MIDI receiver's tap call); the pattern holds only Roland's events.
+  2. any note: let the filter pass a note on a chromatic bank's channel as it is. The pattern then holds (note,
+     channel 2..15); playback resolves it as the MIDI note (any pitch, the bank found by channel). Stock's playback
+     drops such an event (the note handler's map gives no pad: read). Not traced: Roland's pattern edits (quantize,
+     erase, copy) on such events.
+
+### Chromatic notes in patterns, test build A (commits 4bdaed2 .. c6abc83; untested on hardware)
+- MIDI recording: option 2 (owner, 2026-12-17: any note, on condition of the trace). The trace: the map 0x0C0F1610
+  has five users, and each checks for "no pad" before using it (note handler: dropped; sequencer note off: forwarded
+  without the GATE lookup; playback dispatcher 0x0C0B8C0C: its per-pad table 0x0CDADEC0 only below 120; the
+  recorder's filter; the pad side). Limit: erasing by pad doesn't match such a note (no pad); erasing the pattern does.
+- Three hooks: ptnhas_stub 0x0C0B8E84, ptnmap_stub 0x0C0B8E80, ptnget_stub 0x0C0B31A8 (stubs in led). One byte of
+  state (chr_st.ptn). Space taken against Backups A: about 400 B (free 4,368 -> 4,076 B, and 104 B of the gaps,
+  724 -> 620 B); changed program bytes 17,148 -> 17,454. Build A against Backups A: 1,424 bytes differ, all inside our areas or at the three new sites.
+
+| Build (commit c6abc83) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Chromatic patterns A default | `1b63dcfdaf5020f80245f8fb678ce8f2` | `b883948c8511bc4edbbcc2088d60b3321fb4bdece25a50a652b28fbe6fbc7757` | 17,454 |
+| Chromatic patterns A `DIAG=1` (identity c6abc83) | `0692abe5afb771afd9acf1795dcb6d3f` | `a4056b4fa0b677c871799c400b282744e6abd0d709a9b6e775e32d482088f993` | 18,329 |
+
+#### Chromatic patterns hardware checklist (for the owner; the result goes here)
+With a copy of the card and Backups A's file (out/backups-a/sp404sx_up.bin) at hand. On build A
+(out/ptnkeys-a/sp404sx_up.bin):
+1. A MON bank: record a pattern playing its keys (a melody, some keys on empty pads). The keys sound chromatic while
+   recording. Play it back: as played.
+2. A POL bank: record chords. Play back: as played.
+3. Note lengths: short and long notes, with GATE on and with GATE off at the source: as recorded (GATE off: each
+   note plays to its end).
+4. Over a playing pattern, play keys live, in the same bank (the same key too) and in another bank.
+5. While it plays: change the bank's octave, then its source, then turn chromatic off: the pattern follows (off: it
+   plays the pads themselves, empty ones silent). Turn it on again.
+6. MIDI: record notes on the bank's channel, inside and well outside the 12 keys' range (two octaves up and down).
+   Play back: every note at its pitch.
+7. Erase: hold-pad erase of a key's notes; erasing a whole pattern holding MIDI notes.
+8. Quantize / pattern length settings while recording keys and MIDI notes: nothing odd.
+9. Pattern chains, a tempo change, resampling a playing pattern, HOLD on a key while the pattern plays it.
+10. **On stock or v2.30** (or Backups A): play the patterns made above. Keys play as the pads themselves; the MIDI notes
+    are silent; nothing hangs or crashes. Edit and save one there, then play it on build A again.
+11. The regression as for Backups A.
+On the DIAG=1 build (out/ptnkeys-a-diag/sp404sx_up.bin, identity c6abc83): a POL pattern of chords at octave +2,
+looped a minute, with live notes over it; send me its DIAG.BIN (against N1's reference report).
+If a pattern plays wrong, or anything on stock misbehaves with these patterns, stop and note what.
+
+#### Chromatic patterns on hardware: test build A (owner, 2026-12-18)
+- "It looks to be working." Build A is superseded by the owner's refinements (build B), so it is not made the baseline.
+- Decided for build B: (1) the pad of the exact note lights, not the source (a note outside the octave shown: no pad);
+  (2) with chromatic mode off, a pattern still plays its recorded chromatic notes at pitch, the source pad lighting;
+  on again: as (1). So every chromatic note (keys too) is stored as pitch + bank, not as its key pad: recorded keys
+  are silent on stock / v2.30 (accepted), and an off bank remembers one source (bank-level memory; per-pad memory in
+  the velocity byte was set aside). (3) Changes to the source sample apply to all its notes: already so.
+- Chop mode's slices persisting in patterns after chop is off: left out (a slice needs a pad's preload buffer; set
+  aside until a card-read delay is measured).
+
+### Chromatic patterns, build B: investigation (no code change)
+- Pad lights. Roland lights a pad through 0x0C095348(pad, on): the pad's bank and index (0x0C0F167C), and if that bank
+  is the one shown (R_GET(53)), the LED (0x0C0BDCCC(index, on)); "off" also ends MARK's pad (0x0C131B98). Two callers,
+  each through a literal: play_pad 0x0C084974 at 0x0C084B2A (on, at a voice's start) and the voice stop 0x0C084400 at
+  0x0C0844DE (off). POL's own stop (chr_vstop, poly.c) already calls it itself. Design: both literals -> one stub ->
+  for a chromatic source with keys on, the key of the note starting / stopping (pitch less the bank's octave, 0..11,
+  else no pad) instead of the source; the lit key kept with the voice (chr_pv's spare byte; MON: per bank) so the off
+  finds it after an octave change. Keys off: Roland's call as it is (the source lights).
+- Storage. Every chromatic note as (note = pitch as a MIDI note, 60 = the source's own; channel = 2 + bank), which no
+  Roland reader takes for a pad. One hook at the recorder's input (the literal at 0x0C0B9A80, the only caller of
+  0x0C0B9248; the event there is the recorder's own 8-byte copy): a key pad's event and a chromatic channel's MIDI
+  note are rewritten. The filter's map hook stays (channel 2 + bank: the bank's source). Gone from build A: the
+  "has a sample" hook, the GATE lookup hook, the kind-2 bracket and chr_st.ptn (a pattern's pad notes are pads again,
+  as stock). Playback: chr_note, kind 2, channel 2..11: the bank's source at the note's pitch, as a MIDI note is
+  played. Limit: a MIDI note on a chromatic channel below the SP's own is dropped by Roland's converter before the
+  recorder (channel - own must be 0..15).
+- "Off" with memory. Off = a flag (mode bit 4) with the source kept; v2.30 and earlier builds read mode > 15 as an
+  invalid bank and turn it off, which is the same thing to them. With the flag: no keys, no MIDI channel (and it
+  isn't reserved), no C.ON, HOLD and the play mask as plain pads; chr_srcbank, the pitch and the voices as now, so a
+  pattern's notes play. A source whose sample changed (fingerprint) is forgotten as today; chopping the bank forgets
+  it.
+- The catch: POL's cache. A POL bank keeps its source's card pieces in the bank's other 11 head buffers (pol_step),
+  which is what makes chords of a long sample at a high pitch play cleanly (build E1). An off bank's pads play
+  again, so the cache is given back: a pattern's POL chords of a long sample at a high octave, in an off bank, are
+  back to the pre-E1 state (late or flammed notes). Short samples (no card pieces) and MON are not affected.
+- Decided (owner, 2026-12-18): the POL cache of an off bank: option A (while off, the cache keeps only the bank's
+  empty pads; pads holding samples are given back), as build C with its own load test. Build B: pad lights, the new
+  storage, off with memory, an off bank giving its whole cache back for now. A dedicated cache in Roland's heap
+  (needs a measurement of how full the heap gets) stays an idea.
+
+### Chromatic notes in patterns, test build B (commits 8f2f0c6, 6a8e61b, b08bfde; untested on hardware)
+- B1 storage: every chromatic note (keys and MIDI) as (60 + semitones, channel 2 + bank); hooks ptnrec_stub
+  0x0C0B9D44 (the recorder's input) and ptnmap_stub 0x0C0B8E80. A MIDI note on any other foreign channel is not
+  recorded (its stored channel could be a bank's). A pattern's pad notes are Roland's again. Build A's two other
+  hooks, its kind-2 bracket and chr_st.ptn are gone. Patterns recorded on build A don't carry over.
+- B2 off with memory: mode bit 4 (CHR_OFF), source / octave / MON-POL kept; no keys, MIDI channel, C.ON, play mask,
+  POL cache; a pattern's notes still play (Roland's per-kind page check 0x0C0BDD1C asked first); on again: what it
+  had. A changed sample or chopping the bank forgets it. v2.30 and earlier builds: mode > 15 = invalid = off.
+- B3 pad lights: padled_stub at Roland's two pad light calls (0x0C08452C, 0x0C084D2C); the keys of the notes sounding
+  at the octave shown; off banks: the source's pad (Roland's own). Synced also by the tick (a stolen voice makes no
+  light call: stale for up to 100 ms). Known: when another bank is shown and the chromatic bank shown again, Roland
+  redraws the pads from its own state (the source's pad) until the next note event.
+- Size: free 4,368 (Backups A) -> 3,096 B, gaps 724 -> 768 B; changed program bytes 17,148 -> 18,281. 20 B of heap
+  RAM (chr_lit, last in the block). The dump texts' request is chr_knob alone, the effects tables' without
+  chr_padkey (the menu functions grew). The packer moves 6 existing functions (not written into PLACEMENT yet).
+- Build B against Backups A: 7,752 bytes differ, all inside our areas or at the four new sites.
+
+| Build (commit b08bfde) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Chromatic patterns B default | `702e8a128cc34828f67e9f43d112c7ec` | `14d036cc48b4753ab5d853fbb2b20a3fe9deaa64d94a9446154a02a33cc4e56e` | 18,281 |
+| Chromatic patterns B `DIAG=1` (identity b08bfde) | `4da4e46adec0ad2cac034912d5b5b866` | `4c61b090991ce6ad357e747e6bfa42a2b622e6df494cf0c37ac03cd6fffb60b0` | 19,118 |
+
+#### Chromatic patterns hardware checklist, build B (for the owner; the result goes here)
+With a copy of the card and Backups A's file at hand. On build B (out/ptnkeys-b/sp404sx_up.bin). Record new patterns
+(build A's don't carry over).
+1. Pad lights, live: in a MON and a POL bank, each key lights its own pad while its note sounds, not the source's;
+   chords light every key; a release darkens only its key. Change the octave (CTRL 3) under a held note.
+2. Pad lights, MIDI: notes inside the octave shown light their key; notes outside it sound and light nothing.
+3. Record a melody (MON) and chords (POL), with keys on empty pads; play back: as played, the keys lighting.
+4. MIDI recorded at any pitch (two octaves up and down): every note back at its pitch.
+5. Chromatic OFF (CTRL 2 left): the bank's pads are plain pads (play one); the pattern still plays its chromatic
+   notes at pitch, the source's pad lighting. The source's own pad pressed: its own pitch.
+6. ON again (SHIFT + TIME/BPM on the source, or CTRL 2): octave, MON / POL and channel as they were; lights as in 1.
+7. Power cycle with a bank off: still off, still remembered; the pattern still plays.
+8. While a pattern plays: change the octave, then the source's speed (varispeed) and its start point: every note
+   follows. Make another pad of the bank the source: the pattern plays that pad.
+9. A long sample in POL at octave +2, chromatic OFF, a pattern of chords: expected to flam (the cache is given back:
+   build C). Note how bad.
+10. Show another bank and come back while notes sound: note what the pads show.
+11. Erase, quantize, chains, tempo, resampling, HOLD, as for build A.
+12. On stock, v2.30 or Backups A: play these patterns: chromatic notes silent, pad notes as pads, nothing hangs. A
+    card with an off bank on v2.30 / Backups A: the bank is off there, nothing odd.
+13. The regression as for Backups A (chromatic MON / POL live, chop, mute, pan, varispeed, backups).
+On the DIAG=1 build (out/ptnkeys-b-diag/sp404sx_up.bin, identity b08bfde): a looped POL chord pattern at octave +2
+with live notes over it; send its DIAG.BIN.
+
+#### Chromatic patterns on hardware: test build B (owner, 2026-12-19)
+- The pad lights didn't work: any key lit only the source's pad; MIDI notes lit nothing.
+- Owner: revert "off with memory" for now: chromatic mode must be on for a pattern's chromatic notes to play.
+  (So build C of the earlier plan, the off bank's cache, is not needed.)
+
+### Chromatic notes in patterns, test build C (commit c0c34ea; untested on hardware)
+- Why the lights failed: the pages draw the pad lights from the playing pads' mask of the bank shown (0x0C085220:
+  R_GET(53) then the mask 0x0C085074), which five page functions (0x0C0C1C1C, 0x0C0C2DC0, 0x0C0C3514, 0x0C0C4240,
+  0x0C0D1150) reach through the wrapper 0x0C09031C and its one literal 0x0C090570. Roland's switch of one pad
+  (0x0C095348 -> 0x0C0BDCCC, which acts on the play and resampling pages only) is overdrawn by it. Build B hooked
+  only the switch.
+- Now: ledmask_stub at 0x0C090570: chr_ledmask gives, for a chromatic bank shown, the notes' keys in place of the
+  source's pad. padled_stub and the sync stay (the switch at a note's start and stop).
+- Off with memory (6a8e61b) reverted: off = no source; an off bank's pattern notes are dropped (silent; they don't
+  fall back to pads, being stored as pitches). Kept: the storage (pitch, channel 2 + bank; MIDI any pitch), keys on
+  the record page, Roland's per-kind page check before a pattern's note on.
+- Five new sites against Backups A: 0x0C0B9D44, 0x0C0B8E80, 0x0C08452C, 0x0C084D2C, 0x0C090570. Free 3,196 B, gaps
+  800 B.
+
+| Build (commit c0c34ea) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Chromatic patterns C default | `c2a63560634080054d79fb7f6ff038c0` | `4e2185d83463fc56053caf925797da54ecf5f4f6c402aa2d7ce05c7e876c3551` | 18,180 |
+| Chromatic patterns C `DIAG=1` (identity c0c34ea) | `08d91fbaf520ef21226d9075852158c3` | `4b34faaaac45a80f281ee06782a986b59e2167e29f4e2274dbbfe24608a24cd7` | 19,028 |
+
+#### Chromatic patterns hardware checklist, build C (for the owner)
+On build C (out/ptnkeys-c/sp404sx_up.bin):
+1. Pad lights, live, MON and POL: each key lights its own pad, not the source's; chords; a release darkens its key;
+   the octave changed under a held note. On the play page and on the TIME/BPM page (note where they differ).
+2. Pad lights, MIDI: inside the octave shown: its key; outside: sounds, no pad.
+3. Pad lights from a pattern; with another bank shown and back.
+4. Record and play back keys (MON melody, POL chords, keys on empty pads) and MIDI notes at any pitch.
+5. Chromatic OFF: the pads are plain pads; the pattern's chromatic notes are silent. ON again (MON, octave 0, as a
+   fresh bank; set them again): the pattern plays.
+6. Changes to the source (speed, start point, another source pad) while a pattern plays.
+7. Erase, quantize, chains, tempo, resampling, HOLD; these patterns on stock / v2.30 / Backups A; the regression.
+On the DIAG=1 build (out/ptnkeys-c-diag/sp404sx_up.bin, identity c0c34ea): a looped POL chord pattern at octave +2
+with live notes over it; its DIAG.BIN.
+
+#### Chromatic patterns on hardware: test build C (owner, 2026-12-19)
+- "Everything looks good": the pad lights work (keys and MIDI). The rest of the checklist (stock / v2.30 with these
+  patterns, the regression, the DIAG run) skipped at the owner's call.
+- Build C is the default build's baseline (same.sh: 4e2185d83463fc56...); src/tools/baseline.json gains its five patch
+  sites and .text.ptnstubs. The packer's moves of this build are left to the packer (not written into PLACEMENT).
+- Not tested on hardware: these patterns on stock / v2.30 (read from the code only: such notes get no pad and are
+  dropped), and the load under POL pattern chords.
+
+### Chop slices in patterns, test build D (commit 039f40e; untested on hardware)
+Owner's request: chop mode as chromatic mode: with chop mode off, nothing recorded from it plays.
+- A slice's pad is recorded with its own note and channel 12 / 13 (the pad's 0 / 1 + 12; of the channel values 2..15
+  the forwarder keeps, 12..15 were free). Only pads that are slices when recorded; a chromatic key stays a chromatic
+  note; a pad above the slices and every other pad are untouched.
+- Playback (chr_note, kind 2): the pad is a slice now (chop_slot): the note goes to Roland as the pad's (channel
+  12 / 13 back to 0 / 1), so sound, lights and release are Roland's; not a slice (chop mode off, or re-chopped to
+  fewer): dropped, note on and note off (turning chop off or re-chopping stops the bank's pads itself).
+- The recorder's filter (chr_ptnmap): channel 12 / 13 counts as the pad of its note.
+- Resolved at playback: a re-chop plays the new slices. Patterns recorded before build D hold plain pad notes and play
+  as before (the pad's own sample after chop off). On stock / v2.30 / build C these notes get no pad and are silent.
+- No new patch site, no new RAM; the three pattern hooks of build C. Free 3,144 B, gaps 760 B.
+- Tests: test_chop.c ptn_tests (shown failing before the code: 11 checks), test_chroma.c's filter check.
+
+| Build (commit 039f40e) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Chromatic patterns D default | `5f8893aa5232a5770b1edf050eb34033` | `b64d9343b5f703f23d5224538b799706a1b8fd6e0866558848212b9256e6fe8d` | 18,249 |
+| Chromatic patterns D `DIAG=1` (identity 039f40e) | `af6ccbcda019b85158e05fba79c50dd1` | `74ac198d81291b6bbe2633f18a8177a50cade34a61e8c4fb47f1d538f6f853df` | 19,130 |
+
+#### Chop slices in patterns hardware checklist, build D (for the owner)
+On build D (out/ptnkeys-d/sp404sx_up.bin):
+1. Chop a bank, record a pattern from its slices (pads and, if at hand, MIDI on the SP's channel): it plays back as
+   recorded, the slices' pads lighting.
+2. Chop mode off for that bank: the pattern's slice notes are silent; other pads in the same pattern still play.
+3. Chop it again with another count: the pattern plays the new slices; notes for pads above the last slice are silent.
+4. A pattern recorded on build C or earlier from slices: plays as before.
+5. Pattern erase of slice notes (whole pattern, and by holding the pad if that is used), quantize, chains.
+6. Chromatic patterns as on build C (one quick pass): keys, MIDI, lights.
+
+#### Chop slices in patterns on hardware: test build D (owner, 2026-12-19)
+- "This all works." Build D is the default build's baseline (same.sh: b64d9343b5f703f2...); src/tools/baseline.json is
+  unchanged (no new patch site, no fixed item moved).

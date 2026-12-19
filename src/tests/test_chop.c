@@ -34,6 +34,38 @@ static void pol_reverse_tests(void);
 /* bank C chromatic with source pad src (its fingerprint, else chromatic mode's tick turns it off), mode (8: POL) */
 static void chrb(int src, int mode) { chr_tab.b[2].src = src + 1; chr_tab.b[2].ch = 5; chr_tab.b[2].mode = mode; chr_tab.b[2].fp = pad_fp(src); chr_st.dirty = 1; }
 
+/* ---- patterns (chr_ptnrec / chr_ptnmap / chr_note): Roland's recorder, map 0x0C0F1610 and note handler */
+static unsigned char prec_ev[8]; static int prec_calls; static int prec_orig(unsigned char *ev) { prec_calls++; memcpy(prec_ev, ev, 8); return 5; }
+static void prec(int n, int ch, int v) { unsigned char ev[8] = { 0, (unsigned char)n, (unsigned char)ch, 0, (unsigned char)v, 64, 0, 0 }; prec_calls = 0; chr_ptnrec(ev, prec_orig); }
+static int pmap_orig(int ch, int n) { return ch == 0 && n >= 47 && n < 107 ? n - 47 : ch == 1 && n >= 47 && n < 107 ? n + 13 : -1; }
+static int pnotes; static unsigned char pnote_ev[4]; static int pnote_orig(unsigned char *ev) { pnotes++; memcpy(pnote_ev, ev, 4); return 7; }
+static int pplay(int ch, int n, int vel) { unsigned char ev[4] = { (unsigned char)n, 2, (unsigned char)ch, (unsigned char)vel }; pnotes = 0; return chr_note(ev, pnote_orig); }
+static void ptn_tests(void) {
+  new_card(); chop(26, 3); work(20);
+  CHECK(sliced(26, 3), "(patterns: bank C chopped, 3 slices)");
+  prec(47 + 25, 0x40, 100); CHECK(prec_calls == 1 && prec_ev[1] == 47 + 25 && prec_ev[2] == (0x40 | 12), "recording a slice's pad: its note, channel 12 (a slice, not the pad)");
+  prec(47 + 25, 0x40, 255); CHECK(prec_ev[1] == 47 + 25 && prec_ev[2] == (0x40 | 12) && prec_ev[4] == 255, "  its note off: the same");
+  prec(47 + 24, 0x80, 100); CHECK(prec_ev[2] == (0x80 | 12), "  by a MIDI note on the SP's own channel: the same");
+  prec(47 + 27, 0x40, 100); CHECK(prec_calls == 1 && prec_ev[1] == 47 + 27 && prec_ev[2] == 0x40, "  a pad of the bank above its slices: untouched (it doesn't play)");
+  prec(47 + 50, 0x40, 100); CHECK(prec_ev[1] == 47 + 50 && prec_ev[2] == 0x40, "  a pad of a normal bank: untouched");
+  prec(47 + 3, 0x41, 100); CHECK(prec_ev[1] == 50 && prec_ev[2] == 0x41, "  and one of banks F..J");
+  CHECK(chr_ptnmap(12, 47 + 25, pmap_orig) == 25 && chr_ptnmap(13, 47 + 3, pmap_orig) == 63, "recorder's filter: a slice's note counts as its pad");
+  CHECK(chr_ptnmap(12, 20, pmap_orig) == -1 && chr_ptnmap(14, 47 + 25, pmap_orig) == -1, "  no pad there, or another channel: none");
+  { int r = pplay(12, 47 + 25, 100); CHECK(r == 7 && pnotes == 1 && pnote_ev[0] == 47 + 25 && pnote_ev[1] == 2 && pnote_ev[2] == 0 && pnote_ev[3] == 100, "a pattern's slice note, the bank chopped: Roland plays the pad"); }
+  pplay(12, 47 + 25, 255); CHECK(pnotes == 1 && pnote_ev[2] == 0 && pnote_ev[3] == 255, "  its note off: Roland's too");
+  pplay(12, 47 + 27, 100); CHECK(!pnotes, "  a slice note for a pad that is no slice now (re-chopped to fewer): not played");
+  pplay(0, 47 + 25, 100); CHECK(pnotes == 1 && pnote_ev[2] == 0, "  an old pattern's pad note: Roland's, as before");
+  pplay(13, 47 + 3, 100); CHECK(!pnotes, "  a slice note for a bank that isn't chopped: not played");
+  open_menu(24); knob(1, 0); confirm(); work(16);
+  CHECK(own(24) && own(25), "(chop mode off)");
+  pplay(12, 47 + 25, 100); CHECK(!pnotes, "chop mode off: the pattern's slice notes don't play");
+  pplay(12, 47 + 25, 255); CHECK(!pnotes, "  nor their note offs reach Roland");
+  prec(47 + 25, 0x40, 100); CHECK(prec_ev[2] == 0x40, "  and the pad is recorded as a pad again");
+  chop(26, 6); work(20); CHECK(sliced(26, 6), "(chopped again, 6 slices)");
+  pplay(12, 47 + 25, 100); CHECK(pnotes == 1 && pnote_ev[2] == 0, "chopped again: the slice notes play the new slices");
+  chr_tab.b[3].src = 41; chr_tab.b[3].ch = 6; chr_tab.b[3].mode = 2; mock_page[0] = VT_PLAY; prec(47 + 40, 0x40, 100); CHECK(prec_ev[2] == (0x40 | 5), "(a chromatic bank's key: its own channel, not a slice's)"); chr_tab.b[3].src = 0;
+}
+
 int main(void) {
   /* ---- the menu */
   new_card();
@@ -430,6 +462,7 @@ int main(void) {
   CHECK(chop_st.go != 1 && !todo_left() && own(24) && own(25) && own(26) && table_same() && no_resets() && handles_ok(), "  the command does nothing, the unfinished work is dropped, every pad its own");
   work(15); CHECK(!cb(2) || sliced(26, 3), "  then CHOP.BIN decides");
   CHECK(table_same() && no_resets() && handles_ok() && !refused, "at the end: Roland's table untouched, no entry reset, no handle left open or closed twice, no file open refused");
+  ptn_tests();
   pol_cache_tests();
   pol_serve_tests();
   pol_reverse_tests();
