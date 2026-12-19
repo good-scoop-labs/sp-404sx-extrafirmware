@@ -23,6 +23,7 @@ check() {
   if [ -z "$want" ]; then unconfirmed="$unconfirmed $name ($got)"
   elif [ "$got" != "$want" ]; then differ="$differ $name ($got)"; fi
 }
-check default 4e2185d83463fc56053caf925797da54ecf5f4f6c402aa2d7ce05c7e876c3551
+# test build D (chop slices in patterns) is not confirmed on hardware yet: b64d9343b5f703f2...; build C was 4e2185d83463fc56...
+check default ""
 if [ -n "$differ" ]; then echo "differ:$differ"; exit 1; fi
 if [ -n "$unconfirmed" ]; then echo "unconfirmed (no baseline until the hardware OK):$unconfirmed"; else echo same; fi

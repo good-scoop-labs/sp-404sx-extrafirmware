@@ -2717,3 +2717,32 @@ with live notes over it; its DIAG.BIN.
   sites and .text.ptnstubs. The packer's moves of this build are left to the packer (not written into PLACEMENT).
 - Not tested on hardware: these patterns on stock / v2.30 (read from the code only: such notes get no pad and are
   dropped), and the load under POL pattern chords.
+
+### Chop slices in patterns, test build D (commit 039f40e; untested on hardware)
+Owner's request: chop mode as chromatic mode: with chop mode off, nothing recorded from it plays.
+- A slice's pad is recorded with its own note and channel 12 / 13 (the pad's 0 / 1 + 12; of the channel values 2..15
+  the forwarder keeps, 12..15 were free). Only pads that are slices when recorded; a chromatic key stays a chromatic
+  note; a pad above the slices and every other pad are untouched.
+- Playback (chr_note, kind 2): the pad is a slice now (chop_slot): the note goes to Roland as the pad's (channel
+  12 / 13 back to 0 / 1), so sound, lights and release are Roland's; not a slice (chop mode off, or re-chopped to
+  fewer): dropped, note on and note off (turning chop off or re-chopping stops the bank's pads itself).
+- The recorder's filter (chr_ptnmap): channel 12 / 13 counts as the pad of its note.
+- Resolved at playback: a re-chop plays the new slices. Patterns recorded before build D hold plain pad notes and play
+  as before (the pad's own sample after chop off). On stock / v2.30 / build C these notes get no pad and are silent.
+- No new patch site, no new RAM; the three pattern hooks of build C. Free 3,144 B, gaps 760 B.
+- Tests: test_chop.c ptn_tests (shown failing before the code: 11 checks), test_chroma.c's filter check.
+
+| Build (commit 039f40e) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Chromatic patterns D default | `5f8893aa5232a5770b1edf050eb34033` | `b64d9343b5f703f23d5224538b799706a1b8fd6e0866558848212b9256e6fe8d` | 18,249 |
+| Chromatic patterns D `DIAG=1` (identity 039f40e) | `af6ccbcda019b85158e05fba79c50dd1` | `74ac198d81291b6bbe2633f18a8177a50cade34a61e8c4fb47f1d538f6f853df` | 19,130 |
+
+#### Chop slices in patterns hardware checklist, build D (for the owner)
+On build D (out/ptnkeys-d/sp404sx_up.bin):
+1. Chop a bank, record a pattern from its slices (pads and, if at hand, MIDI on the SP's channel): it plays back as
+   recorded, the slices' pads lighting.
+2. Chop mode off for that bank: the pattern's slice notes are silent; other pads in the same pattern still play.
+3. Chop it again with another count: the pattern plays the new slices; notes for pads above the last slice are silent.
+4. A pattern recorded on build C or earlier from slices: plays as before.
+5. Pattern erase of slice notes (whole pattern, and by holding the pad if that is used), quantize, chains.
+6. Chromatic patterns as on build C (one quick pass): keys, MIDI, lights.
