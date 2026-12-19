@@ -2921,3 +2921,71 @@ back), and does the sample begin with the pattern?
   `3` -> `4`. SHA-256 `8d0e35b259917c276b9121e658afbde5018d8e56725feb9415323aed2405dae9`, MD5
   `06601278a74da393b0ee936c904f51c4`. patch.py and the web patcher's core (run under JavaScriptCore; no Node here)
   give the identical file.
+
+### v2.40 hardware test: two bugs, step 0 (official image, read only; no code change)
+Owner's report on the v2.40 release file (2026-12-19): (1) while resampling a `POL` bank plays one note at a time:
+a new key starts only once the previous one is released; normal pads play together while resampling (v2.30 too).
+(2) On the pattern page opened from resampling the bank buttons do nothing: the bank LED doesn't move and patterns
+come from the same bank whatever is pressed; on the resampling page the bank buttons work. DIAG.BIN of a pattern
+played and then resampled (build 6d1d294): no load (queue max 2, no card-read failure, no hang); at most 4 channels
+in playback, 2 while resampling (counted only at blocks there: Roland's 100 ms tick is off while sampling).
+
+a. **One POL note at a time while resampling.** play_pad 0x0C084974, after its first part (stop the pad's voices):
+   at 0x0C084A20 it reads a sampler mode word 0x0CC1CB6C through the getter 0x0C08F4F4 (literal 0x0C084A44); when
+   that is non-zero it asks 0x0C08464C(pad), which returns 0 if one of the 12 slots of this pad is in state 1 / 2
+   (playing), and then refuses the start (returns 0). Stock never meets it (its first part stopped the pad's voices),
+   except for a pad still sounding. playns_stub enters play_pad at 0x0C0849E2, after that stop on purpose (a POL
+   bank's notes are all voices of its source pad), so while sampling every note after the first is refused until the
+   one sounding stops (with GATE on, its key's release). The word is cleared by the sampler's reset 0x0C08FE20
+   (0x0C08F33C). Literal 0x0C084A44 has a second load, 0x0C084940 in 0x0C08492C (called by play_pad after the
+   start): with the mode 2 it walks the pad's slots and stores nothing: no effect.
+   Proposed fix: hook the literal 0x0C084A44 (two loads, both in play_pad's path) with smpmode_stub -> chr_smpmode:
+   0 while chr_play starts a POL note (a flag set only around R_PLAYNS), else Roland's getter. One new patch site.
+b. **Pattern banks while resampling.** The bank buttons (25..29) reach Roland's pattern page handler, which calls
+   the bank switch 0x0C0D0B10(bank) exactly as the resampling page does. The switch takes its current bank from
+   0x0C0D06E4: with the mode word 0x0CE327C8 (getter 0x0C0F1A34, setter 0x0C0F1A3C) at 1 the pattern side, else the
+   sample bank. The pattern page's pads choose 12 x R_GET(54) + pad (the pattern bank). Stock reaches the pattern
+   page in that mode (the sequencer's start / stop messages and the play page set it to 1: 0x0C0BEEB0, 0x0C0C3B00);
+   the resampling page's set-up sets 0 (0x0C0CA188, 0x0C0CAF08), and rsp_rsmev only changes the page, so on the
+   pattern page the bank buttons switch the sample bank (unseen there; the destination's bank) and the pattern bank
+   never moves. Not traced to the byte: where 0x0C0D0B10 writes 53 or 54 (the fix's test shows it).
+   Proposed fix: rsp_rsmev sets the mode word to 1 before opening the pattern page; going back (rsp_ptnev, PATTERN
+   SELECT) and at the end of resampling (chr_page_enter) it is set to 0 again, as the resampling page left it. No
+   new patch site. To check on hardware: the destination pad's bank is unchanged after banks are changed on the
+   pattern page.
+c. Tests first: test_poly (a POL chord while the sampler mode word is set: every note starts; the flag only around
+   a POL start; MON and normal pads unchanged), test_resmp (the mode word 1 on the pattern page, 0 back on the
+   resampling page and after the end). Then test build C: the resampling checklist plus POL chords by hand and from
+   a pattern while resampling, bank changes on the pattern page, the destination unchanged.
+
+### v2.40 test build C: POL chords and pattern banks while resampling (untested on hardware)
+- POL while sampling: smpmode_stub on play_pad's literal 0x0C084A44 (loads 0x0C084A20, 0x0C084940; the getter's
+  other pool word 0x0C08F4B8 stays Roland's) -> chr_smpmode(word, Roland's getter): 0 while chr_play starts a POL
+  note (chr_st.polst, a spare byte of chr_st: nothing moves), else Roland's answer. Stub section .text.smpstub and
+  chr_smpmode in chrd (768 B free before). The row refuses a changed instruction after a load, another literal value
+  and a third load (shown). test_poly: Roland's refusal modelled in play_pad's tail (through the hooked getter); a
+  chord, a MIDI note and a pattern note on top while sampling (shown failing first: 3 checks), Roland's answer
+  outside a POL start, normal pads, MON as before.
+- Pattern banks: rsp_rsmev sets Roland's pattern mode word (R_PTNMODE, 0x0C0F1A3C) to 1 before opening the pattern
+  page; rsp_ptnev sets 0 going back; chr_page_enter sets 0 before the play page's enter when resampling ends.
+  test_resmp: 3 checks shown failing first.
+- One new patch site (0x0C084A44). chr_play grew: the packer moved chr_holdclr, rsp_ptnev, chr_ledsync, chr_vstopk,
+  rsp_rsmev, chr_ledtick between pieces; fixed items, pinned functions and the audio path as in the baseline. Free
+  2,540 B (was 2,656), gaps 720 B. Against the v2.40 file: 1,042 bytes differ in 20 runs.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.40 test build C default | `803041382fec6ac0f75fa23cac2fe8aa` | `cd96b90493f84d1baac98fac8ede36f119fb62b8c01bcdaea191a0a7970db742` | 18,868 |
+
+#### v2.40 test build C hardware checklist (for the owner)
+With the v2.40 file (out/v240) at hand. On build C (out/v240-c/sp404sx_up.bin):
+1. POL by hand while resampling: at RDY a chord starts the recording with every note; at REC chords of 3..6 keys,
+   held and overlapping, all sound and are in the recording; GATE on: each release stops only its note.
+2. A pattern of POL chords and chop slices (your test pattern) resampled from the pattern page: every note in the
+   recording, as when the pattern plays outside resampling.
+3. Pattern page while resampling: the bank buttons change the pattern bank (LED moves, pads choose that bank's
+   patterns), A..J; back on the resampling page (PATTERN SELECT) the bank LED shows the destination's bank, and the
+   recording lands on the destination pad you chose.
+4. After REC ends: the play page's bank buttons and pattern mode as usual (PATTERN SELECT, choose / stop a pattern).
+5. The same pad pressed twice while resampling (normal pad): as v2.30 (Roland's).
+6. POL and MON outside resampling, normal pads, a pattern outside resampling: as v2.40.

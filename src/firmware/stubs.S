@@ -680,6 +680,21 @@ idleseq_stub:                           /* "sampler idle" for the MIDI sync star
 .Lidle_orig:    .long 0x0C08FD50
         .global rsmev_stub, ptnev_stub, ptnmidi_stub, ptnmsg_stub, idleui_stub, idleseq_stub
 
+/* ---- chromatic poly while sampling (v2.40 test build C): play_pad's literal 0x0C084A44, Roland's getter
+   0x0C08F4F4(r4 = the sampler mode word 0x0CC1CB6C), loaded at 0x0C084A20 (play_pad's busy-pad refusal while
+   sampling) and 0x0C084940 (0x0C08492C, read only): chr_smpmode(word, orig). Both callers use only r0 and r8..r13
+   after the call. */
+        .section .text.smpstub,"ax"
+        .balign 2
+smpmode_stub:
+        mov.l   .Lsmp_orig,r5
+        mov.l   .Lc_smpmode,r0
+        CALL_R0
+        .balign 4
+.Lc_smpmode:    .long chr_smpmode
+.Lsmp_orig:     .long 0x0C08F4F4
+        .global smpmode_stub
+
 /* ---- chop mode: Roland's PAD_INFO save (0x0C089DE4) first runs its table check 0x0C089C44 (no arguments), which
    points every pad back at its own entry; its bsr at 0x0C089E1A comes here instead (the dead filename helper, in
    bsr range): the check, then chop_repoint() puts the slices' pads back on their entries. */

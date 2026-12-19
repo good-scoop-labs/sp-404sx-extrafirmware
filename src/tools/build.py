@@ -345,6 +345,10 @@ PADLED_FN, PADLED_LITS = 0x0C095348, {0x0C08452C: 0x0C0844DE, 0x0C084D2C: 0x0C08
 # The pages draw the pad lights from the playing pads' mask of the bank shown, 0x0C085220, which five of their
 # functions reach through one wrapper (0x0C09031C) and its literal
 LEDMASK_PTR, LEDMASK_FN, LEDMASK_LOAD = 0x0C090570, 0x0C085220, 0x0C09031E
+# Chromatic poly while sampling (v2.40 test build C): play_pad's literal of Roland's getter 0x0C08F4F4 (the sampler
+# mode word 0x0CC1CB6C), loaded at 0x0C084A20 (play_pad: while sampling, a pad with a voice playing is refused via
+# 0x0C08464C) and 0x0C084940 (0x0C08492C, read only). The getter's other pool word 0x0C08F4B8 stays Roland's.
+SMPMODE_PTR, SMPMODE_FN, SMPMODE_LOADS = 0x0C084A44, 0x0C08F4F4, (0x0C084A20, 0x0C084940)
 # Patterns while resampling (DEV_NOTES): the resampling page's event method and three of the pattern page's methods
 # (event, MIDI start / stop, message), each reached only through its vtable slot; Roland's "sampler idle" check
 # 0x0C08FD50, asked by the UI's pattern start 0x0C0B9AC0 (its own literal) and by the MIDI sync start / continue
@@ -559,6 +563,9 @@ HOOKS = (
     H('MIDI sync start / continue: sampler idle', 'literal', {IDLESEQ_PTR: IDLESEQ_LOADS}, IDLE_FN, 'idleseq_stub',
       'resmp', UNTRACED + 'reads one byte (0 in the image), then Roland\'s answer', at=((2, '434b'), (4, '2008')),
       only=(IDLEUI_PTR, IDLESEQ_PTR)),
+    H('play_pad: sampler mode (busy-pad refusal)', 'literal', {SMPMODE_PTR: SMPMODE_LOADS}, SMPMODE_FN, 'smpmode_stub',
+      'chroma', SMP + '; Roland\'s answer unless chr_play is starting a POL note (chr_st.polst, 0 in the image)',
+      at={0x0C084A20: ((4, '434b'), (6, '2008')), 0x0C084940: ((6, '434b'), (8, '8802'))}),
 )
 
 def hook_value(h, syms):
@@ -828,7 +835,7 @@ PLACEMENT = (
     ('.dev', 'dev', ('base_bpm', 'cur_pad', 'show_bpm', 'pad_ratio')),
     ('.chra', 'chra', ('chop_xop',)),
     ('.chrb', 'chrb', ()),
-    ('.chrd', 'chrd', ('mute_page_event', 'chop_pend')),
+    ('.chrd', 'chrd', ('mute_page_event', 'chop_pend', '.text.smpstub', 'chr_smpmode')),
     ('.chrf', 'chrf', ('.text.panstubs', '.text.polstop', 'chr_stop')),
     ('.chri', 'chri', ('chop_set',)),
     ('.chrl', 'chrl', ('file_io',)),

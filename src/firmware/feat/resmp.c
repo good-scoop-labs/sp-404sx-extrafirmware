@@ -9,11 +9,13 @@ typedef int (*pmsgfn)(void *page, int msg);
 typedef int (*pmidifn)(void *page, const unsigned char *m);
 typedef int (*idlefn)(void);
 /* Resampling page event (rsmev_stub, its vtable slot): PATTERN SELECT at RDY / REC (page states 3..5: Roland arms at
-   3 and records at 5; 4 is never set) opens the pattern page. */
+   3 and records at 5; 4 is never set) opens the pattern page, in pattern mode as stock enters it: Roland's bank
+   switch (0x0C0D0B10) acts on the pattern bank only in that mode, and the resampling page's set-up left it off. */
 NOINLINE int rsp_rsmev(void *page, struct event *e, evfn orig) {
     unsigned st = ((const u32 *)page)[2] - 3;
     if (e->type == 0 && e->id == BTN_PTNSEL && e->val && st < 3) {
         chr_st.rsp = 1;
+        R_PTNMODE(1);
         R_SETPAGE(0, PG_PTNSEL);
         return 1;
     }
@@ -21,7 +23,8 @@ NOINLINE int rsp_rsmev(void *page, struct event *e, evfn orig) {
 }
 /* Pattern page event (ptnev_stub): while resampling, only what plays patterns is Roland's: the pads (choose, start,
    stop, queue), the bank buttons and the knobs. PATTERN SELECT goes back to the resampling page, at REC if the
-   recording started meanwhile (its own message was taken here: rsp_ptnmsg). Everything else is ignored: those
+   recording started meanwhile (its own message was taken here: rsp_ptnmsg), with pattern mode off again as the
+   resampling page had it (its bank buttons: the sample bank). Everything else is ignored: those
    buttons leave for pages that neither end the recording nor come back here (SHIFT + a pad: the settings pages). */
 NOINLINE int rsp_ptnev(void *page, struct event *e, evfn orig) {
     int id = e->id;
@@ -30,6 +33,7 @@ NOINLINE int rsp_ptnev(void *page, struct event *e, evfn orig) {
     if ((unsigned)(id - 1) < 12 || (unsigned)(id - 25) < 5) return orig(page, e);
     if (id == BTN_PTNSEL && e->val) {
         if (SMPSTATE == 3) RSMPAGE[2] = 5;
+        R_PTNMODE(0);
         R_SETPAGE(0, PG_RESMP);
     }
     return 0;

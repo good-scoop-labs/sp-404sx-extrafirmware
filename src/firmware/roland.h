@@ -28,6 +28,8 @@ struct event { int type; unsigned char id; s8 val; };
 #define RSMPAGE   ((u32 *)0x0CDAFC0C)                                  /* the resampling page object (+8 state)     */
 #define R_RSMMSG  ((int  (*)(void *page, int msg))0x0C0CAFFC)          /* its sampler-message method                */
 #define R_PTNSTOP ((void (*)(void))0x0C0B9AA4)                         /* stop the playing pattern                  */
+#define R_PTNMODE ((void (*)(int on))0x0C0F1A3C)                       /* mode word 0x0CE327C8: 1 = pattern mode (the
+                                                                          bank buttons choose pattern banks), 0 = not */
 #endif
 
 /* ---- parameters (R_GET ids), display, tempo */

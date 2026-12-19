@@ -13,6 +13,10 @@ static int rsm_msg(void *page, int msg) { rsm_msgs++; rsm_page = page; rsm_arg =
 #define R_RSMMSG rsm_msg
 static int ptn_stops; static void ptn_stop(void) { ptn_stops++; }   /* Roland's pattern stop 0x0C0B9AA4 */
 #define R_PTNSTOP ptn_stop
+static int ptn_mode = -1, ptn_modes;                    /* Roland's mode word 0x0CE327C8 (setter 0x0C0F1A3C): 1 = the
+                                                           bank buttons act on the pattern bank, 0 = on the sample bank */
+static void ptn_setmode(int on) { ptn_mode = on; ptn_modes++; }
+#define R_PTNMODE ptn_setmode
 #include "mock_card.h"
 #define VT_PTNSEL_ 0x0C12EFE0u
 static int evs; static int ev_orig(void *page, struct event *e) { evs++; return 0; }
@@ -24,7 +28,7 @@ static int ptn_ev(int type, int id, int val) { struct event e = { type, (unsigne
 static int msgs, msg_arg; static int msg_orig(void *page, int m) { msgs++; msg_arg = m; return 0; }
 static int midis; static int midi_orig(void *page, const unsigned char *m) { midis++; return 0; }
 static int idles, idle_ans; static int idle_orig(void) { idles++; return idle_ans; }   /* Roland's 0x0C08FD50 */
-static int pens; static int pen_orig(void *page) { pens++; return 0; }
+static int pens, pen_mode; static int pen_orig(void *page) { pens++; pen_mode = ptn_mode; return 0; }
 static int all_swallowed(void) {                         /* every button but pads, banks A..E and PATTERN SELECT */
   static const int ids[] = { 0, 13, 14, 15, 16, 17, 18, 19, 20, 21, 23, 24, 30, 31, 32, 33, 34, 35, 36, 39, 40, 41, 44, 45 };
   int ok = 1;
@@ -37,11 +41,14 @@ int main(void) {
   /* ---- the way in: PATTERN SELECT on the resampling page */
   chr_st.rsp = 0; smp_state = 1; rsm_obj[2] = 3;
   CHECK(!rsm_ev(0, 22, 1) && chr_st.rsp == 1 && mock_setpage_slot == 18, "RDY: PATTERN SELECT opens the pattern page (slot 18), the flag is set, Roland doesn't see it");
+  CHECK(ptn_mode == 1, "  pattern mode on (the bank buttons choose pattern banks there, as in stock pattern mode)");
   CHECK(rsm_ev(0, 22, 0) && mock_setpage_slot == -1, "  its release: Roland's (which ignores it)");
   chr_st.rsp = 0; smp_state = 3; rsm_obj[2] = 5;
   CHECK(!rsm_ev(0, 22, 1) && chr_st.rsp == 1 && mock_setpage_slot == 18, "REC: the same");
   { int ok = 1;
+    ptn_modes = 0;
     for (int s = 0; s <= 2; s++) { chr_st.rsp = 0; rsm_obj[2] = s; ok &= rsm_ev(0, 22, 1) && !chr_st.rsp && mock_setpage_slot == -1; }
+    ok &= !ptn_modes;
     CHECK(ok, "choosing the destination (states 0..2): PATTERN SELECT is Roland's (ignored), no flag"); }
   { int ok = 1; rsm_obj[2] = 3;
     for (int id = 0; id < 46; id++) if (id != 22) { chr_st.rsp = 0; ok &= rsm_ev(0, id, 1) && rsm_ev(0, id, 0) && !chr_st.rsp; }
@@ -78,8 +85,13 @@ int main(void) {
     ok &= !ptn_ev(0, 25, 1) && !ptn_ev(0, 22, 1) && mock_setpage_slot == -1;
     CHECK(ok, "  anything with SHIFT held (the settings pages): ignored"); }
   mock_shift = 0;
+  ptn_mode = 1;
   CHECK(!ptn_ev(0, 22, 1) && mock_setpage_slot == 5 && chr_st.rsp == 1 && rsm_obj[2] == 3,
         "  PATTERN SELECT, armed: back to the resampling page (slot 5) at RDY, still resampling");
+  CHECK(ptn_mode == 0, "  pattern mode off again, as the resampling page set it (its bank buttons: the sample bank)");
+  ptn_modes = 0;
+  CHECK(!ptn_ev(0, 22, 0) && !ptn_modes, "  its release: the mode untouched");
+  ptn_mode = 1;
   CHECK(!ptn_ev(0, 22, 0) && mock_setpage_slot == -1, "  its release: ignored");
   smp_state = 3;
   CHECK(!ptn_ev(0, 22, 1) && mock_setpage_slot == 5 && rsm_obj[2] == 5, "  recording (started meanwhile): back at REC");
@@ -104,11 +116,13 @@ int main(void) {
   CHECK(!midis && chr_st.rsp == 1, "a MIDI stop on the pattern page: the page stays (Roland's would go to the play page)");
 
   /* ---- the end: the play page */
-  pens = 0; ptn_stops = 0; chr_st.rsp = 1; mock_page[0] = 0x0C12E044u;
+  pens = 0; ptn_stops = 0; chr_st.rsp = 1; mock_page[0] = 0x0C12E044u; ptn_mode = 1; pen_mode = -2;
   chr_page_enter(mock_page, pen_orig);
   CHECK(pens == 1 && ptn_stops == 1 && !chr_st.rsp, "the play page after resampling: the pattern stops, the flag goes");
+  CHECK(pen_mode == 0, "  pattern mode off before the play page's enter (which sets its own), as resampling left it");
+  ptn_modes = 0;
   chr_page_enter(mock_page, pen_orig);
-  CHECK(pens == 2 && ptn_stops == 1, "  any other time: no pattern stopped");
+  CHECK(pens == 2 && ptn_stops == 1 && !ptn_modes, "  any other time: no pattern stopped, the mode untouched");
   chr_st.rsp = 0; smp_state = 3; idle_ans = 0;
   CHECK(rsp_idle(idle_orig) == 0, "  after it, a busy sampler blocks patterns again (Roland's)");
   printf("%d failures\n", fails);

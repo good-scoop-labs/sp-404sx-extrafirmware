@@ -111,6 +111,7 @@ The areas our code takes are `AREAS` there.
 | pattern page message | slot | `0x0c12f00c` | `0x0c0c9d18` | `ptnmsg_stub` | resmp | UI task (page methods): started by the start task only after the update check (event 0x8000) |
 | pattern start: sampler idle | literal | `0x0c0b9d28` | `0x0c08fd50` | `idleui_stub` | resmp | UI task (page methods): started by the start task only after the update check (event 0x8000); Roland's answer while chr_st.rsp is 0 |
 | MIDI sync start / continue: sampler idle | literal | `0x0c0b2948` | `0x0c08fd50` | `idleseq_stub` | resmp | task not traced; reads one byte (0 in the image), then Roland's answer |
+| play_pad: sampler mode (busy-pad refusal) | literal | `0x0c084a44` | `0x0c08f4f4` | `smpmode_stub` | chroma | sample task: waits for the start task's event 0x8000, after the update check; Roland's answer unless chr_play is starting a POL note (chr_st.polst, 0 in the image) |
 <!-- patch sites: end -->
 
 ## Layout
