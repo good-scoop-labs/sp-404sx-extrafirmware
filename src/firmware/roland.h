@@ -19,6 +19,15 @@ struct event { int type; unsigned char id; s8 val; };
 #define VT_PTNREC 0x0C12EF24u  /* CPagePtnRec (pattern recording) vtable */
 #define VT_RESMP 0x0C12F270u   /* CPageReSmpling vtable; page +8 = state: 1..2 choosing the destination pad
                                   (pads select it), 3 / 4 RDY / 5 REC (pads ignored by the page) */
+#define PG_RESMP 5             /* page slots (R_SETPAGE): resampling, pattern select (CPagePtnSel, vtable 0x0C12EFE0) */
+#define PG_PTNSEL 18
+#define BTN_PTNSEL 22          /* PATTERN SELECT: play page -> slot 18, pattern page -> slot 1; ignored when resampling */
+#ifndef SMPSTATE               /* patterns while resampling (resmp.c; DEV_NOTES "Patterns while resampling") */
+#define SMPSTATE  (*(volatile const int *)0x0CC1CB8C)                  /* the sampler: 0 idle, 1 armed, 3 recording */
+#define RSMPAGE   ((u32 *)0x0CDAFC0C)                                  /* the resampling page object (+8 state)     */
+#define R_RSMMSG  ((int  (*)(void *page, int msg))0x0C0CAFFC)          /* its sampler-message method                */
+#define R_PTNSTOP ((void (*)(void))0x0C0B9AA4)                         /* stop the playing pattern                  */
+#endif
 
 /* ---- parameters (R_GET ids), display, tempo */
 #ifndef R_GET

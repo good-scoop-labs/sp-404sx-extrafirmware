@@ -645,6 +645,40 @@ ptnmap_stub:                            /* the recorder filter's note -> pad map
 .Lledmask_orig: .long 0x0C085220
         .global ptnrec_stub, ptnmap_stub, padled_stub, ledmask_stub
 
+/* ---- patterns while resampling (feat/resmp.c). Roland's original is passed as the next argument: the resampling
+   page's and the pattern page's event methods (page, event), the pattern page's MIDI start / stop method (page,
+   message) and its message method (page, id), all UI task; Roland's "sampler idle" check (no argument) as the UI's
+   pattern start and the MIDI sync start / continue callbacks ask it. */
+        .section .text.rspstubs,"ax"
+        .balign 2
+rsmev_stub:                             /* the resampling page's event method, orig in r6 */
+        ENTRY   .Lrsmev_orig, r6, .Lc_rsmev, 9f
+ptnev_stub:                             /* the pattern page's event method, orig in r6 */
+        ENTRY   .Lptnev_orig, r6, .Lc_ptnev, 9f
+ptnmidi_stub:                           /* the pattern page's MIDI start / stop method, orig in r6 */
+        ENTRY   .Lptnmidi_orig, r6, .Lc_ptnmidi, 9f
+ptnmsg_stub:                            /* the pattern page's message method, orig in r6 */
+        ENTRY   .Lptnmsg_orig, r6, .Lc_ptnmsg, 9f
+idleui_stub:                            /* "sampler idle" for the UI's pattern start, orig in r4 */
+        ENTRY   .Lidle_orig, r4, .Lc_start, 9f
+idleseq_stub:                           /* "sampler idle" for the MIDI sync start / continue, orig in r4 */
+        mov.l   .Lidle_orig,r4
+        mov.l   .Lc_idle,r0
+9:      CALL_R0
+        .balign 4
+.Lc_rsmev:      .long rsp_rsmev
+.Lrsmev_orig:   .long 0x0C0CAF40
+.Lc_ptnev:      .long rsp_ptnev
+.Lptnev_orig:   .long 0x0C0C9C9C
+.Lc_ptnmidi:    .long rsp_ptnmidi
+.Lptnmidi_orig: .long 0x0C0C9CD0
+.Lc_ptnmsg:     .long rsp_ptnmsg
+.Lptnmsg_orig:  .long 0x0C0C9D18
+.Lc_start:      .long rsp_start
+.Lc_idle:       .long rsp_idle
+.Lidle_orig:    .long 0x0C08FD50
+        .global rsmev_stub, ptnev_stub, ptnmidi_stub, ptnmsg_stub, idleui_stub, idleseq_stub
+
 /* ---- chop mode: Roland's PAD_INFO save (0x0C089DE4) first runs its table check 0x0C089C44 (no arguments), which
    points every pad back at its own entry; its bsr at 0x0C089E1A comes here instead (the dead filename helper, in
    bsr range): the check, then chop_repoint() puts the slices' pads back on their entries. */

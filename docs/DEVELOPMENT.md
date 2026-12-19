@@ -105,6 +105,12 @@ The areas our code takes are `AREAS` there.
 | pad light | literal | `0x0c08452c`, `0x0c084d2c` | `0x0c095348` | `padled_stub` | chroma | task not traced; a pad starting or stopped; chromatic tables are 0 until loaded (Roland's call as it is) |
 | pad lights: playing pads of the bank shown | literal | `0x0c090570` | `0x0c085220` | `ledmask_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000); chromatic tables are 0 until loaded (Roland's mask as it is) |
 | pattern recorder: note to pad | literal | `0x0c0b8e80` | `0x0c0f1610` | `ptnmap_stub` | chroma | task not traced; only while a pattern is recorded; chromatic tables are 0 until loaded (Roland's answer) |
+| resampling page event | slot | `0x0c12f28c` | `0x0c0caf40` | `rsmev_stub` | resmp | UI task (page methods): started by the start task only after the update check (event 0x8000) |
+| pattern page event | slot | `0x0c12effc` | `0x0c0c9c9c` | `ptnev_stub` | resmp | UI task (page methods): started by the start task only after the update check (event 0x8000) |
+| pattern page MIDI start / stop | slot | `0x0c12f004` | `0x0c0c9cd0` | `ptnmidi_stub` | resmp | UI task (page methods): started by the start task only after the update check (event 0x8000) |
+| pattern page message | slot | `0x0c12f00c` | `0x0c0c9d18` | `ptnmsg_stub` | resmp | UI task (page methods): started by the start task only after the update check (event 0x8000) |
+| pattern start: sampler idle | literal | `0x0c0b9d28` | `0x0c08fd50` | `idleui_stub` | resmp | UI task (page methods): started by the start task only after the update check (event 0x8000); Roland's answer while chr_st.rsp is 0 |
+| MIDI sync start / continue: sampler idle | literal | `0x0c0b2948` | `0x0c08fd50` | `idleseq_stub` | resmp | task not traced; reads one byte (0 in the image), then Roland's answer |
 <!-- patch sites: end -->
 
 ## Layout
