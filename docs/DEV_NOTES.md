@@ -2709,3 +2709,11 @@ On build C (out/ptnkeys-c/sp404sx_up.bin):
 7. Erase, quantize, chains, tempo, resampling, HOLD; these patterns on stock / v2.30 / Backups A; the regression.
 On the DIAG=1 build (out/ptnkeys-c-diag/sp404sx_up.bin, identity c0c34ea): a looped POL chord pattern at octave +2
 with live notes over it; its DIAG.BIN.
+
+#### Chromatic patterns on hardware: test build C (owner, 2026-12-19)
+- "Everything looks good": the pad lights work (keys and MIDI). The rest of the checklist (stock / v2.30 with these
+  patterns, the regression, the DIAG run) skipped at the owner's call.
+- Build C is the default build's baseline (same.sh: 4e2185d83463fc56...); src/tools/baseline.json gains its five patch
+  sites and .text.ptnstubs. The packer's moves of this build are left to the packer (not written into PLACEMENT).
+- Not tested on hardware: these patterns on stock / v2.30 (read from the code only: such notes get no pad and are
+  dropped), and the load under POL pattern chords.
