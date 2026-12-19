@@ -2746,3 +2746,7 @@ On build D (out/ptnkeys-d/sp404sx_up.bin):
 4. A pattern recorded on build C or earlier from slices: plays as before.
 5. Pattern erase of slice notes (whole pattern, and by holding the pad if that is used), quantize, chains.
 6. Chromatic patterns as on build C (one quick pass): keys, MIDI, lights.
+
+#### Chop slices in patterns on hardware: test build D (owner, 2026-12-19)
+- "This all works." Build D is the default build's baseline (same.sh: b64d9343b5f703f2...); src/tools/baseline.json is
+  unchanged (no new patch site, no fixed item moved).
