@@ -2899,3 +2899,7 @@ recording; its DIAG.BIN.
 Hardware checklist: build A's, on out/resmp-b/sp404sx_up.bin (DIAG: out/resmp-b-diag, identity e21be7f). Item 1 is the
 one still open: arm, PATTERN SELECT at RDY, choose a pattern: does the recording start with it (REC when you go
 back), and does the sample begin with the pattern?
+
+#### Patterns while resampling on hardware: test build B (owner, 2026-12-19)
+- "That seems to work now": PATTERN SELECT at RDY opens the pattern page and a chosen pattern plays while resampling.
+  Which of the other checklist items were tried is not yet reported; build B is not the baseline yet.
