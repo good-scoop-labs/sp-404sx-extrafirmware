@@ -2671,3 +2671,41 @@ With a copy of the card and Backups A's file at hand. On build B (out/ptnkeys-b/
 13. The regression as for Backups A (chromatic MON / POL live, chop, mute, pan, varispeed, backups).
 On the DIAG=1 build (out/ptnkeys-b-diag/sp404sx_up.bin, identity b08bfde): a looped POL chord pattern at octave +2
 with live notes over it; send its DIAG.BIN.
+
+#### Chromatic patterns on hardware: test build B (owner, 2026-12-19)
+- The pad lights didn't work: any key lit only the source's pad; MIDI notes lit nothing.
+- Owner: revert "off with memory" for now: chromatic mode must be on for a pattern's chromatic notes to play.
+  (So build C of the earlier plan, the off bank's cache, is not needed.)
+
+### Chromatic notes in patterns, test build C (commit c0c34ea; untested on hardware)
+- Why the lights failed: the pages draw the pad lights from the playing pads' mask of the bank shown (0x0C085220:
+  R_GET(53) then the mask 0x0C085074), which five page functions (0x0C0C1C1C, 0x0C0C2DC0, 0x0C0C3514, 0x0C0C4240,
+  0x0C0D1150) reach through the wrapper 0x0C09031C and its one literal 0x0C090570. Roland's switch of one pad
+  (0x0C095348 -> 0x0C0BDCCC, which acts on the play and resampling pages only) is overdrawn by it. Build B hooked
+  only the switch.
+- Now: ledmask_stub at 0x0C090570: chr_ledmask gives, for a chromatic bank shown, the notes' keys in place of the
+  source's pad. padled_stub and the sync stay (the switch at a note's start and stop).
+- Off with memory (6a8e61b) reverted: off = no source; an off bank's pattern notes are dropped (silent; they don't
+  fall back to pads, being stored as pitches). Kept: the storage (pitch, channel 2 + bank; MIDI any pitch), keys on
+  the record page, Roland's per-kind page check before a pattern's note on.
+- Five new sites against Backups A: 0x0C0B9D44, 0x0C0B8E80, 0x0C08452C, 0x0C084D2C, 0x0C090570. Free 3,196 B, gaps
+  800 B.
+
+| Build (commit c0c34ea) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Chromatic patterns C default | `c2a63560634080054d79fb7f6ff038c0` | `4e2185d83463fc56053caf925797da54ecf5f4f6c402aa2d7ce05c7e876c3551` | 18,180 |
+| Chromatic patterns C `DIAG=1` (identity c0c34ea) | `08d91fbaf520ef21226d9075852158c3` | `4b34faaaac45a80f281ee06782a986b59e2167e29f4e2274dbbfe24608a24cd7` | 19,028 |
+
+#### Chromatic patterns hardware checklist, build C (for the owner)
+On build C (out/ptnkeys-c/sp404sx_up.bin):
+1. Pad lights, live, MON and POL: each key lights its own pad, not the source's; chords; a release darkens its key;
+   the octave changed under a held note. On the play page and on the TIME/BPM page (note where they differ).
+2. Pad lights, MIDI: inside the octave shown: its key; outside: sounds, no pad.
+3. Pad lights from a pattern; with another bank shown and back.
+4. Record and play back keys (MON melody, POL chords, keys on empty pads) and MIDI notes at any pitch.
+5. Chromatic OFF: the pads are plain pads; the pattern's chromatic notes are silent. ON again (MON, octave 0, as a
+   fresh bank; set them again): the pattern plays.
+6. Changes to the source (speed, start point, another source pad) while a pattern plays.
+7. Erase, quantize, chains, tempo, resampling, HOLD; these patterns on stock / v2.30 / Backups A; the regression.
+On the DIAG=1 build (out/ptnkeys-c-diag/sp404sx_up.bin, identity c0c34ea): a looped POL chord pattern at octave +2
+with live notes over it; its DIAG.BIN.
