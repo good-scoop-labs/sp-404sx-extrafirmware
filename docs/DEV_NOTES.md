@@ -2750,3 +2750,160 @@ On build D (out/ptnkeys-d/sp404sx_up.bin):
 #### Chop slices in patterns on hardware: test build D (owner, 2026-12-19)
 - "This all works." Build D is the default build's baseline (same.sh: b64d9343b5f703f2...); src/tools/baseline.json is
   unchanged (no new patch site, no fixed item moved).
+
+## Patterns while resampling
+
+Owner's request (2026-12-19; brief in the untracked docs/RESMP_PTN_PROMPT.md): with resampling armed, PATTERN SELECT
+opens the pattern select screen; a pattern chosen there starts, and the recording starts with it; the display stays
+on the pattern screen until PATTERN SELECT again, which goes back to the resampling screen, where REC ends the
+recording; patterns can be started and stopped and pads played while it records. Branch `resmp-ptn` off main
+(0bd59c6): same.sh "same" (build D), every host test passes.
+
+### Step 0: findings (official image, read only; nothing run on hardware)
+
+a. **The resampling page** (CPageReSmpling, object 0x0CDAFC0C, vtable 0x0C12F270: enter 0x0C0CAE04, leave
+   0x0C0CAF3C, event 0x0C0CAF40 -> buttons 0x0C0CA7C4, sampler message 0x0C0CAFFC; page +8 = state, 4 RDY, 5 REC).
+   - Buttons in states 3..5 (switch at 0x0C0CA950, ids 0..43): REC (32) in RDY / REC ends: stop the sampler, lights
+     off, R_SETPAGE(1). CANCEL (34) up to state 3 the same. Bank buttons, the effect buttons (41..43), REMAIN (35).
+     **PATTERN SELECT is button 22** (play page's table 0x0C0C4EF4: 22 -> R_SETPAGE(18)); on the resampling page it
+     falls to the default: ignored in every state.
+   - Arming stops a playing pattern in stock: the sampler's arm (0x0C090028) calls the pattern stop 0x0C0B9AA4.
+b. **Leaving the page.** The page's leave is an empty function: nothing is disarmed or stopped by a page change. The
+   recording lives in the sampler (0x0CC1CB88, state at +4 = 0x0CC1CB8C: 0 idle, 1 armed, 3 recording), not in the
+   page. The page's enter asks the sampler first (0x0C0901FC id 0): state not 0 -> it skips its whole set-up and only
+   redraws from page +8. So going away and coming back keeps the armed / recording state, by Roland's own code.
+   - The page manager (0x0C0BE890) asks the new page's method 6 before entering it: answer 1 or 2 -> pattern stop;
+     the resampling page answers 2 only in state 1, the pattern select page 3, the play page 0. So neither entering
+     the pattern screen nor coming back at RDY / REC stops a pattern.
+   - What is lost while another page is shown: the sampler's message (UI queue, message 0: "started" and "ended",
+     the latter also at the time limit or a full card) goes to the page shown. CPagePtnSel's message method
+     (0x0C0C9D18) handles 3 / 4 / 5 only, so RDY -> REC on the page and the end of a recording that ends by itself
+     would be missed.
+c. **The pattern select page** (CPagePtnSel, slot 18, vtable 0x0C12EFE0: event slot 0x0C12EFFC -> 0x0C0C9C9C ->
+   buttons 0x0C0C9850, message slot 0x0C12F00C). Pads 1..12: pattern = 12 x bank + pad; not playing -> select
+   (0x0C0B9BD4(2, n, 0)) and start (0x0C0B9AC0); playing another -> queued next; the playing one -> stop
+   (0x0C0B9AA4). PATTERN SELECT (22) -> R_SETPAGE(1). Other buttons leave for other pages: REC (32) -> pattern
+   record (19), 31 -> 20 / 21, REMAIN (35) -> 14, CANCEL (34), SHIFT + pads (the common picker 0x0C0BEE00), 30 -> 2.
+   A MIDI stop (method 3, 0x0C0C9CD0) presses 22 by itself.
+d. **What blocks a pattern today.** One check, three loads: "sampler idle" 0x0C08FD50 (1 only when the sampler's
+   state is 0), asked by the UI's pattern start (0x0C0B9AC0, literal 0x0C0B9D28) and by two start functions of the
+   sequencer (0x0C0B2760, 0x0C0B27A8, literal 0x0C0B2948). Nothing else found: the note handler gates only MIDI
+   (kind 3, 0x0C08FD70, which our gate2 hook already answers on the resampling page); pattern notes (kind 2) pass,
+   and Roland's per-page check (0x0C0BDD1C) allows them on the pattern page, the resampling page at RDY / REC and
+   the play page. On the pattern page it refuses panel notes (kind 6): pads choose patterns there, as stock.
+e. **The start.** Today the first note reaching the note handler starts an armed recording (0x0C08FDDC). For "the
+   recording starts with the pattern": call 0x0C08FDDC where the UI start is allowed, before the start is posted to
+   the sequencer. It runs in the UI task there, in the sample task today: to be shown on hardware (first test).
+f. **REC on the pattern screen** is pattern record, not the sampler's: left out as decided (the button is ignored
+   there while resampling). REC ends the recording from the resampling page only.
+g. **Load.** Not readable from the code: a pattern's voices, pads and the card writes at once. Stock already records
+   12 voices of pads; the pattern adds nothing new in kind. The DIAG build's load test decides.
+h. **Design.** A flag `rsp` (1 B, our RAM): set by PATTERN SELECT on the resampling page at RDY / REC, cleared when
+   the play page is entered (every end of resampling goes there).
+   - Resampling page event slot 0x0C12F28C -> stub: button 22 pressed at state 4 / 5: flag, R_SETPAGE(18); else
+     Roland's.
+   - Pattern page event slot 0x0C12EFFC -> stub: with the flag: 22 -> R_SETPAGE(5) (the resampling page, which
+     redraws); pads, bank buttons 25..29 and the knobs -> Roland's; every other button ignored. Without: Roland's.
+   - Pattern page message slot 0x0C12F00C -> stub: with the flag, message 0 goes to the resampling page's method
+     (0x0C0CAFFC on 0x0CDAFC0C), so RDY -> REC and a recording ending by itself are handled as on its own page.
+   - The two "sampler idle" literals 0x0C0B9D28 and 0x0C0B2948 -> stub: with the flag 1, else Roland's answer; the
+     UI one also starts an armed recording first.
+   - Five new patch sites (three vtable slots, two literals), one stub section, about 250..350 B of code; no audio
+     path change. Fits the 3,144 B free; the gap-filling packer is not needed for this.
+i. **Edge cases.**
+   - The destination pad: empty until the recording ends, so Roland's own has-sample check drops a pattern's note
+     for it. No code.
+   - REC ends the recording while a pattern plays: by the code read, nothing stops the pattern (the sampler's stop
+     doesn't, the play page answers 0): it keeps playing on the play page. To confirm on hardware; stopping it there
+     would be one call if wanted.
+   - The time limit or a full card while the pattern screen is shown: the forwarded message runs Roland's ending,
+     which goes to the play page.
+   - A MIDI stop on the pattern screen while resampling leaves for the play page with the sampler still armed or
+     recording: not covered by the design above. Either the MIDI method's slot is hooked too (a sixth site) or it is
+     left as a known limit; owner's call.
+   - Chains, tempo, HOLD, SUB PAD, chromatic notes and chop slices in the pattern: no difference expected from
+     playing them outside resampling; on the checklist.
+   - Sampling from the inputs: the flag is only ever set from the resampling page, so patterns stay blocked there.
+j. **Tests first** (host): a model of the page manager (page shown, R_SETPAGE), the sampler's state and the three
+   Roland methods; checks for each stub with and without the flag, the whitelist of buttons, the flag's life, the
+   message forwarding, the idle answer. Hardware only: whether the sequencer runs normally while the sampler is
+   armed, the start from the UI task, the load.
+k. **Diagnostics build:** fits (the recorder needs no change); the voices and stream counters under a POL chord
+   pattern with pads over it while recording.
+
+### Patterns while resampling, test build A (commit 3569367; untested on hardware)
+Owner's answers on Step 0: a playing pattern stops when the recording ends; the MIDI stop on the pattern page is
+covered. Plan approved.
+- Correction to Step 0 d: the second literal (0x0C0B2948) is not the sequencer's own start: its two loads are in
+  Roland's MIDI sync start / continue callbacks (0x0C0B2760 / 0x0C0B27A8, registered by the sync mode 0x0C0B27F8). With
+  an external clock, a MIDI start while resampling also starts the pattern (the first note then starts the recording).
+- feat/resmp.c, flag chr_st.rsp (one of the two spare bytes before chr_st.dirty: nothing moves; 0 in the image):
+  - rsp_rsmev (resampling page event slot 0x0C12F28C): PATTERN SELECT pressed at RDY / REC sets the flag and opens
+    the pattern page (slot 18); anything else Roland's.
+  - rsp_ptnev (pattern page event slot 0x0C12EFFC), with the flag: pads 1..12, bank buttons 25..29 and the knobs are
+    Roland's; PATTERN SELECT goes back to the resampling page (slot 5), setting its state to REC first if the sampler
+    is recording; every other button, and anything while SHIFT is held, is ignored.
+  - rsp_ptnmsg (pattern page message slot 0x0C12F00C), with the flag: the sampler's message 0 is ignored while it
+    records (the state is set on the way back) and, once the sampler is idle again (the time limit, a full card),
+    handed to the resampling page's own method, which ends the recording and goes to the play page.
+  - rsp_ptnmidi (pattern page MIDI start / stop slot 0x0C12F004), with the flag: nothing (Roland's goes to the play
+    page).
+  - rsp_start / rsp_idle ("sampler idle" literals 0x0C0B9D28 / 0x0C0B2948), with the flag: yes; the UI's start first
+    calls Roland's kick (0x0C08FDDC), so an armed recording starts with the pattern.
+  - chr_page_enter (play page enter, existing hook): with the flag, the flag goes and the pattern stops (every end of
+    resampling enters the play page).
+- Six new sites against build D. Cost about 490 B: free 2,656 B (was 3,144), gaps 736 B.
+- Tests: test_resmp.c (15 checks shown failing before the code); each of the six rows shown refusing a wrong image
+  (a slot holding something else, the code at a load changed, a second pointer to the method / check).
+
+| Build (commit 3569367) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Resample patterns A default | `9a0cb7708944912fc71216418caa448b` | `cf7e6060910fb2a82924366c2320c030a08316ecaafcb56e7c330b2e08174840` | 18,737 |
+| Resample patterns A `DIAG=1` (identity 3569367) | `066bd6d0c915056c2d52875152898f7d` | `a4805632772f9fc6b2ee5b3b71dd447b0fc398955d133b3ecd0f9ad7ec757fd5` | 19,618 |
+
+#### Patterns while resampling hardware checklist, build A (for the owner)
+With a copy of the card and build D's file at hand. On build A (out/resmp-a/sp404sx_up.bin), first the two unknowns:
+1. Arm resampling (RDY), PATTERN SELECT, choose a pattern: does it play, and does the display show the recording
+   started (REC) when you go back with PATTERN SELECT? If the pattern doesn't play, or the unit misbehaves, stop
+   here and tell me.
+2. REC: the recording ends, the pattern stops, the play page. Play the new sample: the pattern as heard, starting
+   with the pattern (a pattern with silence before its first note: the silence is in it), in time when looped.
+Then:
+3. While recording: on the pattern page, stop the pattern, start another, queue one; go back and play pads over it.
+4. On the pattern page while resampling: REC, CANCEL, REMAIN, the effect buttons and SHIFT + pads do nothing;
+   PATTERN SELECT goes back.
+5. Arm with a pattern playing: the pattern stops (stock). A pad first, then a pattern: the pad starts the recording.
+6. A pattern with chromatic notes (MON, POL chords) and chop slices; a pattern that plays the destination pad
+   (silent: the pad is empty until the end); an empty pattern.
+7. The time limit (a long recording) while the pattern page is shown: the recording ends and the play page shows.
+8. A MIDI stop (if you have a sequencer at hand) while on the pattern page resampling: the page stays.
+9. Resampling from pads only, sampling from the inputs, pattern mode outside resampling: as build D.
+On the DIAG=1 build (out/resmp-a-diag/sp404sx_up.bin, identity 3569367): a POL chord pattern with pads over it while
+recording; its DIAG.BIN.
+
+#### Patterns while resampling on hardware: test build A (owner, 2026-12-19)
+- PATTERN SELECT did nothing while armed; once a pad had started the recording it opened the pattern page and
+  patterns played (so patterns start and run while the sampler records).
+- Cause: Roland's resampling page arms at state 3 and records at 5; it never sets 4 (its display has a "RDY" text for
+  4, which misled the earlier note "3 ---, 4 RDY"). rsp_rsmev took only 4 and 5.
+
+### Patterns while resampling, test build B (commit e21be7f; untested on hardware)
+- rsp_rsmev takes PATTERN SELECT in page states 3..5. test_resmp models RDY as state 3 (shown failing first). Nothing
+  else changed; same six sites, same size.
+
+| Build (commit e21be7f) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Resample patterns B default | `8cb3f089e81c0b5d000096429c308402` | `3b98841d4c7c37513fc55935934c67c6a5018086eb365bcc69aaa7bd9437c594` | 18,738 |
+| Resample patterns B `DIAG=1` (identity e21be7f) | `8369712904305c2ea6328eaba67a8d15` | `f56703f037ef9154e921d71c41bbc618148f2fdc7e55bdfe80e517bd17124f61` | 19,616 |
+
+Hardware checklist: build A's, on out/resmp-b/sp404sx_up.bin (DIAG: out/resmp-b-diag, identity e21be7f). Item 1 is the
+one still open: arm, PATTERN SELECT at RDY, choose a pattern: does the recording start with it (REC when you go
+back), and does the sample begin with the pattern?
+
+#### Patterns while resampling on hardware: test build B (owner, 2026-12-19)
+- "That seems to work now": PATTERN SELECT at RDY opens the pattern page and a chosen pattern plays while resampling.
+  Which of the other checklist items were tried is not yet reported; build B is not the baseline yet.
+- Later the same day: "All of these look good from my testing": the whole checklist (the recorded sample in time,
+  starting / stopping / queuing patterns and pads while recording, the ignored buttons, chromatic / chop / destination
+  pad / empty patterns, the time limit, MIDI stop, the regression, the DIAG load run). Build B is the default build's
+  baseline (same.sh: 3b98841d4c7c3751...); src/tools/baseline.json gains its six patch sites and .text.rspstubs.

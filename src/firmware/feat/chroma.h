@@ -13,10 +13,11 @@ struct ctab chr_tab SECT(".chrdata");
    pitch the source's voice plays (semitones + 64, 0 = its own pitch); the pitch of the start in progress; the
    menu (bank, source pad, last knob, open request); C.ON redraw request; ram: the tables in Roland's heap RAM are
    cleared (chop_tick); the tag for the source's next fresh voice start (pad + 1, pitch, key pad + 1; vstart: chr_pv);
-   sub: SUB PAD's event is on its way through Roland's note handler (chr_note); unsaved-change timer; display text. In a
-   POL bank cur is the newest note's pitch. */
+   sub: SUB PAD's event is on its way through Roland's note handler (chr_note); rsp: the pattern page was opened from
+   resampling (resmp.c; in the image, so 0 at power-on; one of the two bytes before dirty, nothing moves); unsaved-change
+   timer; display text. In a POL bank cur is the newest note's pitch. */
 struct chr { unsigned char key[10], mkey[10], cur[10], pend, mb, mpad, mk, want, show, menu, ram, tpad, tpitch, tkey,
-             sub; volatile int dirty; char txt[4]; };
+             sub, rsp; volatile int dirty; char txt[4]; };
 struct chr chr_st SECT(".chrdata");
 /* POL banks (mode bit 3; test build B): every key its own voice of the source. Per Roland voice: the source pad + 1
    it was started on (0: none, or another pad's), its pitch (semitones + 64), the key pad + 1 that started it (0:

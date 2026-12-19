@@ -341,6 +341,15 @@ PADLED_FN, PADLED_LITS = 0x0C095348, {0x0C08452C: 0x0C0844DE, 0x0C084D2C: 0x0C08
 # The pages draw the pad lights from the playing pads' mask of the bank shown, 0x0C085220, which five of their
 # functions reach through one wrapper (0x0C09031C) and its literal
 LEDMASK_PTR, LEDMASK_FN, LEDMASK_LOAD = 0x0C090570, 0x0C085220, 0x0C09031E
+# Patterns while resampling (DEV_NOTES): the resampling page's event method and three of the pattern page's methods
+# (event, MIDI start / stop, message), each reached only through its vtable slot; Roland's "sampler idle" check
+# 0x0C08FD50, asked by the UI's pattern start 0x0C0B9AC0 (its own literal) and by the MIDI sync start / continue
+# callbacks 0x0C0B2760 / 0x0C0B27A8 (one literal)
+RSMEV_SLOT, RSMEV_FN = 0x0C12F28C, 0x0C0CAF40
+PTNEV_SLOT, PTNEV_FN = 0x0C12EFFC, 0x0C0C9C9C
+PTNMIDI_SLOT, PTNMIDI_FN = 0x0C12F004, 0x0C0C9CD0
+PTNMSG_SLOT, PTNMSG_FN = 0x0C12F00C, 0x0C0C9D18
+IDLE_FN, IDLEUI_PTR, IDLEUI_LOAD, IDLESEQ_PTR, IDLESEQ_LOADS = 0x0C08FD50, 0x0C0B9D28, 0x0C0B9AC2, 0x0C0B2948, (0x0C0B2766, 0x0C0B27AE)
 HEAP_LO, HEAP_HI = 0x0C138F50, 0x0CFA0000
 HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, literal) of the start / limit word's address
 CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
@@ -536,6 +545,16 @@ HOOKS = (
     H('pattern recorder: note to pad', 'literal', {PTNMAP_PTR: (PTNMAP_LOAD,)}, PTNMAP_FN, 'ptnmap_stub', 'chroma',
       UNTRACED + 'only while a pattern is recorded; chromatic tables are 0 until loaded (Roland\'s answer)',
       at=((2, '434b'), (4, '6403'))),
+    # ---- patterns while resampling (chr_st.rsp: 0 in the image, so each is Roland's until the resampling page sets it)
+    H('resampling page event', 'slot', {RSMEV_SLOT: None}, RSMEV_FN, 'rsmev_stub', 'resmp', UI, only=True),
+    H('pattern page event', 'slot', {PTNEV_SLOT: None}, PTNEV_FN, 'ptnev_stub', 'resmp', UI, only=True),
+    H('pattern page MIDI start / stop', 'slot', {PTNMIDI_SLOT: None}, PTNMIDI_FN, 'ptnmidi_stub', 'resmp', UI, only=True),
+    H('pattern page message', 'slot', {PTNMSG_SLOT: None}, PTNMSG_FN, 'ptnmsg_stub', 'resmp', UI, only=True),
+    H('pattern start: sampler idle', 'literal', {IDLEUI_PTR: (IDLEUI_LOAD,)}, IDLE_FN, 'idleui_stub', 'resmp',
+      UI + '; Roland\'s answer while chr_st.rsp is 0', at=((2, '434b'), (4, '2008'))),
+    H('MIDI sync start / continue: sampler idle', 'literal', {IDLESEQ_PTR: IDLESEQ_LOADS}, IDLE_FN, 'idleseq_stub',
+      'resmp', UNTRACED + 'reads one byte (0 in the image), then Roland\'s answer', at=((2, '434b'), (4, '2008')),
+      only=(IDLEUI_PTR, IDLESEQ_PTR)),
 )
 
 def hook_value(h, syms):

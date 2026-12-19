@@ -1,0 +1,60 @@
+/* SP-404SX/A EXTRAfirmware: patterns while resampling (one translation unit: included by extra.c; DEV_NOTES "Patterns
+   while resampling"). With resampling armed (RDY) or recording (REC), PATTERN SELECT opens Roland's pattern select
+   page; a pattern chosen there starts, and an armed recording starts with it. PATTERN SELECT goes back to the
+   resampling page, where REC ends the recording, as stock; the pattern then stops. Roland's own code does the rest:
+   the sampler doesn't depend on the page shown, and the resampling page's enter keeps an armed or running recording.
+   chr_st.rsp: the pattern page was opened from resampling; set here, cleared when the play page is entered (every end
+   of resampling goes there: chr_page_enter). All of it runs in the UI task but rsp_idle (Roland's MIDI sync start / continue). */
+typedef int (*pmsgfn)(void *page, int msg);
+typedef int (*pmidifn)(void *page, const unsigned char *m);
+typedef int (*idlefn)(void);
+/* Resampling page event (rsmev_stub, its vtable slot): PATTERN SELECT at RDY / REC (page states 3..5: Roland arms at
+   3 and records at 5; 4 is never set) opens the pattern page. */
+NOINLINE int rsp_rsmev(void *page, struct event *e, evfn orig) {
+    unsigned st = ((const u32 *)page)[2] - 3;
+    if (e->type == 0 && e->id == BTN_PTNSEL && e->val && st < 3) {
+        chr_st.rsp = 1;
+        R_SETPAGE(0, PG_PTNSEL);
+        return 1;
+    }
+    return orig(page, e);
+}
+/* Pattern page event (ptnev_stub): while resampling, only what plays patterns is Roland's: the pads (choose, start,
+   stop, queue), the bank buttons and the knobs. PATTERN SELECT goes back to the resampling page, at REC if the
+   recording started meanwhile (its own message was taken here: rsp_ptnmsg). Everything else is ignored: those
+   buttons leave for pages that neither end the recording nor come back here (SHIFT + a pad: the settings pages). */
+NOINLINE int rsp_ptnev(void *page, struct event *e, evfn orig) {
+    int id = e->id;
+    if (!chr_st.rsp || e->type == 1) return orig(page, e);
+    if (e->type != 0 || R_HELD(BTN_SHIFT)) return 0;
+    if ((unsigned)(id - 1) < 12 || (unsigned)(id - 25) < 5) return orig(page, e);
+    if (id == BTN_PTNSEL && e->val) {
+        if (SMPSTATE == 3) RSMPAGE[2] = 5;
+        R_SETPAGE(0, PG_RESMP);
+    }
+    return 0;
+}
+/* Pattern page's sampler messages (ptnmsg_stub): while resampling, message 0 is the sampler's (Roland posts it to the
+   page shown). Recording: nothing to draw here (rsp_ptnev sets REC on the way back). Idle again (the time limit, a
+   full card): the resampling page's own method ends it, as on its own page, and goes to the play page. */
+NOINLINE int rsp_ptnmsg(void *page, int msg, pmsgfn orig) {
+    if (!chr_st.rsp || msg != 0) return orig(page, msg);
+    if (!SMPSTATE) R_RSMMSG(RSMPAGE, 0);
+    return 0;
+}
+/* Pattern page's MIDI start / stop method (ptnmidi_stub): Roland's leaves for the play page, which would strand the
+   recording; while resampling the page stays (the sequencer still acts on the message itself). */
+NOINLINE int rsp_ptnmidi(void *page, const unsigned char *m, pmidifn orig) {
+    return chr_st.rsp ? 0 : orig(page, m);
+}
+/* Roland's "sampler idle" check before a pattern starts (0x0C08FD50; on the UI's start, idleui_stub, and in the
+   sequencer, idleseq_stub): yes while resampling. The UI's start first starts an armed recording, so it begins with
+   the pattern (Roland's own kick: it does nothing unless armed). */
+NOINLINE int rsp_start(idlefn orig) {
+    if (!chr_st.rsp) return orig();
+    R_SMPKICK();
+    return 1;
+}
+NOINLINE int rsp_idle(idlefn orig) {
+    return chr_st.rsp ? 1 : orig();
+}

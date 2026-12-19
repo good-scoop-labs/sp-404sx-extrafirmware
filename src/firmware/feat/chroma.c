@@ -278,6 +278,10 @@ NOINLINE int chr_page_enter(void *page, pgfn orig) {
     chr_st.menu = 0;
     mute_st.open = 0;
     mute_st.eat = 0;                                /* a MARK / REC release owed to the mute menu went elsewhere */
+    if (chr_st.rsp) {                               /* resampling with patterns has ended (resmp.c): the pattern stops */
+        chr_st.rsp = 0;
+        R_PTNSTOP();
+    }
     return r;
 }
 NOINLINE int chr_page_refresh(void *page, pgfn orig) {
