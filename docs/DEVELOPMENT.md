@@ -14,7 +14,7 @@ SP-404SX's own updater copies it to flash. EXTRAfirmware adds code to that image
 | Factory test pages | Test mode disabled at boot; methods of CPageTestDevice / Midi / LED reused for varispeed, methods of most other test pages (and the helper block after the CPageTestSw constructor) for chromatic mode, mute groups and pan (runs of a page's methods, and helper functions called only by them); each slot pointed at its page's `return 0` method |
 | CPageSmplEdit (TIME/BPM page) | Event and display hooks; light and refresh mode ranges include the CTRL 3 view |
 | 10 CSmplCharge vtables | `fill()` wrapped: asks Roland's fill for `ratio ×` the frames and resamples them (linear interpolation) |
-| Version text (`0x0C0F1142`, `0x0C0F115A`, `0x0C0F116C`) | Version screen shows `2.30` |
+| Version text (`0x0C0F1142`, `0x0C0F115A`, `0x0C0F116C`) | Version screen shows `2.40` |
 | PAD_INFO load / 100 ms auto-save | Load and save `VARISPD.BIN` and `CHROMA.BIN` (and, through the tick below, `MUTEGRP.BIN` and `PAN.BIN`) alongside Roland's pad settings |
 | Pad copy / exchange worker literals | Varispeed moves with the sample when Roland's copy / exchange succeeds |
 | Play request literal, pad start / release pointers | Chromatic mode: keys (and empty pads) play the source pad at the key's pitch |
@@ -65,7 +65,7 @@ The areas our code takes are `AREAS` there.
 | PAD_INFO save literal 2 | move | `0x0c089e82` | `0xd4af` | `0xd407` | core | not a hook: Roland's own constant, moved out of the reclaimed dump |
 | test mode gate | insn | `0x0c0d1852` | `6483 6303 2338 890a` | `0xe300` | core | the UI start's gate, after its wait for event 0x8000: a constant instead of a register |
 | version text (ones) | insn | `0x0c0f1142` | `0x7030` | `0x7029` | core | digits of a text: no code of ours runs |
-| version text (tens) | insn | `0x0c0f115a` | `0x7030` | `0x7033` | core | digits of a text: no code of ours runs |
+| version text (tens) | insn | `0x0c0f115a` | `0x7030` | `0x7034` | core | digits of a text: no code of ours runs |
 | version text (hundreds) | insn | `0x0c0f116c` | `0x7030` | `0x7031` | core | digits of a text: no code of ours runs |
 | heap start | word | `0x0c138f50` | `0x0ce33c54` | `0x0ce34c54` | core | read by the allocator's first call; the 4 KB below it are ours and cleared only by the tick past the UI guard |
 | TIME/BPM LED range | insn | `0x0c0cbf0c` | `e406 3346 8b09` | `0xe407` | vari | UI task (page methods): started by the start task only after the update check (event 0x8000) |
@@ -135,12 +135,11 @@ src/tools/check_web_page.js   optional browser test of the page (Playwright)
 src/tools/sh.py, deadcode.py  research tools (disassembly, unreferenced-code finder; need capstone)
 src/tools/deadclosure.py      research: Roland code left with no reference by our areas, transitively (on a built file)
 src/tools/deaddata.py         research: read-only data that only reclaimed code pointed to (on the official file)
-src/tools/placement_poc.py    research: rebuilds the code with placement from a table and compares every section
 src/tools/diag.py             decodes DIAG.BIN, the diagnostics build's recorder file
-src/tools/baseline.json       the last build confirmed on hardware (N1): fixed items' addresses, patch sites, audio bytes
+src/tools/baseline.json       the last build confirmed on hardware: fixed items' addresses, patch sites, audio bytes
 src/tools/same.sh             restructure check: rebuilds and compares with the recorded hashes ("same" or a list;
                               "unconfirmed" while a build has no confirmed baseline)
-src/tests/                    host tests for the C code (run_tests.sh)
+src/tests/                    host tests for the C code and the release tools (run_tests.sh)
 official/                     put Roland's sp404sx_up.bin here (gitignored)
 ```
 
@@ -165,7 +164,7 @@ python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin
 
 The code is compiled for SH-4 without FPU (`-m4-nofpu -mb -Os`, plus the size flags `SIZE_FLAGS` in build.py for
 everything but the audio path), and every generated instruction is checked
-against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12, v2.20 and v2.30 with GCC 13.3.0 /
+against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12, v2.20, v2.30 and v2.40 with GCC 13.3.0 /
 binutils 2.42 built from source on macOS (it rebuilds v2.00 byte-identical); another
 compiler version can produce a different (but equally valid) file, so the release is defined by the patch
 data and its SHA-256, not by rebuilding.
@@ -223,8 +222,9 @@ copy hooks).
 
 1. Build: `python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin`.
 2. Test the file on hardware.
-3. Set `RELEASE` in `src/tools/make_patch_data.py`, then
-   `python3 src/tools/make_patch_data.py official/sp404sx_up.bin out/sp404sx_up.bin`.
+3. `python3 src/tools/make_patch_data.py official/sp404sx_up.bin out/sp404sx_up.bin` (it reads the release from
+   the build's version-text instructions; set the new version in build.py's `VERSION_TEXT` and the version site in
+   `baseline.json`).
 4. Run the three checks above (and `node src/tools/check_web_page.js official/sp404sx_up.bin` if Playwright
    is installed).
 5. Update `CHANGELOG.md`, the version and SHA-256 in `README.md` and `docs/INSTALL.md`, `docs/STATUS.md`, and

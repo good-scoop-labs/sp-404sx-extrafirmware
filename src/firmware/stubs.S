@@ -139,11 +139,12 @@ tick_stub:
         rts
         nop
         .balign 4
+persist_lits:
 .Lload_orig:    .long 0x0C08A68C
 .Lneed_load:    .long vari_need_load
 .Ltick_orig:    .long 0x0C08A700
 .Lc_tick:       .long chop_tick     /* the UI guard and the heap RAM, around the settings tick (st_tick) */
-        .global load_stub, tick_stub, persist_lits_end
+        .global load_stub, tick_stub, persist_lits, persist_lits_end
 persist_lits_end:
 
 /* ---- chromatic mode hooks (placed in reclaimed factory test page methods). Arguments pass through unchanged:

@@ -4,11 +4,12 @@
 the same instrument in a different case and run the same firmware, so it works on both in exactly the same
 way. It adds tape-style **varispeed** to every pad (pitch and tempo change together, like speeding up or
 slowing down a tape or a turntable), a **chromatic mode** that turns a bank into a keyboard for one of its
-samples, playable from the pads and over MIDI, a **chop mode** that cuts a sample into equal slices across
-its bank's pads, per-pad **mute groups** (choke) and per-pad **pan**.
+samples, playable from the pads and over MIDI, one note at a time or in chords, a **chop mode** that cuts a sample
+into equal slices across its bank's pads, per-pad **mute groups** (choke) and per-pad **pan**. Patterns record
+chromatic notes and slices, patterns can be resampled, and Roland's backups keep these settings.
 
-> **Current release: v2.30** (the version screen shows `2.30`), based on Roland's system 1.07.
-> Output file: `sp404sx_up.bin`, SHA-256 `5c11d13967b6c10949b2efb73e32793800fd883026b3dc6b677dc1cb34d5cdc9`.
+> **Current release: v2.40** (the version screen shows `2.40`), based on Roland's system 1.07.
+> Output file: `sp404sx_up.bin`, SHA-256 `8d0e35b259917c276b9121e658afbde5018d8e56725feb9415323aed2405dae9`.
 
 ## What it adds
 
@@ -40,7 +41,7 @@ sample at its own pitch, each next pad one semitone higher. A menu opens (TIME/B
 | Control | Sets |
 |---|---|
 | CTRL 1 | MIDI channel for the bank (only free channels) |
-| CTRL 2 | Fully left `OFF` turns chromatic mode off at once (or hold SHIFT + TIME/BPM and press CANCEL); `MON` = on, one note at a time (poly is planned) |
+| CTRL 2 | Left third `OFF` turns chromatic mode off at once (or hold SHIFT + TIME/BPM and press CANCEL); `MON` = on, one note at a time; `POL` = on, chords (up to 12 voices) |
 | CTRL 3 | Octave of the pads, −2 to +2 |
 
 - Several banks can be chromatic at once, each with its own sample and MIDI channel. The main screen shows
@@ -49,7 +50,11 @@ sample at its own pitch, each next pad one semitone higher. A menu opens (TIME/B
   semitone, up to B6.
 - Works on the main screen, the TIME/BPM page and while **resampling**: play a melody into a new sample.
   While resampling, any MIDI note plays and the first one starts the recording.
-- HOLD works on every key, MARK keeps the note's pitch, and varispeed still applies on top.
+- HOLD works on every key, MARK keeps the note's pitch, and varispeed still applies on top. Each key lights its
+  own pad.
+- `POL`: pads and MIDI play chords. The bank's other 11 pads hold a cache of the source (they are silent while the
+  bank is `POL`), so chords of long samples start together even two octaves up.
+- Patterns record the notes you play, as pitches, and play them on the bank (silent while chromatic mode is off).
 - Settings are saved on the card (`/ROLAND/SP-404SX/SMPL/CHROMA.BIN`).
 
 ### Mute groups
@@ -73,6 +78,7 @@ changing anything).
   count, resets every slice.
 - As in a chromatic bank, only the slices play; the bank's other samples are hidden until chop mode is turned
   off. The main screen shows `X.ON` on a chopped bank.
+- Patterns record slices as slices and play the bank's current slices (silent while chop mode is off).
 - Up to three banks at once, one chopped sample per bank. **COPY** turns a slice into a sample of its own on an
   empty pad. Delete and exchange are refused on slices and on the chopped sample.
 - Turn it off with CTRL 2 at `OFF` and REC, or SHIFT + MARK and CANCEL. Saved on the card
@@ -85,6 +91,17 @@ CTRL 3 sets it from `L50` through `C` to `R50`. Panning turns the far side down 
 stereo and mono pads, wherever the pad plays: pads, MIDI, patterns, resampling, together with varispeed and
 chromatic mode. Pads at `C` play bit-for-bit as stock. Saved on the card (`/ROLAND/SP-404SX/SMPL/PAN.BIN`),
 following the sample like the speeds. Turning CTRL 3 while a pad plays glides the pan smoothly, with no clicks.
+
+### Patterns while resampling
+
+At `RDY` (or `REC`) on the resampling screen, press **PATTERN SELECT** and choose a pattern: the recording starts
+with it. Change patterns while it records, press PATTERN SELECT to go back and play pads over it, and REC to end
+the recording (the pattern stops with it).
+
+### Backups
+
+Roland's **Backup Save / Load** include the settings files above, so a Backup Load brings back speeds, chromatic and
+chopped banks, mute groups and pans together with the samples.
 
 Full details: [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 
@@ -126,8 +143,9 @@ See [docs/STATUS.md](docs/STATUS.md) for what has been confirmed on hardware.
 ## Disclaimer
 
 Unofficial and not affiliated with or endorsed by Roland. Installing custom firmware is at your own risk.
-The update process is Roland's own and Roland's original update file always restores the stock firmware,
-but never power off while the display shows `UPd`. Please don't post `sp404sx_up.bin` files (stock or
+The update process is Roland's own, and installing Roland's original update file the same way puts the stock
+firmware back. Never power off while the display shows `UPd`: an interrupted update may not be recoverable from
+the card. Please don't post `sp404sx_up.bin` files (stock or
 modified); they are Roland's code. Share the patcher instead.
 
 The code in this repository is MIT licensed (see [LICENSE](LICENSE)). SP-404SX and SP-404A are trademarks

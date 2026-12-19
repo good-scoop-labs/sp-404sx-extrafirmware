@@ -2907,3 +2907,17 @@ back), and does the sample begin with the pattern?
   starting / stopping / queuing patterns and pads while recording, the ignored buttons, chromatic / chop / destination
   pad / empty patterns, the time limit, MIDI stop, the regression, the DIAG load run). Build B is the default build's
   baseline (same.sh: 3b98841d4c7c3751...); src/tools/baseline.json gains its six patch sites and .text.rspstubs.
+
+## Release v2.40 prep (branch release-v240; untested on hardware)
+- Owner's call (2026-12-19): release on the code review so far (2 of 8 areas reported: build tools, release files;
+  nothing high or medium). The other six areas (audio, chromatic, settings, chop group, stubs, docs vs code) were
+  paused before reporting and are not covered.
+- Fixed from the review: `.text.rspstubs` named in PLACEMENT (it sat at 0x0C0CD888 only by coincidence) with
+  `vari_ev` before it, where the packer had put it; build.py refuses `python -O`, prints a failing tool's stderr,
+  flags DIAG=1 builds, needs every baseline.json section, takes the persistence / path literal ranges from symbols;
+  make_patch_data.py reads the release from the image's version text; placement_poc.py removed; stale comments; docs
+  (MIDI while resampling, recovery wording, bug report fields, the four unreleased features).
+- The release build differs from patterns-while-resampling build B in one byte: 0x0C0F115B, version tens digit
+  `3` -> `4`. SHA-256 `8d0e35b259917c276b9121e658afbde5018d8e56725feb9415323aed2405dae9`, MD5
+  `06601278a74da393b0ee936c904f51c4`. patch.py and the web patcher's core (run under JavaScriptCore; no Node here)
+  give the identical file.

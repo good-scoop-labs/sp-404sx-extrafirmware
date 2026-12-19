@@ -39,6 +39,7 @@ python3 test_diag_py.py > "$OUT/diag_py.log" || { cat "$OUT/diag_py.log"; echo "
 $CC -O1 -w -I"$FW" -I"$B" -c -o "$OUT/nodiag.o" test_ui.c
 if nm "$OUT/nodiag.o" | grep -q -i diag; then echo "FAILED: recorder code built without DIAG"; exit 1; fi
 printf '%-16s %s\n' diag.py "report as expected, format 1 read, format 9 refused, nothing built without DIAG"
+printf '%-16s ' release; python3 test_release_py.py || { echo "FAILED: release tooling"; exit 1; }
 $CC -O1 -g -w $SAN -I"$FW" -I"$B" -o "$OUT/test_stress" test_stress.c
 printf '%-16s ' test_stress; "$OUT/test_stress"
 echo "all host tests passed"

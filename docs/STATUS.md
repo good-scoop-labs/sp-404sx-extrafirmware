@@ -1,11 +1,36 @@
 # Status
 
-What has been confirmed on hardware, and what hasn't yet. Release v2.30 = chop test build B (which includes the
+What has been confirmed on hardware, and what hasn't yet. Release v2.40 = patterns-while-resampling test build B
+(which includes polyphonic chromatic mode, Backups and chromatic notes / slices in patterns) plus the `2.40` version
+screen (one byte). Release v2.30 = chop test build B (which includes the
 pan glide and the chromatic CTRL 2 `OFF`) plus the `2.30` version screen (one byte). Release v2.20 = test build pan C1 (which includes the
 mute groups) plus the `2.20` version screen (two bytes). Release v2.12 = test build v2.11-issue1b plus the `2.12`
 version screen (one byte). Release v2.11 = the last fix test build plus the `2.11` version screen. Release v2.10 =
 test build v2.10c (byte-identical).
 Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX and SP-404A run the same firmware, so this applies to both.
+
+## v2.40 (polyphonic chromatic mode, patterns, Backups)
+
+Confirmed on hardware:
+- Polyphonic chromatic mode (test builds A0 … F, E3b): CTRL 2 `OFF` / `MON` / `POL`; chords from pads and MIDI with
+  per-note velocity, note ownership and releases, HOLD, MIDI over latched keys, 12 notes then a 13th; SUB PAD
+  replaying the last pad pitch; the 11-pad cache (pads silent while `POL`, back after `MON` / `OFF`, power cycles,
+  delete / copy / exchange on them, sampling into an empty one); chords of long mono and stereo samples at octave +2
+  forwards and in reverse with no flam; releases on time under load; chop and `POL` excluding each other.
+- Backups (test build A): Backup Save / Load / Delete with the settings files; settings back after a Load without a
+  power cycle.
+- Chromatic notes in patterns (test builds A, C): recording and playing keys, chords and MIDI notes; each key lighting
+  its own pad live, from MIDI and from patterns. Chop slices in patterns (test build D): playback, silent with chop
+  mode off, a re-chop playing the new slices, older patterns as before, erase / quantize / chains.
+- Patterns while resampling (test build B): PATTERN SELECT at `RDY`, the recording starting with the pattern and in
+  time, starting / stopping / queuing patterns and playing pads while recording, the ignored buttons, chromatic /
+  chop / destination-pad / empty patterns, the time limit, a MIDI stop, the regression, the diagnostics load run.
+
+Not yet seen on hardware:
+- The `2.40` version screen (the only change from the tested build) and the release file itself.
+- Patterns with chromatic notes or slices on stock / v2.30 (from the code: those notes are silent).
+- Known issue, not solved: a `POL` note that kept sounding once under heavy load (octave +2, reverse, long stereo
+  source; DEV_NOTES "Stuck POL note"); not reproduced since. CTRL 2 `OFF` ends it.
 
 ## v2.30 (chop mode, pan glide, chromatic CTRL 2 OFF)
 

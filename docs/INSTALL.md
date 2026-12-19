@@ -25,8 +25,8 @@ python3 patch.py path/to/sp404sx_up.bin
 It prints
 
 ```
-SP-404SX/A EXTRAfirmware v2.30 written to out/sp404sx_up.bin
-SHA-256 5c11d13967b6c10949b2efb73e32793800fd883026b3dc6b677dc1cb34d5cdc9
+SP-404SX/A EXTRAfirmware v2.40 written to out/sp404sx_up.bin
+SHA-256 8d0e35b259917c276b9121e658afbde5018d8e56725feb9415323aed2405dae9
 ```
 
 Either way the file you get is named `sp404sx_up.bin` and has that SHA-256. The SP-404SX/A only installs
@@ -44,7 +44,7 @@ a file with exactly that name.
 
 ## 3. Check it
 
-Power off, then hold **MARK** while powering on: the display shows the version, **`2.30`**
+Power off, then hold **MARK** while powering on: the display shows the version, **`2.40`**
 (Roland's firmware shows `1.07`). You can also select a pad, press **TIME/BPM** and turn **CTRL 3**: the
 display shows a BPM that changes as you turn it.
 
@@ -59,6 +59,8 @@ groups) and `PAN.BIN` (pans).
 pads; turning chop mode off puts the pads' own values back. EXTRAfirmware before v2.30 doesn't know about
 `CHOP.BIN` and would play the bank's own samples with the slices' speeds, mute groups and pans. (Stock firmware
 ignores all these files, but turning chop mode off first keeps the card clean for any other firmware.)
+Patterns recorded with chromatic notes or chop slices on v2.40 or later play those notes silent on older versions
+and stock; a `POL` bank plays as `MON` on v2.30 and earlier.
 
 Then install Roland's original `sp404sx_up.bin` (straight from Roland's zip), or an older EXTRAfirmware file,
 the same way. Your samples and patterns are not affected. `VARISPD.BIN`, `CHROMA.BIN`, `CHOP.BIN`, `MUTEGRP.BIN`
