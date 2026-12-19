@@ -2880,3 +2880,22 @@ Then:
 9. Resampling from pads only, sampling from the inputs, pattern mode outside resampling: as build D.
 On the DIAG=1 build (out/resmp-a-diag/sp404sx_up.bin, identity 3569367): a POL chord pattern with pads over it while
 recording; its DIAG.BIN.
+
+#### Patterns while resampling on hardware: test build A (owner, 2026-12-19)
+- PATTERN SELECT did nothing while armed; once a pad had started the recording it opened the pattern page and
+  patterns played (so patterns start and run while the sampler records).
+- Cause: Roland's resampling page arms at state 3 and records at 5; it never sets 4 (its display has a "RDY" text for
+  4, which misled the earlier note "3 ---, 4 RDY"). rsp_rsmev took only 4 and 5.
+
+### Patterns while resampling, test build B (commit e21be7f; untested on hardware)
+- rsp_rsmev takes PATTERN SELECT in page states 3..5. test_resmp models RDY as state 3 (shown failing first). Nothing
+  else changed; same six sites, same size.
+
+| Build (commit e21be7f) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| Resample patterns B default | `8cb3f089e81c0b5d000096429c308402` | `3b98841d4c7c37513fc55935934c67c6a5018086eb365bcc69aaa7bd9437c594` | 18,738 |
+| Resample patterns B `DIAG=1` (identity e21be7f) | `8369712904305c2ea6328eaba67a8d15` | `f56703f037ef9154e921d71c41bbc618148f2fdc7e55bdfe80e517bd17124f61` | 19,616 |
+
+Hardware checklist: build A's, on out/resmp-b/sp404sx_up.bin (DIAG: out/resmp-b-diag, identity e21be7f). Item 1 is the
+one still open: arm, PATTERN SELECT at RDY, choose a pattern: does the recording start with it (REC when you go
+back), and does the sample begin with the pattern?
