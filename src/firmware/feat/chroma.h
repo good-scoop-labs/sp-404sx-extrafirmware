@@ -56,6 +56,7 @@ static const u16 chr_semi[12] SECT(".rodata.chr") = { 0, 3897, 8026, 12400, 1703
 static const char chr_on_s[] SECT(".rodata.chr") = "C.ON";
 static const char chop_on_s[] SECT(".rodata.chr") = "X.ON";      /* chop mode's, shown the same way */
 static int chop_at(int pad);
+static int chop_slot(int pad);         /* chop.c: the slice on this pad, or -1 */
 static const char chr_mon_s[] SECT(".rodata.chr") = "MON";
 static const char chr_pol_s[] SECT(".rodata.chr") = "POL";
 static int chr_menu(struct page *p);

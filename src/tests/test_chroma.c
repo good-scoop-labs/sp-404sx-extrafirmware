@@ -331,7 +331,8 @@ int main(){
   rec(46,0x40,100); CHECK(rec_ev[1]==46, "  SUB PAD's note 46: untouched");
   mock_page[0]=VT_PLAY; rec(47+29,0x40,100); CHECK(rec_ev[1]==65, "  (recording is asked on any page keys play on)");
   CHECK(chr_ptnmap(4,65,map_orig)==26 && chr_ptnmap(4,0,map_orig)==26, "recorder's filter: channel 2 + bank counts as the bank's source pad");
-  CHECK(chr_ptnmap(5,65,map_orig)==-1 && chr_ptnmap(12,65,map_orig)==-1 && chr_ptnmap(0,20,map_orig)==-1, "  no chromatic bank there, or no pad: none, as stock");
+  CHECK(chr_ptnmap(5,65,map_orig)==-1 && chr_ptnmap(14,65,map_orig)==-1 && chr_ptnmap(0,20,map_orig)==-1, "  no chromatic bank there, or no pad: none, as stock");
+  CHECK(chr_ptnmap(12,65,map_orig)==18 && chr_ptnmap(13,65,map_orig)==78 && chr_ptnmap(12,20,map_orig)==-1, "  channel 12 / 13 (a chop slice's note, test_chop): the pad of its note");
   CHECK(chr_ptnmap(0,50,map_orig)==3 && chr_ptnmap(1,50,map_orig)==63, "  Roland's own notes: Roland's pads");
   mock_page[0]=0x0C12EFE0u; mock_playing=-1; orig_notes=0;       /* the pattern select page */
   ptnm(4,67,100); CHECK(mock_play_pad==26 && near(mock_attack,7) && !orig_notes, "a pattern's chromatic note: the source at its pitch, on any page");

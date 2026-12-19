@@ -228,7 +228,8 @@ NOINLINE int chr_holdget(int id, int pad, getfn orig) {
    chr_ptnrec (ptnrec_stub: the recorder's input, with its own copy of the event: [1] note, [2] channel with bit 6
    (panel) / 7 (MIDI), [4] 255 at a note off): a key of a chromatic bank becomes its note; a MIDI note on a chromatic
    bank's channel (stored less the SP's) keeps its number; a MIDI note on any other foreign channel is not recorded (as
-   stock: but its channel value could be a bank's). */
+   stock: but its channel value could be a bank's). A chop slice's pad keeps its note and gets channel 12 / 13 (its
+   0 / 1 + 12): played only while that pad is a slice (chr_note), as a chromatic note only while its bank is on. */
 typedef int (*recfn)(unsigned char *ev);
 NOINLINE int chr_ptnrec(unsigned char *ev, recfn orig) {
     int ch = ev[2] & 63, note = ev[1], b = -1, pad;
@@ -237,6 +238,7 @@ NOINLINE int chr_ptnrec(unsigned char *ev, recfn orig) {
             pad = note - 47 + 60 * ch;
             if ((unsigned)(note - 47) < 60 && (b = chr_keyof(pad)) >= 0)
                 note = pad - 12 * b + 12 * ((chr_tab.b[b].mode & 7) - 2) + 60;
+            else if (chop_slot(pad) >= 0) ev[2] += 12;
         } else {
             for (ch += R_GET(P_MIDICH, -1), b = 9; b >= 0; b--)
                 if (chr_tab.b[b].src && chr_tab.b[b].ch == ch) break;
@@ -247,11 +249,12 @@ NOINLINE int chr_ptnrec(unsigned char *ev, recfn orig) {
     return orig(ev);
 }
 /* The recorder's filter maps a note to its pad first (its own literal to Roland's map, ptnmap_stub; no pad: not
-   recorded): a chromatic note counts as its bank's source. */
+   recorded): a chromatic note counts as its bank's source, a slice's note as its pad. */
 typedef int (*mapfn)(int ch, int note);
 NOINLINE int chr_ptnmap(int ch, int note, mapfn orig) {
     int r = orig(ch, note);
     if (r < 0 && (unsigned)(ch - 2) < 10 && chr_tab.b[ch - 2].src) r = chr_tab.b[ch - 2].src - 1;
+    if ((unsigned)(ch - 12) < 2) r = orig(ch - 12, note);
     return r;
 }
 /* Play page event hook (after the mute group menu's, mute_page_event): SHIFT + TIME/BPM / SHIFT + START/END/LEVEL ask
@@ -336,6 +339,11 @@ NOINLINE int chr_note(unsigned char *ev, notefn orig) {
     if (ev[1] == K_PTN) {                           /* a pattern's chromatic note (chr_ptnrec): channel 2 + bank; its
                                                        pad notes are Roland's */
         b = ch - 2;
+        if ((unsigned)(ch - 12) < 2) {              /* a chop slice's note: its pad's, while the pad is a slice */
+            if (chop_slot(note - 47 + 60 * (ch - 12)) < 0) return 0;
+            ev[2] = (unsigned char)(ch - 12);
+            return orig(ev);
+        }
         if ((unsigned)b >= 10 || !chr_tab.b[b].src) return orig(ev);
         if (vel != 0 && vel != 255 && !R_KINDOK(K_PTN)) return 0;   /* as Roland's handler asks before a note on */
     } else {
