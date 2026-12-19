@@ -5,7 +5,8 @@
    modelled: what only hardware shows is in the DEV_NOTES checklist. */
 static int smp_state;                                   /* the sampler: 0 idle, 1 armed, 3 recording */
 #define SMPSTATE smp_state
-static unsigned rsm_obj[10] = { 0x0C12F270u, 0, 4 };    /* the resampling page object: +8 state (4 RDY, 5 REC) */
+static unsigned rsm_obj[10] = { 0x0C12F270u, 0, 3 };    /* the resampling page object: +8 state (3 RDY, 5 REC; Roland
+                                                           never sets 4) */
 #define RSMPAGE rsm_obj
 static int rsm_msgs, rsm_arg; static void *rsm_page;    /* its sampler-message method (Roland's 0x0C0CAFFC) */
 static int rsm_msg(void *page, int msg) { rsm_msgs++; rsm_page = page; rsm_arg = msg; return 0; }
@@ -34,15 +35,15 @@ static int all_swallowed(void) {                         /* every button but pad
 
 int main(void) {
   /* ---- the way in: PATTERN SELECT on the resampling page */
-  chr_st.rsp = 0; smp_state = 1; rsm_obj[2] = 4;
+  chr_st.rsp = 0; smp_state = 1; rsm_obj[2] = 3;
   CHECK(!rsm_ev(0, 22, 1) && chr_st.rsp == 1 && mock_setpage_slot == 18, "RDY: PATTERN SELECT opens the pattern page (slot 18), the flag is set, Roland doesn't see it");
   CHECK(rsm_ev(0, 22, 0) && mock_setpage_slot == -1, "  its release: Roland's (which ignores it)");
   chr_st.rsp = 0; smp_state = 3; rsm_obj[2] = 5;
   CHECK(!rsm_ev(0, 22, 1) && chr_st.rsp == 1 && mock_setpage_slot == 18, "REC: the same");
   { int ok = 1;
-    for (int s = 0; s <= 3; s++) { chr_st.rsp = 0; rsm_obj[2] = s; ok &= rsm_ev(0, 22, 1) && !chr_st.rsp && mock_setpage_slot == -1; }
-    CHECK(ok, "choosing the destination (states 0..3): PATTERN SELECT is Roland's (ignored), no flag"); }
-  { int ok = 1; rsm_obj[2] = 4;
+    for (int s = 0; s <= 2; s++) { chr_st.rsp = 0; rsm_obj[2] = s; ok &= rsm_ev(0, 22, 1) && !chr_st.rsp && mock_setpage_slot == -1; }
+    CHECK(ok, "choosing the destination (states 0..2): PATTERN SELECT is Roland's (ignored), no flag"); }
+  { int ok = 1; rsm_obj[2] = 3;
     for (int id = 0; id < 46; id++) if (id != 22) { chr_st.rsp = 0; ok &= rsm_ev(0, id, 1) && rsm_ev(0, id, 0) && !chr_st.rsp; }
     ok &= rsm_ev(1, 2, 64) && !chr_st.rsp;
     CHECK(ok, "every other button and the knobs on the resampling page: Roland's"); }
@@ -62,7 +63,7 @@ int main(void) {
   CHECK(rsp_start(idle_orig) == 1 && rsp_idle(idle_orig) == 1 && !mock_kicks, "  sampler idle: Roland's yes");
 
   /* ---- the pattern page while resampling */
-  chr_st.rsp = 1; smp_state = 1; rsm_obj[2] = 4;
+  chr_st.rsp = 1; smp_state = 1; rsm_obj[2] = 3;
   { int ok = 1;
     for (int id = 1; id <= 12; id++) ok &= ptn_ev(0, id, 1) && ptn_ev(0, id, 0);
     CHECK(ok, "resampling: pads choose, start and stop patterns (Roland's)"); }
@@ -77,7 +78,7 @@ int main(void) {
     ok &= !ptn_ev(0, 25, 1) && !ptn_ev(0, 22, 1) && mock_setpage_slot == -1;
     CHECK(ok, "  anything with SHIFT held (the settings pages): ignored"); }
   mock_shift = 0;
-  CHECK(!ptn_ev(0, 22, 1) && mock_setpage_slot == 5 && chr_st.rsp == 1 && rsm_obj[2] == 4,
+  CHECK(!ptn_ev(0, 22, 1) && mock_setpage_slot == 5 && chr_st.rsp == 1 && rsm_obj[2] == 3,
         "  PATTERN SELECT, armed: back to the resampling page (slot 5) at RDY, still resampling");
   CHECK(!ptn_ev(0, 22, 0) && mock_setpage_slot == -1, "  its release: ignored");
   smp_state = 3;

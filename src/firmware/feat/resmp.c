@@ -4,14 +4,15 @@
    resampling page, where REC ends the recording, as stock; the pattern then stops. Roland's own code does the rest:
    the sampler doesn't depend on the page shown, and the resampling page's enter keeps an armed or running recording.
    chr_st.rsp: the pattern page was opened from resampling; set here, cleared when the play page is entered (every end
-   of resampling goes there: chr_page_enter). All of it runs in the UI task but rsp_idle (the sequencer's). */
+   of resampling goes there: chr_page_enter). All of it runs in the UI task but rsp_idle (Roland's MIDI sync start / continue). */
 typedef int (*pmsgfn)(void *page, int msg);
 typedef int (*pmidifn)(void *page, const unsigned char *m);
 typedef int (*idlefn)(void);
-/* Resampling page event (rsmev_stub, its vtable slot): PATTERN SELECT at RDY / REC opens the pattern page. */
+/* Resampling page event (rsmev_stub, its vtable slot): PATTERN SELECT at RDY / REC (page states 3..5: Roland arms at
+   3 and records at 5; 4 is never set) opens the pattern page. */
 NOINLINE int rsp_rsmev(void *page, struct event *e, evfn orig) {
-    unsigned st = ((const u32 *)page)[2] - 4;
-    if (e->type == 0 && e->id == BTN_PTNSEL && e->val && st < 2) {
+    unsigned st = ((const u32 *)page)[2] - 3;
+    if (e->type == 0 && e->id == BTN_PTNSEL && e->val && st < 3) {
         chr_st.rsp = 1;
         R_SETPAGE(0, PG_PTNSEL);
         return 1;
