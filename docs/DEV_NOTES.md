@@ -2903,3 +2903,7 @@ back), and does the sample begin with the pattern?
 #### Patterns while resampling on hardware: test build B (owner, 2026-12-19)
 - "That seems to work now": PATTERN SELECT at RDY opens the pattern page and a chosen pattern plays while resampling.
   Which of the other checklist items were tried is not yet reported; build B is not the baseline yet.
+- Later the same day: "All of these look good from my testing": the whole checklist (the recorded sample in time,
+  starting / stopping / queuing patterns and pads while recording, the ignored buttons, chromatic / chop / destination
+  pad / empty patterns, the time limit, MIDI stop, the regression, the DIAG load run). Build B is the default build's
+  baseline (same.sh: 3b98841d4c7c3751...); src/tools/baseline.json gains its six patch sites and .text.rspstubs.
