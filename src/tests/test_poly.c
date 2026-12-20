@@ -129,8 +129,17 @@ static int steal(int n) {                                /* 0x0C0846E0: the olde
   return 1;
 }
 static int lastpad = -1;                                 /* Roland's last pad 0x0C131B4C: play_pad's panel starts */
+/* While the sampler runs its mode word 0x0CC1CB6C is non-zero: play_pad (0x0C084A20) reads it through its literal
+   0x0C084A44 (Roland's getter 0x0C08F4F4, hooked: smpmode_stub -> chr_smpmode) and then refuses a pad that has a
+   slot in state 1 / 2 (0x0C08464C). */
+static int smp_mode, smp_gets;
+static int m_smpget(void *o) { smp_gets++; return *(int *)o; }
+int chr_smpmode(void *obj, int (*orig)(void *));
+static int pad_busy(int pad) { for (int i = 0; i < 12; i++) if (S_PAD(slots[i]) == pad && (slots[i][17] == 1 || slots[i][17] == 2) && slots[i][15] == 3) return 1; return 0; }
 static int m_tail(int kind, int pad, int vel) {          /* play_pad from 0x0C0849E2 on */
-  const unsigned char *e = padinfo + pad * 32; int ch = e[22], lack = ch - nfree(), v = -1;
+  const unsigned char *e = padinfo + pad * 32; int ch = e[22], lack, v = -1;
+  if (chr_smpmode(&smp_mode, m_smpget) && pad_busy(pad)) { refused++; return 0; }
+  lack = ch - nfree();
   if (lack > 0 && !steal(lack)) { refused++; return 0; }
   m_vfree(7); m_vfree2(); seq++;
   for (int c = 0; c < ch; c++) for (int i = 0; i < 12; i++) if (slots[i][15] == 0) { unsigned char *s = slots[i];
@@ -576,6 +585,28 @@ int main(void) {
     while (head < nq) { chr_pblk = 0; m_block(v, head & 3); head++; if (chr_fillbrk(0x0C095238u)) { brk = 1; break; } }
     CHECK(!brk && head == nq, "  no POL note playing: the drain makes every block before the notes, as stock"); }
   silence();
+  /* ---- while sampling (v2.40 hardware test): Roland's play_pad refuses a pad that has a voice playing while the
+     sampler's mode word is set; a POL chord's notes are all voices of the source */
+  smp_mode = 1; set_oct(64); refused = 0;
+  press(24); press(28); press(31);
+  CHECK(nvoices(26) == 3 && sounding(26, 0) && sounding(26, 4) && sounding(26, 7) && !refused,
+        "sampling: a POL chord from three keys plays all three notes (Roland's busy-pad refusal not applied to POL notes)");
+  midi(chr_tab.b[2].ch, 62, 100);
+  CHECK(nvoices(26) == 4 && sounding(26, 2) && !refused, "  a MIDI note on top: a fourth voice");
+  { unsigned char on[4] = { 65, 2, 4, 100 }; chr_note(on, orig_note);
+    CHECK(nvoices(26) == 5 && sounding(26, 5) && !refused, "  a pattern's chromatic note on top: a fifth voice"); }
+  CHECK(!chr_st.polst, "  the flag is only up during a POL start");
+  smp_gets = 0;
+  CHECK(chr_smpmode(&smp_mode, m_smpget) == 1 && smp_gets == 1, "  outside a POL start: Roland's answer (the sampler mode word)");
+  silence(); release_all();
+  chr_request(REQOBJ, K_PANEL, 50, 100);
+  { int before = refused; chr_request(REQOBJ, K_PANEL, 70, 100);
+    CHECK(nvoices(50) == 1 && nvoices(70) == 1 && refused == before, "  normal pads of other banks: each starts (different pads), as stock"); }
+  silence();
+  set_mode(64); refused = 0;
+  press(24); press(28);
+  CHECK(nvoices(26) == 1 && sounding(26, 4) && !refused, "  MON: the next key replaces the note (Roland stops the source first), as before");
+  silence(); set_mode(127); smp_mode = 0;
   printf("%d failures\n", fails);
   return fails != 0;
 }

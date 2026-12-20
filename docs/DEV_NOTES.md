@@ -2907,3 +2907,305 @@ back), and does the sample begin with the pattern?
   starting / stopping / queuing patterns and pads while recording, the ignored buttons, chromatic / chop / destination
   pad / empty patterns, the time limit, MIDI stop, the regression, the DIAG load run). Build B is the default build's
   baseline (same.sh: 3b98841d4c7c3751...); src/tools/baseline.json gains its six patch sites and .text.rspstubs.
+
+## Release v2.40 prep (branch release-v240; untested on hardware)
+- Owner's call (2026-12-19): release on the code review so far (2 of 8 areas reported: build tools, release files;
+  nothing high or medium). The other six areas (audio, chromatic, settings, chop group, stubs, docs vs code) were
+  paused before reporting and are not covered.
+- Fixed from the review: `.text.rspstubs` named in PLACEMENT (it sat at 0x0C0CD888 only by coincidence) with
+  `vari_ev` before it, where the packer had put it; build.py refuses `python -O`, prints a failing tool's stderr,
+  flags DIAG=1 builds, needs every baseline.json section, takes the persistence / path literal ranges from symbols;
+  make_patch_data.py reads the release from the image's version text; placement_poc.py removed; stale comments; docs
+  (MIDI while resampling, recovery wording, bug report fields, the four unreleased features).
+- The release build differs from patterns-while-resampling build B in one byte: 0x0C0F115B, version tens digit
+  `3` -> `4`. SHA-256 `8d0e35b259917c276b9121e658afbde5018d8e56725feb9415323aed2405dae9`, MD5
+  `06601278a74da393b0ee936c904f51c4`. patch.py and the web patcher's core (run under JavaScriptCore; no Node here)
+  give the identical file.
+
+### v2.40 hardware test: two bugs, step 0 (official image, read only; no code change)
+Owner's report on the v2.40 release file (2026-12-19): (1) while resampling a `POL` bank plays one note at a time:
+a new key starts only once the previous one is released; normal pads play together while resampling (v2.30 too).
+(2) On the pattern page opened from resampling the bank buttons do nothing: the bank LED doesn't move and patterns
+come from the same bank whatever is pressed; on the resampling page the bank buttons work. DIAG.BIN of a pattern
+played and then resampled (build 6d1d294): no load (queue max 2, no card-read failure, no hang); at most 4 channels
+in playback, 2 while resampling (counted only at blocks there: Roland's 100 ms tick is off while sampling).
+
+a. **One POL note at a time while resampling.** play_pad 0x0C084974, after its first part (stop the pad's voices):
+   at 0x0C084A20 it reads a sampler mode word 0x0CC1CB6C through the getter 0x0C08F4F4 (literal 0x0C084A44); when
+   that is non-zero it asks 0x0C08464C(pad), which returns 0 if one of the 12 slots of this pad is in state 1 / 2
+   (playing), and then refuses the start (returns 0). Stock never meets it (its first part stopped the pad's voices),
+   except for a pad still sounding. playns_stub enters play_pad at 0x0C0849E2, after that stop on purpose (a POL
+   bank's notes are all voices of its source pad), so while sampling every note after the first is refused until the
+   one sounding stops (with GATE on, its key's release). The word is cleared by the sampler's reset 0x0C08FE20
+   (0x0C08F33C). Literal 0x0C084A44 has a second load, 0x0C084940 in 0x0C08492C (called by play_pad after the
+   start): with the mode 2 it walks the pad's slots and stores nothing: no effect.
+   Proposed fix: hook the literal 0x0C084A44 (two loads, both in play_pad's path) with smpmode_stub -> chr_smpmode:
+   0 while chr_play starts a POL note (a flag set only around R_PLAYNS), else Roland's getter. One new patch site.
+b. **Pattern banks while resampling.** The bank buttons (25..29) reach Roland's pattern page handler, which calls
+   the bank switch 0x0C0D0B10(bank) exactly as the resampling page does. The switch takes its current bank from
+   0x0C0D06E4: with the mode word 0x0CE327C8 (getter 0x0C0F1A34, setter 0x0C0F1A3C) at 1 the pattern side, else the
+   sample bank. The pattern page's pads choose 12 x R_GET(54) + pad (the pattern bank). Stock reaches the pattern
+   page in that mode (the sequencer's start / stop messages and the play page set it to 1: 0x0C0BEEB0, 0x0C0C3B00);
+   the resampling page's set-up sets 0 (0x0C0CA188, 0x0C0CAF08), and rsp_rsmev only changes the page, so on the
+   pattern page the bank buttons switch the sample bank (unseen there; the destination's bank) and the pattern bank
+   never moves. Not traced to the byte: where 0x0C0D0B10 writes 53 or 54 (the fix's test shows it).
+   Proposed fix: rsp_rsmev sets the mode word to 1 before opening the pattern page; going back (rsp_ptnev, PATTERN
+   SELECT) and at the end of resampling (chr_page_enter) it is set to 0 again, as the resampling page left it. No
+   new patch site. To check on hardware: the destination pad's bank is unchanged after banks are changed on the
+   pattern page.
+c. Tests first: test_poly (a POL chord while the sampler mode word is set: every note starts; the flag only around
+   a POL start; MON and normal pads unchanged), test_resmp (the mode word 1 on the pattern page, 0 back on the
+   resampling page and after the end). Then test build C: the resampling checklist plus POL chords by hand and from
+   a pattern while resampling, bank changes on the pattern page, the destination unchanged.
+
+### v2.40 test build C: POL chords and pattern banks while resampling (untested on hardware)
+- POL while sampling: smpmode_stub on play_pad's literal 0x0C084A44 (loads 0x0C084A20, 0x0C084940; the getter's
+  other pool word 0x0C08F4B8 stays Roland's) -> chr_smpmode(word, Roland's getter): 0 while chr_play starts a POL
+  note (chr_st.polst, a spare byte of chr_st: nothing moves), else Roland's answer. Stub section .text.smpstub and
+  chr_smpmode in chrd (768 B free before). The row refuses a changed instruction after a load, another literal value
+  and a third load (shown). test_poly: Roland's refusal modelled in play_pad's tail (through the hooked getter); a
+  chord, a MIDI note and a pattern note on top while sampling (shown failing first: 3 checks), Roland's answer
+  outside a POL start, normal pads, MON as before.
+- Pattern banks: rsp_rsmev sets Roland's pattern mode word (R_PTNMODE, 0x0C0F1A3C) to 1 before opening the pattern
+  page; rsp_ptnev sets 0 going back; chr_page_enter sets 0 before the play page's enter when resampling ends.
+  test_resmp: 3 checks shown failing first.
+- One new patch site (0x0C084A44). chr_play grew: the packer moved chr_holdclr, rsp_ptnev, chr_ledsync, chr_vstopk,
+  rsp_rsmev, chr_ledtick between pieces; fixed items, pinned functions and the audio path as in the baseline. Free
+  2,540 B (was 2,656), gaps 720 B. Against the v2.40 file: 1,042 bytes differ in 20 runs.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.40 test build C default | `803041382fec6ac0f75fa23cac2fe8aa` | `cd96b90493f84d1baac98fac8ede36f119fb62b8c01bcdaea191a0a7970db742` | 18,868 |
+
+#### v2.40 test build C hardware checklist (for the owner)
+With the v2.40 file (out/v240) at hand. On build C (out/v240-c/sp404sx_up.bin):
+1. POL by hand while resampling: at RDY a chord starts the recording with every note; at REC chords of 3..6 keys,
+   held and overlapping, all sound and are in the recording; GATE on: each release stops only its note.
+2. A pattern of POL chords and chop slices (your test pattern) resampled from the pattern page: every note in the
+   recording, as when the pattern plays outside resampling.
+3. Pattern page while resampling: the bank buttons change the pattern bank (LED moves, pads choose that bank's
+   patterns), A..J; back on the resampling page (PATTERN SELECT) the bank LED shows the destination's bank, and the
+   recording lands on the destination pad you chose.
+4. After REC ends: the play page's bank buttons and pattern mode as usual (PATTERN SELECT, choose / stop a pattern).
+5. The same pad pressed twice while resampling (normal pad): as v2.30 (Roland's).
+6. POL and MON outside resampling, normal pads, a pattern outside resampling: as v2.40.
+
+#### v2.40 test build C on hardware (owner, 2026-12-19)
+- POL chords while resampling: work. The test pattern (POL chords and slices) resampled: works.
+- The pattern page's bank buttons while resampling: still nothing (the LED stays, nothing else changes). So the
+  pattern mode word is not what holds them (step 0 b was incomplete). Stock changes pattern banks with a pattern
+  playing (owner), so it is the resampling state.
+- New: after starting a pattern and going back to the resampling page, the effect buttons do nothing until a pad is
+  pressed (the owner believes on the v2.40 file too). Read: effect-on 0x0C0D14CC takes the pattern path with the mode
+  word at 1, else acts on the current pad (parameter 52) and does nothing without one; play_pad's panel start sets
+  the mode 0 and the pad. Which of the two is off after coming back is not known.
+- Owner's wish: the effect buttons should work on the pattern page while resampling too (build D).
+- Read since, not the cause: the button -> page lookup 0x0C0BEC38 answers only with SHIFT held; the bank presses
+  reach 0x0C0D0B10 as on the resampling page; the "busy" test 0x0C0D177C (pattern playing / sampler not idle) has one
+  caller, not on this path.
+
+### Diagnostics format 3: the trace (commits 96d9b56, 82a8e32, 6a31f96; for the two open points)
+- struct diag_tr, 16 B, the last 22 kept (diag_file 1,492 B; 32 x 24 B overflowed the 4 KB heap block by 392 B):
+  taken by resmp.c's hooks at a button press while resampling with patterns: PATTERN SELECT in (1) and back (5), a
+  pad or bank press on the pattern page before / after Roland's handler (2 / 3), a swallowed press (4), a press on
+  the resampling page afterwards before / after (6 / 7), the play page entered (8). Each: the pattern mode word,
+  system settings 1 / 11 / 23, parameters 52 / 53 / 54, the word 0x0CDAFDCC, the sampler's and the page's state,
+  the words 0x0CDAF944 / 48, the bytes at 0x0C138D2C. diag.py reads formats 1 to 3.
+- Only in DIAG=1 builds: the default build is test build C byte for byte (cd96b90493f84d1b..., rebuilt and compared).
+- Test build: out/v240-c-trace/sp404sx_up.bin, identity 6a31f96, SHA-256
+  5db6e96cce35aedb6993d8e7bd50de2927c1933744ee7b31185f45487949a980, MD5 f911179aeaea35b39ea6e0ce9390f5ac.
+- The run (short: 22 entries): arm resampling (RDY); PATTERN SELECT; a bank button other than the one lit, then a
+  second one; a pad (a pattern starts); PATTERN SELECT back; an effect button; a pad; the same effect button; REC.
+  Then wait 5 s in silence, power off, DIAG.BIN.
+
+#### The trace on hardware (owner, 2026-12-19; build 6a31f96)
+60 presses, the last 22 kept (all on the resampling page after coming back, and the end). They settle the button ids:
+the owner's "effect button" was id 28 and MFX id 30 (system setting 1, effect on, toggled 1 <-> 0 with each press of
+28; setting 23, the effect chosen, went 3 -> 5 with MFX). So ids 25..29 are the five effect buttons, 30 MFX, and the
+bank buttons are 15..19 (Roland's tables: the resampling page and the pattern page send 15..19 to the bank select
+0x0C0D04E4(id - 15), 25..29 to the effect select 0x0C0D0B10, which step 0 b read as the bank switch).
+- Banks: rsp_ptnev swallowed 15..19 (and let 25..29 through as "banks"). Roland's bank select takes its bank from the
+  page shown (0x0C0D0260: the page's method +68), the pattern bank (parameter 54) on the pattern page: no sampler
+  check in it.
+- Effects: effect on 0x0C0D14CC acts on the pattern with the pattern mode word at 1, else on the current pad
+  (parameter 52: the trace shows 59 at the end, 48 after a pad). The resampling page's set-up sets the mode 0 and its
+  current pad is the destination (empty): an effect turned on there acts on a pad that plays nothing, until a pad is
+  played. Build C made it so on the way back too (R_PTNMODE(0)).
+
+### v2.40 test build D: pattern banks, effects on the pattern while resampling (untested on hardware)
+- rsp_ptnev, while resampling: pads (1..12), banks (15..19) and the effect buttons (25..29) are Roland's; MFX (30)
+  and everything else ignored, as before (MFX opens another page from there; not traced). BTN_BANK / BTN_FX in
+  roland.h. Pattern mode: on when PATTERN SELECT opens the pattern page (build C), kept on the way back (build C's
+  R_PTNMODE(0) there removed), off when resampling ends (chr_page_enter). A pad played turns it off (Roland's).
+- test_resmp: banks through, effects through, MFX ignored, the mode kept going back (2 shown failing first);
+  test_diag's bank press uses id 16. diag.py labels banks A..E, effects 1..5, MFX.
+- No new patch site (C's 0x0C084A44 only). Against C: 567 bytes in 12 runs (rsp_ptnev 4 B shorter; the packer
+  placed the same six functions differently). Free 2,544 B.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.40 test build D default | `0d3c455c4bb9c2977abfcaf2e79d4fc5` | `3d25854b6690875a74b0173911042a79a615d00e302ad02f1d996fa20212bd89` | 18,872 |
+
+#### v2.40 test build D hardware checklist (for the owner)
+On build D (out/v240-d/sp404sx_up.bin):
+1. Resampling, pattern page: the bank buttons change the pattern bank (LED moves; pads choose that bank's patterns),
+   A..E and F..J (a second press). Back on the resampling page: the recording lands on the destination pad chosen.
+2. Effects: on the pattern page while resampling, an effect button turns its effect on and it is heard on the
+   pattern (and is in the recording). Back on the resampling page, the same without a pad played first.
+3. A pad played over the pattern: effects then act on that pad, as on stock.
+4. MFX on the pattern page while resampling: ignored; on the resampling page: as before.
+5. After REC: the play page's effects and pattern mode as usual.
+6. Build C's checklist items 1, 2, 4..6 once more (POL chords and the test pattern while resampling, and outside it).
+
+#### v2.40 test build D on hardware (owner, 2026-12-19)
+"Everything seems to work as it should": pattern banks and effects on the pattern page while resampling, effects back
+on the resampling page, POL and the test pattern. The owner asked for MFX on the pattern page too.
+
+### v2.40 test build E: MFX on the pattern page while resampling (untested on hardware)
+- Read: on the pattern page MFX (30) not with button 44 held opens slot 2, CPageMFXSelect (object 0x0CDAFA08, vtable
+  0x0C12DC64); its button handler takes MFX's release to the page manager's back switch 0x0C0BE90C (the page before).
+  The page manager stops the pattern (0x0C0B9AA4) and the pads only when it enters a page of class 1 / 2 (method
+  +60); CPageMFXSelect is class 3, as is the pattern page: the pattern plays on both ways. The resampling page opens
+  the same page (the trace: MFX pressed mid-recording there, back with the recording running).
+- rsp_ptnev keeps 25..30 (was 25..29). Known, as on stock from the resampling page: a recording that ends by itself
+  while MFX is held sends its message to CPageMFXSelect (ignored); back on the pattern page and the resampling page
+  it shows RDY, idle; REC goes to the play page.
+- test_resmp: MFX Roland's, still resampling (shown failing first). Against D: 2 bytes (rsp_ptnev's bound 29 -> 30
+  and its button mask word); no new patch site.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.40 test build E default | `ddeb7bd9fafc864d2f84f572d38fb215` | `465e3efbd725f9cbe4cbaecf949ea7d0aa3d7c54086bd1a53f8450c9615b6703` | 18,872 |
+
+#### v2.40 test build E hardware checklist (for the owner)
+On build E (out/v240-e/sp404sx_up.bin):
+1. Resampling, pattern page, a pattern playing, at RDY and while recording: hold MFX, choose an effect, release:
+   back on the pattern page, the pattern still playing, the recording still running; the effect is the one chosen.
+2. Build D's checklist once more, quickly: banks, effects, PATTERN SELECT back, REC.
+
+#### v2.40 test build E on hardware (owner, 2026-12-19)
+"It works good" (MFX on the pattern page while resampling). The owner asked for two more things in v2.40 (test build
+F): CANCEL doing nothing in the pan menu, and the external input while resampling, as on the SP-303.
+
+### Pan menu: CANCEL (commit 30ae96f; untested on hardware)
+pan_event takes a CANCEL press in the pan menu (alone or with SHIFT) and does nothing: the menu stays, the pan as
+dialled. Before, it closed the menu and Roland's CANCEL opened its START/END/LEVEL view. test_pan: 3 checks shown
+failing first.
+
+## EXT SOURCE while resampling, step 0 (official image, read only; nothing run on hardware)
+Owner (2026-12-19): today the EXT SOURCE light goes out and the input is silent when resampling starts, and the button
+does nothing at RDY / REC. Wanted, as on the SP-303: EXT SOURCE usable while resampling (toggled at RDY and REC), the
+input heard and recorded with the pads and patterns, through the effect if one is on; on before resampling, it stays
+on; the recording starts as now (a pad, a MIDI note, a pattern), not by the input signal.
+
+a. **EXT SOURCE is a pad-like source, note 46.** Its handler 0x0C0F194C(object 0x0CE327C8, kind, pressed), reached
+   through 0x0C0F1A10(kind, pressed) from the panel layer (0x0C0F1714: kind 6), from a note event 46 (0x0C0F1920:
+   kind 2, so patterns hold it) and from 0x0C0F26C2. The object: +0 a word set to 1 by a panel press (the word
+   resmp.c calls "pattern mode": see e), +4, +8 the kind that holds the input on (-1: off).
+   - Press: refused when 0x0C08FD60() is 1; for a panel press also when the page refuses kind 6 (0x0C0BDD28: the
+     pattern page does, class 3; the resampling page at RDY / REC doesn't, class 0); then the HOLD layer's latch
+     handling; then +8 = kind, the input on: 0x0C0AAFA8(1).
+   - Release: +8 = -1, 0x0C0AAFA8(0). 0x0C0F1A20 forces it off (+8 = -1, 0x0C0AAFA8(0)): from the HOLD layer's
+     release-all 0x0C0F1B28 (a latched EXT SOURCE) and from 0x0C0F2278. 0x0C0F1A64: off when a pattern held it.
+b. **The refusal is "the sampler's source is resampling".** 0x0C08FD60 returns 1 when the word 0x0CC1CB90 is 1. The
+   sampler's set-up 0x0C090054(sampler, 3, source) stores the source there: 0 sampling (system setting 4 = 1, input
+   on: 0x0C0AAFA8(1)), 1 resampling (setting 4 = 2, input off: 0x0C0AAFA8(0)); the sampler's reset stores -1. The
+   handler loads the check through its own literal 0x0C0F1ABC, at 0x0C0F1996 only (0x0C08FD60's other user,
+   0x0C08F378, has its own pool word 0x0C08F4B0).
+c. **Two separate DSP switches.** 0x0C0AAFA8(on) -> 0x0C0AB4A8(system object 0x0CDAA010, on): kept at +894, sent to
+   the DSP driver (0x0C0A5FE4 on 0x0CDA9564). The record source is another setting (+904, 0x0C0AB53C -> 0x0C0A5F0C,
+   with a mute around the change). Nothing in the input switch reads the record source. Whether the DSP adds the
+   input before the point a resample records is in the DSP's own program: not readable here. Hardware decides.
+d. **Design, in two steps (the first answers c with the least code).**
+   - F1: the literal 0x0C0F1ABC -> a stub answering 0: an EXT SOURCE press is taken while resampling, as outside it.
+     Held or latched with HOLD as on stock; release and the forced offs are Roland's. One new patch site, a few
+     bytes. The panel press reaches the handler whatever page is shown (the panel layer), so RDY and REC both; on
+     the pattern page a panel press stays refused (Roland's page rule, as on stock in pattern mode).
+   - F2, only if F1 records the input: "on before resampling stays on": the resampling set-up's own input off
+     (0x0C090054's literal 0x0C09012C, loads 0x0C09010C / 0x0C09011E) kept from turning off an input that
+     EXT SOURCE holds on, and the HOLD release-all's off at arming if it is what drops a latched one (to trace).
+   - Open: an EXT SOURCE press at RDY passes Roland's note path, which starts an armed recording at every event:
+     probably it starts the recording, as a pad does (to see on hardware; the owner's rule is about the signal).
+e. **A name to correct.** The word 0x0CE327C8 that builds C..E set through R_PTNMODE is this object's first word: a
+   panel press of EXT SOURCE sets it, a pad played clears it (play_pad), and the effect select / effect on take the
+   other target with it at 1 (system setting 11) instead of the current pad's. Whether that target is "EXT SOURCE",
+   "the pattern" or both is not settled by the code read so far; on hardware (build D) effects are heard on the
+   pattern with it at 1. The name stays until that is known; F1's checklist has the effect on the input.
+
+### v2.40 test build F: EXT SOURCE while resampling (step F1), pan menu CANCEL (untested on hardware)
+- Owner's answers on step 0: F1 approved; an EXT SOURCE press at RDY must not start the recording.
+- Read for that: Roland's kick of an armed sampler 0x0C08FDDC has one caller, the note handler (0x0C08933C). The
+  panel's EXT SOURCE (button 13) goes from the panel loop 0x0C0F26A8 to the pattern recorder (0x0C0B9ED0 ->
+  0x0C0B9A6C) and straight to the handler (0x0C0F1A10, kind 6): no note handler, no kick (the HOLD helpers
+  0x0C0F224C / 0x0C0F2260 only set and test a flag). The resampling page ignores button 13 at RDY / REC. So the panel
+  press needs nothing for it. MIDI note 46 on the unit's channel (0x0C0F16D0) does pass the note handler: it would
+  start an armed recording, as any note does (stock behaviour kept in F1; asked).
+- extok_stub (`rts; mov #0,r0`, section .text.smpstub, chrd) on the handler's literal 0x0C0F1ABC (load 0x0C0F1996):
+  the "source is resampling" refusal answered no. No C, no RAM read (the panel task is not traced). The row refuses a
+  changed instruction after the load, another literal value and a second load (shown).
+- With the pan menu change (30ae96f): against E, 433 bytes in 12 runs (pan_event 4 B longer: the UI code after it in
+  fxtab moves; the stub in chrd; the literal). Patch sites new against the baseline: 0x0C084A44 (C), 0x0C0F1ABC.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.40 test build F default | `a8f51c3584ddc8a1c1a398c53b79bcfd` | `181387f662740e3162670e7327f6d98fde6180b40d7b87d821008506314ee946` | 18,885 |
+
+#### v2.40 test build F hardware checklist (for the owner)
+On build F (out/v240-f/sp404sx_up.bin), with something playing into the input (line or mic):
+1. Resampling at RDY: hold EXT SOURCE: is the input heard? Does the recording stay at RDY (it must not start)?
+   Then start it with a pad: hold EXT SOURCE at REC: heard, and in the recording when played back?
+2. The same with HOLD latching EXT SOURCE, and with an effect on: does the effect apply to the input?
+3. A pattern resampled with EXT SOURCE held over it (back on the resampling page).
+4. Outside resampling: EXT SOURCE, sampling from the input, as before.
+5. Pan menu: CANCEL (and SHIFT + CANCEL) does nothing, the pan as set; the other buttons as before.
+6. Build E's checklist once more, quickly (POL chords, banks, effects, MFX while resampling).
+If the input is heard but not in the recording, the DSP records before the input joins: F2 is then not possible this
+way (tell me what you heard).
+
+#### v2.40 test build F on hardware (owner, 2026-12-19)
+EXT SOURCE works while resampling (heard and recorded; "behaves well"), but its light stays off. The owner wants MIDI
+EXT SOURCE to leave RDY alone too.
+
+### v2.40 test build G: the EXT SOURCE light while resampling, MIDI EXT SOURCE at RDY (untested on hardware)
+- Read: LED 61 (button 13's, Roland's button -> LED table 0x0C138B74) is drawn by the pages from the input state:
+  0x0C0D1098 (lit when 0x0C0F1A58 answers 1), called by the play page, the pattern page and CPageMFXSelect; never by
+  the resampling page, and the EXT SOURCE handler doesn't light it. The handler runs in the MIDI / panel input task
+  (entry 0x0C0F2810, early: DEV_NOTES "N1" b), which never calls R_LED in Roland (the LED driver 0x0C0ADEF8 writes
+  bits of a shared image): so the light is drawn in the UI task instead. Page refresh (vtable +52) is periodic: the
+  UI loop calls the page shown's refresh every other pass (0x0C0D1A4E -> 0x0C0BEA64).
+- rsmref_stub on the resampling page's refresh slot 0x0C12F2A4 (Roland's 0x0C0CB158, only that pointer): Roland's,
+  then R_LED(61, 0x0C0F1A58() == 1). Covers every way the input turns on and off. (A first version hooked the input
+  switch's literal 0x0C0F1AD4: dropped before building, for the task reason above.)
+- MIDI EXT SOURCE: chr_note takes a MIDI note 46 on the unit's channel while resampling (RDY / REC, the pattern page
+  with chr_st.rsp) and does nothing: Roland's MIDI path 0x0C0F16D0 has switched the input itself; its note handler
+  would only kick the armed sampler. Other notes, other channels, other pages: as before.
+- Tests: test_resmp (the light after Roland's refresh, on / off / another answer), test_chroma (MIDI note 46: no
+  note handler, no kick at RDY, REC, the pattern page; Roland's otherwise: 6 shown failing first). The row refuses
+  another slot value and a second pointer to the refresh (shown).
+- New patch site 0x0C12F2A4. Against F: 751 bytes in 12 runs (chr_note longer in the vtable block, the code after it
+  moves; rsp_refresh placed in bdpool; chop_erase, chop_cpath, chr_holdclr moved). Free 2,424 B.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.40 test build G default | `a9f098950ac68b33f6b734cac51d7d61` | `a964f26d42cded1616fb69029e60b7b6b8de1e4d76996cbc922724fd704ebf84` | 19,001 |
+
+#### v2.40 test build G hardware checklist (for the owner)
+On build G (out/v240-g/sp404sx_up.bin), with something playing into the input:
+1. Resampling, RDY and REC: EXT SOURCE held, and latched with HOLD: lit while the input is on, dark when it goes off.
+2. On the pattern page while resampling, and with MFX held: the light as the input is.
+3. MIDI EXT SOURCE (note 46 on the unit's channel) at RDY: the input heard, the light on, the recording not started;
+   a pad then starts it. MIDI EXT SOURCE outside resampling: as before.
+4. Build F's checklist once more, quickly (pan CANCEL; EXT SOURCE recorded; outside resampling as before).
+
+#### v2.40 test build G on hardware (owner, 2026-12-20)
+"The light works now." Owner's call: step F2 (EXT SOURCE on before resampling stays on) left out of v2.40 (one press
+at RDY does the same; it would touch Roland's sampler set-up shared with sampling from the input). Release from G.
+
+## Release v2.40 (2026-12-20)
+- Release file = test build G byte for byte (rebuilt from cb455f5 and compared): SHA-256
+  `a964f26d42cded1616fb69029e60b7b6b8de1e4d76996cbc922724fd704ebf84`, MD5 `a9f098950ac68b33f6b734cac51d7d61`, 19,001
+  program bytes changed. docs/extrafirmware-patch.js regenerated (615 runs); patch.py and the web patcher's core
+  (patcher-core.js under JavaScriptCore; no Node here) give the identical file; patch.py refuses the patched file.
+- baseline.json: G's patch sites 0x0C084A44, 0x0C0F1ABC, 0x0C12F2A4 and .text.smpstub (0x0C0CE0A0); same.sh's
+  default hash is G's ("same" verified). Every host test passes.
+- Docs: CHANGELOG, README, INSTALL, STATUS, USER_GUIDE, TROUBLESHOOTING and the web page updated for builds C..G.

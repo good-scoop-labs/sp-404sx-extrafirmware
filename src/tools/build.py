@@ -19,7 +19,7 @@ Patches on top of stock 1.07 (addresses in the unpacked image, loaded at 0x0C080
   * CPageSmplEdit (TIME/BPM page): event vtable slot 0x0C12F414 -> ev_stub; 12-byte trampoline at 0x0C0CB5D4 ->
     disp_stub; light (0x0C0CBF0C) and refresh (0x0C0CC0E6) mode ranges extended to the CTRL 3 view
   * fill() slot of all 10 CSmplCharge vtables -> fill_fwd / fill_rev (wrapping Roland's 0x0C0914B8 / 0x0C0921FC)
-  * version screen text 1.07 -> 2.30 (0x0C0F1142, 0x0C0F115A, 0x0C0F116C)
+  * version screen text 1.07 -> 2.40 (0x0C0F1142, 0x0C0F115A, 0x0C0F116C)
   * PAD_INFO load pointer 0x0C093D78 and 100 ms auto-save pointer 0x0C0EF4E8 -> load_stub / tick_stub
   * chromatic mode: the note handler's play request literal 0x0C08948C -> req_stub, pad start pointer 0x0C093F44
     and pad release pointer 0x0C093F38 -> play_stub / rel_stub,
@@ -44,6 +44,8 @@ Patches on top of stock 1.07 (addresses in the unpacked image, loaded at 0x0C080
 usage: python3 src/tools/build.py official/sp404sx_up.bin [-o out/sp404sx_up.bin]
 """
 import argparse, fnmatch, hashlib, json, os, struct, subprocess, sys
+if not __debug__:                                          # every check below is an assert: python -O drops them all
+    sys.exit('build.py needs its asserts: run it without -O and without PYTHONOPTIMIZE')
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import sp404fw
@@ -55,10 +57,11 @@ CAVE, CAVE_END = 0x0C080400, 0x0C080800
 DUMP, DUMP_END = 0x0C089EF4, 0x0C08A360
 SRC = os.path.join(HERE, '..', 'firmware')                 # the source
 BUILD = os.path.join(HERE, '..', '..', 'build')            # build products (gitignored)
-# The last build confirmed on hardware (N1; E3b before it): where its fixed items sit (the packer anchors them there),
+# The last build confirmed on hardware (baseline.json's _what names it): where its fixed items sit (the packer anchors them there),
 # its pinned functions, the value each patch site gets, the audio path's bytes. Written once from that build; the
 # default build is checked against it.
 BASELINE = json.load(open(os.path.join(HERE, 'baseline.json')))
+assert all(k in BASELINE for k in ('fixed', 'pinned', 'sites', 'audio')), 'baseline.json is missing a section'
 VT_SLOT, VT_OLD = 0x0C12F414, 0x0C0CC078
 DISP = 0x0C0CB5D4
 DISP_OLD = bytes.fromhex('4f22 2fa6 2f96 6a43 2f86 e407')
@@ -92,9 +95,10 @@ LED_RANGE, LED_RANGE_OLD, LED_RANGE_NEW = 0x0C0CBF0C, bytes.fromhex('e406 3346 8
 REFRESH_RANGE, REFRESH_OLD, REFRESH_NEW = 0x0C0CC0E6, bytes.fromhex('e402 73fb 3346 890e'), 0xE403
 # Version screen (hold MARK at power-on): Roland's text routine 0x0C0F112C turns the version number 107 into
 # digits by adding '0'. The number itself (0x0C0F1128, also read by the removed test pages) stays 107; only
-# the text changes: last digit 7 + 0x29 = '0', middle digit 0 + 0x33 = '3', first digit 1 + 0x31 = '2': 2.30.
+# the text changes: last digit 7 + 0x29 = '0', middle digit 0 + 0x34 = '4', first digit 1 + 0x31 = '2': 2.40.
+# (src/tools/make_patch_data.py reads the release back from these three instructions.)
 VERSION_TEXT = ((0x0C0F1142, 0x7030, 0x7029),   # add #48,r0 -> add #41,r0 (ones digit: '7' -> '0')
-                (0x0C0F115A, 0x7030, 0x7033),   # add #48,r0 -> add #51,r0 (tens digit: '0' -> '3')
+                (0x0C0F115A, 0x7030, 0x7034),   # add #48,r0 -> add #52,r0 (tens digit: '0' -> '4')
                 (0x0C0F116C, 0x7030, 0x7031))   # add #48,r0 -> add #49,r0 (hundreds digit: '1' -> '2')
 # More test page methods with no literal pool used from outside, no branch in, one vtable pointer:
 # (section, start, end, vtable slot, the same page's `return 0` method). An area made of a page's consecutive
@@ -341,11 +345,20 @@ PADLED_FN, PADLED_LITS = 0x0C095348, {0x0C08452C: 0x0C0844DE, 0x0C084D2C: 0x0C08
 # The pages draw the pad lights from the playing pads' mask of the bank shown, 0x0C085220, which five of their
 # functions reach through one wrapper (0x0C09031C) and its literal
 LEDMASK_PTR, LEDMASK_FN, LEDMASK_LOAD = 0x0C090570, 0x0C085220, 0x0C09031E
+# Chromatic poly while sampling (v2.40 test build C): play_pad's literal of Roland's getter 0x0C08F4F4 (the sampler
+# mode word 0x0CC1CB6C), loaded at 0x0C084A20 (play_pad: while sampling, a pad with a voice playing is refused via
+# 0x0C08464C) and 0x0C084940 (0x0C08492C, read only). The getter's other pool word 0x0C08F4B8 stays Roland's.
+SMPMODE_PTR, SMPMODE_FN, SMPMODE_LOADS = 0x0C084A44, 0x0C08F4F4, (0x0C084A20, 0x0C084940)
+# EXT SOURCE while resampling (v2.40 test build F): the EXT SOURCE handler 0x0C0F194C's literal of Roland's "the
+# sampler's source is resampling" 0x0C08FD60, loaded at 0x0C0F1996 only (0x0C08FD60's other pool word 0x0C08F4B0,
+# loaded at 0x0C08F378, stays Roland's).
+EXTOK_PTR, EXTOK_FN, EXTOK_LOAD = 0x0C0F1ABC, 0x0C08FD60, 0x0C0F1996
 # Patterns while resampling (DEV_NOTES): the resampling page's event method and three of the pattern page's methods
 # (event, MIDI start / stop, message), each reached only through its vtable slot; Roland's "sampler idle" check
 # 0x0C08FD50, asked by the UI's pattern start 0x0C0B9AC0 (its own literal) and by the MIDI sync start / continue
 # callbacks 0x0C0B2760 / 0x0C0B27A8 (one literal)
 RSMEV_SLOT, RSMEV_FN = 0x0C12F28C, 0x0C0CAF40
+RSMREF_SLOT, RSMREF_FN = 0x0C12F2A4, 0x0C0CB158    # (v2.40 test build G) the resampling page's refresh (vtable +52)
 PTNEV_SLOT, PTNEV_FN = 0x0C12EFFC, 0x0C0C9C9C
 PTNMIDI_SLOT, PTNMIDI_FN = 0x0C12F004, 0x0C0C9CD0
 PTNMSG_SLOT, PTNMSG_FN = 0x0C12F00C, 0x0C0C9D18
@@ -353,7 +366,7 @@ IDLE_FN, IDLEUI_PTR, IDLEUI_LOAD, IDLESEQ_PTR, IDLESEQ_LOADS = 0x0C08FD50, 0x0C0
 HEAP_LO, HEAP_HI = 0x0C138F50, 0x0CFA0000
 HEAP_LOADS = [(0x0C0EFF9E, 0x0C0F0124), (0x0C0EFFA2, 0x0C0F0128)]  # (load, literal) of the start / limit word's address
 CHOPRAM, CHOPRAM_LEN = 0x0CE33C54, 0x1000
-# Pieces reclaimed in the restructure's step 2 (nothing placed in them yet): Roland code that lost its last reference
+# Pieces reclaimed in the restructure's step 2 (N1 places code and data in some, NEW_USED / FILL): Roland code that lost its last reference
 # when the pieces above were taken, the debug dump's texts, and the tables only the reclaimed effects method read.
 # (name, start, end, code / rodata, what it is). Their proofs: dead_code() / dead_data() in build().
 NEW = (('bd764', 0x0C0BD764, 0x0C0BD794, 'code', 'a function called only by the bsr at 0x0C0BDBF4 (bdbc8)'),
@@ -555,6 +568,13 @@ HOOKS = (
     H('MIDI sync start / continue: sampler idle', 'literal', {IDLESEQ_PTR: IDLESEQ_LOADS}, IDLE_FN, 'idleseq_stub',
       'resmp', UNTRACED + 'reads one byte (0 in the image), then Roland\'s answer', at=((2, '434b'), (4, '2008')),
       only=(IDLEUI_PTR, IDLESEQ_PTR)),
+    H('play_pad: sampler mode (busy-pad refusal)', 'literal', {SMPMODE_PTR: SMPMODE_LOADS}, SMPMODE_FN, 'smpmode_stub',
+      'chroma', SMP + '; Roland\'s answer unless chr_play is starting a POL note (chr_st.polst, 0 in the image)',
+      at={0x0C084A20: ((4, '434b'), (6, '2008')), 0x0C084940: ((6, '434b'), (8, '8802'))}),
+    H('resampling page refresh (EXT SOURCE light)', 'slot', {RSMREF_SLOT: None}, RSMREF_FN, 'rsmref_stub', 'resmp',
+      UI + '; Roland\'s refresh, then LED 61 from the input state (0x0C0F1A58), as the play page draws it', only=True),
+    H('EXT SOURCE: refused while resampling', 'literal', {EXTOK_PTR: (EXTOK_LOAD,)}, EXTOK_FN, 'extok_stub', 'resmp',
+      UNTRACED + 'a constant answer (0): no RAM read, nothing of ours called', at=((2, '434b'), (4, '8801'))),
 )
 
 def hook_value(h, syms):
@@ -812,18 +832,19 @@ AREA_OF = {p: a for a, *_, names in AREAS for p in names}           # piece -> t
 # sections, data), or a linker statement (ending in ";"). Each section ends 4-aligned unless it ends in a statement.
 A4 = '. = ALIGN(4);'
 PLACEMENT = (
-    ('.entry', 'cave', ('.entry', '.text.cavestubs', 'vari_display', 'vari_ev', '.rodata.cave', A4, '.cavedata', 'chr_play',
+    ('.entry', 'cave', ('.entry', '.text.cavestubs', 'vari_display', '.rodata.cave', A4, '.cavedata', 'chr_play',
                         '.text.polfind')),
     ('.text', 'dump', ('run.constprop.0.isra.0', 'vari_fill', '.rodata', '.rodata.str*', 'chop_fits')),
     ('.persist', 'os', ('resync', 'st_file')),
     ('.wsp', 'wsp', ('.rodata.wsp',)),
     ('.helper', 'helper', ('.text.helper', 'chop_live')),
     ('.midi', 'midi', ('chr_show', 'chop_open')),
-    ('.led', 'led', ('chr_knob', '.text.bkstubs', '.text.ptnstubs')),
+    # (vari_ev: where the packer had put it when the free area filled up; .text.rspstubs after it, at its baseline address)
+    ('.led', 'led', ('chr_knob', '.text.bkstubs', '.text.ptnstubs', 'vari_ev', '.text.rspstubs')),
     ('.dev', 'dev', ('base_bpm', 'cur_pad', 'show_bpm', 'pad_ratio')),
     ('.chra', 'chra', ('chop_xop',)),
     ('.chrb', 'chrb', ()),
-    ('.chrd', 'chrd', ('mute_page_event', 'chop_pend')),
+    ('.chrd', 'chrd', ('mute_page_event', 'chop_pend', '.text.smpstub', 'chr_smpmode')),
     ('.chrf', 'chrf', ('.text.panstubs', '.text.polstop', 'chr_stop')),
     ('.chri', 'chri', ('chop_set',)),
     ('.chrl', 'chrl', ('file_io',)),
@@ -1023,7 +1044,7 @@ def pack(ins):
     moves = []
     fixed = lambda x: x in PINNED or x == '.entry' or x.startswith('.text.')      # (a stub section: a hook's target)
     if not DIAG:                                           # the default build: every fixed item at its baseline address
-        base, pins, seen = BASELINE.get('fixed', {}), _pins(secs), set()
+        base, pins, seen = BASELINE['fixed'], _pins(secs), set()
         for sec, pc, its in secs:
             start = pins[sec] if pins[sec] is not None else None if AREA_OF[pc] in seen else span[AREA_OF[pc]][0]
             seen.add(AREA_OF[pc])
@@ -1113,7 +1134,11 @@ ALLOW = {'mov', 'mov.l', 'mov.w', 'mov.b', 'sts.l', 'lds.l', 'sts', 'lds', 'jsr'
          'neg', 'not', 'dt', 'movt', 'mova', 'addc', 'subc', 'negc', 'swap.w', 'swap.b', 'rotl', 'rotr', 'sett', 'clrt'}
 
 def run(cmd, **kw):
-    return subprocess.run(cmd, cwd=BUILD, check=True, capture_output=True, text=True, **kw).stdout
+    r = subprocess.run(cmd, cwd=BUILD, capture_output=True, text=True, **kw)
+    if r.returncode:                                     # the tool's own messages (a compile error), then stop
+        sys.stderr.write(r.stderr)
+        sys.exit(f'{os.path.basename(cmd[0])} failed (exit {r.returncode})')
+    return r.stdout
 
 def compile_all():
     os.makedirs(BUILD, exist_ok=True)
@@ -1171,7 +1196,7 @@ def compile_all():
     dis = run(['sh4-linux-gnu-objdump', '-d', *(x for s in code for x in ('-j', s)), 'extra.elf'])
     rd = lambda n: open(os.path.join(BUILD, n), 'rb').read()
     extra = {n: rd(n + '.bin') for n, *_ in EXTRA}
-    extra.update({n: rd(n + '.bin') for n in NEW_USED})              # (diagnostics builds: step 2's code pieces)
+    extra.update({n: rd(n + '.bin') for n in NEW_USED})              # (step 2's pieces the build uses)
     extra['vt'], extra['vtdata'] = rd('vt.bin'), rd('vtdata.bin')      # not EXTRA areas: placed and checked on their own
     return rd('cave.bin'), rd('dump.bin'), rd('persist.bin'), rd('wsp.bin'), rd('helper.bin'), rd('dev.bin'), extra, syms, dis
 
@@ -1186,14 +1211,14 @@ def check_instructions(dis, syms, cave_len):
             except ValueError: continue
             pools.update(range(t, t + (4 if p[2].split()[0] == 'mov.l' else 2), 2))
     data = [(syms['dump_ok'] + 4, syms['stub_lits_end']),                   # stub literals
-            ((syms['tick_stub'] + 0x22 + 3) & ~3, syms['persist_lits_end']),  # persistence stub literals
+            (syms['persist_lits'], syms['persist_lits_end']),  # persistence stub literals
             (syms['chr_lits'], syms['chr_lits_end']),                        # chromatic stub literals
             (syms['chr_lits2'], syms['chr_lits2_end']),
             (syms['pan_lits'], syms['pan_lits_end']),                        # pan stub literals
             (syms['pol_lits'], syms['pol_lits_end']),                        # chromatic poly stub literals
             (syms['pf_lits'], syms['pf_lits_end']), (syms['ps_lits'], syms['ps_lits_end']),
             (syms['pv_lits'], syms['pv_lits_end']),
-            (syms['mute_path'], syms['mute_path'] + 34), (syms['pan_path'], syms['pan_path'] + 30),   # paths
+            *((syms[p], syms[p] + syms['size'][p]) for p in ('mute_path', 'pan_path')),   # paths
             (syms['vari_need_load'], CAVE + cave_len),                     # .cavedata
             (WSPFN, WSPFN_END)] + \
            [ITEMS[it] for it in ITEMS if it.startswith('.') and it != '.entry' and not it.startswith('.text')]   # data items
@@ -1297,7 +1322,7 @@ def build(official):
         assert all(start(pc) == PIECE[pc][0] for pc in placed_pieces if AREA_OF[pc] != pc or pc in ('dev',)), \
             'a section away from its piece start'
     assert start('dev') + len(dev) <= limit('dev') and syms['base_bpm'] == start('dev')
-    if not DIAG:                                         # the pinned functions where they are in E3b
+    if not DIAG:                                         # the pinned functions where they are in the baseline
         moved = [n for n, a in BASELINE['pinned'].items() if syms[n] != int(a, 16)]
         assert not moved, f'pinned functions away from their baseline addresses: {moved}'
     # nothing that can run before the card update check lies in a piece no default build had used before N1
@@ -1474,7 +1499,7 @@ def build(official):
                                                                              #  the hardware OK)
         # the audio path: its functions' bytes as in the baseline, where they are in it (literal pools included: what
         # they call and read hasn't moved either)
-        bad = [it for it, h in BASELINE.get('audio', {}).items() if it not in ITEMS or int(BASELINE['fixed'][it], 16) !=
+        bad = [it for it, h in BASELINE['audio'].items() if it not in ITEMS or int(BASELINE['fixed'][it], 16) !=
                ITEMS[it][0] or hashlib.sha256(bytes(new[ITEMS[it][0] - BASE:ITEMS[it][1] - BASE])).hexdigest() != h]
         assert not bad, f'audio path not as in the baseline: {bad}'
     # no pointer to the dump or fill routines left anywhere except in our own code and stub literals
@@ -1521,7 +1546,7 @@ def build(official):
     for site, _, new_op, old_lit, new_lit in LIT_MOVES:
         assert new[new_lit - BASE:new_lit - BASE + 4] == img[old_lit - BASE:old_lit - BASE + 4]
     for n, lo, hi, kind, _ in NEW:
-        # nothing is placed in step 2's pieces yet (the "area empty" exception): no section, the stock bytes
+        # a step-2 piece the build doesn't use: no section, the stock bytes
         used = n in NEW_USED or n in FILL or (DIAG and kind == 'code')   # (diagnostics builds: code flows into them)
         if not used:
             assert n not in {pc for _, pc, _ in PLACEMENT} and new[lo - BASE:hi - BASE] == img[lo - BASE:hi - BASE], f'{n} not empty'
@@ -1565,6 +1590,9 @@ if __name__ == '__main__':
         open(doc, 'w').write(s[:s.index(m0) + len(m0)] + sites_table() + s[s.index(m1):])
         sys.exit(0)
     if not a.official: ap.error('the official sp404sx_up.bin is needed')
+    if DIAG:
+        print('DIAGNOSTICS BUILD (DIAG=1 in the environment): baseline checks skipped, the recorder included; never a release',
+              file=sys.stderr)
     out, info = build(open(a.official, 'rb').read())
     os.makedirs(os.path.dirname(a.o) or '.', exist_ok=True)
     open(a.o, 'wb').write(out)
@@ -1582,6 +1610,7 @@ if __name__ == '__main__':
     big = sorted(info['free'], key=lambda p: (p[0] - p[1], p[0]))[:8]
     print(f"free: {sum(e - s for s, e in info['free'])} B in {len(info['free'])} pieces; the largest: " +
           ', '.join(f'{e - s} B at {s:#x}' for s, e in big) + f"; gaps the anchors leave in sections: {GAPS} B")
+    if DIAG: print('DIAGNOSTICS BUILD: not a release')
     if NEW_SITES: print('patch sites not in the baseline (new):', ' '.join(NEW_SITES))
     for it, n, old, to in MOVES:
         print(f'packer: {it} ({n} B) {"from " + old if old else "(not in PLACEMENT)"} -> {to}')

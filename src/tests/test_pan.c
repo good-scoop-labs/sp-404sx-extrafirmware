@@ -153,6 +153,14 @@ int main(){
   shift_btn(BTN_SEL);
   CHECK(ev(0,4,1)==0 && chr_st.menu==0, "another pad: menu closes, Roland's (leaves the page for that pad)");
   draw(); CHECK(tp.mode==1, "  a mode 10 left over: START/END/LEVEL view on the next draw");
+  { s8 v0; tp.mode=5; mock_cur=26; shift_btn(BTN_SEL); ev(1,2,100); v0=pan_tab.v[26]; mock_setpage_slot=-1;
+    CHECK(btn(BTN_CANCEL)==1 && chr_st.menu==2 && tp.mode==MODE_PAN && pan_tab.v[26]==v0 && v0!=0 && mock_setpage_slot==-1,
+          "CANCEL in the pan menu: taken, nothing happens (the menu stays, the pan as dialled; Roland's would open START/END/LEVEL)");
+    CHECK(shift_btn(BTN_CANCEL)==1 && chr_st.menu==2 && tp.mode==MODE_PAN && pan_tab.v[26]==v0, "  SHIFT + CANCEL: nothing either");
+    CHECK(ev(0,BTN_CANCEL,0)==0 && chr_st.menu==2, "  its release: Roland's, menu stays");
+    ev(1,2,64); }
+  tp.mode=5; chr_st.menu=0;
+  CHECK(btn(BTN_CANCEL)==0, "CANCEL outside the pan menu: Roland's");
   tp.mode=5; shift_btn(BTN_SEL);
   CHECK(btn(BTN_BPM)==0 && chr_st.menu==0, "another button (TIME/BPM): menu closes, Roland's");
   /* a chromatic bank's key */

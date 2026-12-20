@@ -48,6 +48,25 @@ static short mock_q[2];                                  /* Roland's block queue
 static int evsets; static void evset(int t, int b) { evsets++; }
 #define R_EVSET evset
 #define DIAG_ID "host-test"
+/* (format 3) what the trace reads: Roland's system settings, the pattern mode word, the bank switch's words, the
+   sampler and the resampling page */
+static int sysv[32]; static int sys_get(int id) { return sysv[id]; }
+#define R_SYS sys_get
+static int ptn_modew, bankw, pickw[2], bankst[3];
+#define PTNMODEW ptn_modew
+#define BANKW bankw
+#define PICKW pickw
+#define BANKST bankst
+static int smp_state;
+#define SMPSTATE smp_state
+static unsigned rsm_obj[10] = { 0x0C12F270u, 0, 3 };
+#define RSMPAGE rsm_obj
+static int rsm_msg(void *page, int msg) { return 0; }
+#define R_RSMMSG rsm_msg
+static void ptn_stop(void) {}
+#define R_PTNSTOP ptn_stop
+static void ptn_setmode(int on) { ptn_modew = on; }
+#define R_PTNMODE ptn_setmode
 #include "mock_chr.h"
 #include "extra.c"
 #include "ratio.c"
@@ -55,6 +74,9 @@ static int evsets; static void evset(int t, int b) { evsets++; }
 static unsigned mock_ratio_now(int pad) { return 0x10000u; }   /* (mock_chr.h: no voice starts here) */
 static int fails;
 #define CHECK(c, m) do { if (!(c)) { fails++; printf("FAIL: %s\n", m); } } while (0)
+static int tr_orig(void *page, struct event *e) { return 0; }                       /* Roland's page handlers */
+static int tr_bank(void *page, struct event *e) { prm[54] = 1; sysv[23] = 8; return 0; }   /* (a bank switch that works) */
+static int tr_pen(void *page) { return 0; }
 #define U 0x10000u
 #define Q 20                                             /* ticks of silence that close an interval (2 s) */
 
@@ -195,6 +217,44 @@ int main(int argc, char **argv) {
     CHECK(!diag.f.cnt[DC_SAVE_OK] && !diag.f.cnt[DC_SAVE_FAIL] && !diag.f.cnt[DC_LOAD] && !diag.f.cnt[DC_BAD_VARI] &&
           !diag.f.cnt[DC_BAD_CHROMA], "without DIAG_SETTINGS: saves and loads not counted (their places at 0)");
 #endif
+
+    /* ---- (format 3) the trace: button presses while resampling with patterns */
+    { struct event e = { 0, 22, 1 }; const struct diag_tr *t;
+      chr_st.rsp = 0; smp_state = 1; rsm_obj[2] = 3; ptn_modew = 0;
+      sysv[1] = 1; sysv[11] = 2; sysv[23] = 3; prm[53] = 4; prm[54] = 6; bankw = 7; pickw[0] = 0; pickw[1] = 9;
+      bankst[0] = 0x101; bankst[1] = -1; bankst[2] = 5;
+      mock_page[0] = VT_RESMP; mock_page[2] = 3;
+      rsp_rsmev(mock_page, &e, tr_orig);
+      t = &diag.f.tr[0];
+      CHECK(diag.f.ntr == 1 && t->seq == 0 && t->where == 1 && t->id == 22 && t->mode == 0, "trace: PATTERN SELECT on the resampling page, the mode as it was before");
+      CHECK(t->sys1 == 1 && t->sys11 == 2 && t->sys23 == 3 && t->p52 == 0 && t->p53 == 4 && t->p54 == 6 && t->bankw == 7 &&
+            t->sr == 0x13 && t->pick == 2 && t->st[0] == 1 && t->st[1] == 0xFF && t->st[2] == 5, "  every value read (sampler 1, page state 3)");
+      mock_page[0] = 0x0C12EFE0u; e.id = 16; smp_state = 3;          /* bank B/G */
+      rsp_ptnev(mock_page, &e, tr_bank);
+      CHECK(diag.f.ntr == 3 && diag.f.tr[1].where == 2 && diag.f.tr[1].id == 16 && diag.f.tr[1].mode == 1 && diag.f.tr[1].p54 == 6 &&
+            diag.f.tr[2].where == 3 && diag.f.tr[2].p54 == 1 && diag.f.tr[2].sys23 == 8 && diag.f.tr[2].seq == 2 && diag.f.tr[2].sr == 0x33,
+            "  a bank press on the pattern page: before and after Roland's handler");
+      e.val = 0; rsp_ptnev(mock_page, &e, tr_orig); CHECK(diag.f.ntr == 3, "  releases: not traced"); e.val = 1;
+      e.type = 1; rsp_ptnev(mock_page, &e, tr_orig); CHECK(diag.f.ntr == 3, "  knobs: not traced"); e.type = 0;
+      e.id = 41; rsp_ptnev(mock_page, &e, tr_orig);
+      CHECK(diag.f.ntr == 4 && diag.f.tr[3].where == 4 && diag.f.tr[3].id == 41, "  a swallowed press (button 41)");
+      e.id = 22; rsp_ptnev(mock_page, &e, tr_orig);
+      CHECK(diag.f.ntr == 5 && diag.f.tr[4].where == 5 && diag.f.tr[4].mode == 1 && ptn_modew == 1, "  PATTERN SELECT back: traced, pattern mode kept");
+      mock_page[0] = VT_RESMP; mock_page[2] = 5; e.id = 41; ptn_modew = 1;
+      rsp_rsmev(mock_page, &e, tr_orig);
+      CHECK(diag.f.ntr == 7 && diag.f.tr[5].where == 6 && diag.f.tr[5].id == 41 && diag.f.tr[5].mode == 1 && diag.f.tr[6].where == 7,
+            "  a press on the resampling page afterwards: before and after Roland's handler");
+      mock_page[0] = VT_PLAY; chr_page_enter(mock_page, tr_pen);
+      CHECK(diag.f.ntr == 8 && diag.f.tr[7].where == 8 && !chr_st.rsp, "  the play page entered: the end");
+      mock_page[0] = 0x0C12EFE0u; e.id = 16; rsp_ptnev(mock_page, &e, tr_orig);
+      mock_page[0] = VT_RESMP; e.id = 41; rsp_rsmev(mock_page, &e, tr_orig);
+      CHECK(diag.f.ntr == 8, "  not resampling with patterns: nothing traced");
+      chr_st.rsp = 1; mock_page[0] = 0x0C12EFE0u;
+      for (int i = 0; i < 30; i++) { e.id = (unsigned char)(1 + i % 12); rsp_ptnev(mock_page, &e, tr_orig); }
+      CHECK(diag.f.ntr == 68 && diag.f.pos == 68 % DIAG_TR && diag.f.tr[67 % DIAG_TR].seq == 67 && diag.f.tr[67 % DIAG_TR].where == 3 &&
+            diag.f.tr[46 % DIAG_TR].seq == 46 && DIAG_TR == 22, "  the ring keeps the last 22");
+      CHECK(sizeof(struct diag_tr) == 16 && sizeof diag.f == 1492, "  16 B an entry; the file 1492 B (the recorder's RAM is in the 4 KB heap block)");
+      chr_st.rsp = 0; smp_state = 0; }
 
     /* ---- the file image: header first, the last write's bytes */
     slot(0, 3, 0); ticks(4); silence(); ticks(Q + 10);                       /* the write is the last tick */

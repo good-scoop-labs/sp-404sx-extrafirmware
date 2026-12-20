@@ -4,19 +4,36 @@
 usage: python3 src/tools/diag.py DIAG.BIN          plain-text report (paste it into a hardware report)
        python3 src/tools/diag.py DIAG.BIN --csv    the intervals as CSV
 
-The layout is src/firmware/feat/diag.h's struct diag_file, formats 1 and 2 (2 adds the slots hanging on Roland's
-stopping / waiting lists, lone channels and a snapshot of the voice slots). The writer's byte order is told by the mark
+The layout is src/firmware/feat/diag.h's struct diag_file, formats 1 to 3 (2 adds the slots hanging on Roland's
+stopping / waiting lists, lone channels and a snapshot of the voice slots; 3 a trace of the button presses while
+resampling with patterns). The writer's byte order is told by the mark
 at offset 4 (0x0102): the unit writes big-endian, the host tests little-endian. Other formats are refused.
 """
 import struct, sys
 
-FORMATS = (1, 2)
+FORMATS = (1, 2, 3)
 RING = 16
 # struct diag_iv: ticks, blocks, passes, passes with more than 1 / 4 / 16 waiting, speed x channels max (16.16),
 # queue max, voices max, then format 1: spare; format 2: slots on lists 7 / 8 at most, the longest there (ms), lone ticks
-IV = {1: 'IIIIIIIHBB', 2: 'IIIIIIIHBBHH'}
+IV = {1: 'IIIIIIIHBB', 2: 'IIIIIIIHBBHH', 3: 'IIIIIIIHBBHH'}
 IV_FIELDS = {1: ('ticks', 'blocks', 'passes', 'p1', 'p4', 'p16', 'smax', 'qmax', 'vmax', 'spare'),
              2: ('ticks', 'blocks', 'passes', 'p1', 'p4', 'p16', 'smax', 'qmax', 'vmax', 'hang_n', 'hang_ms', 'lone')}
+IV_FIELDS[3] = IV_FIELDS[2]
+# format 3: struct diag_tr (22 of them, then how many were taken and where the next goes): seq, where, id, mode,
+# system settings 1 / 11 / 23, parameters 52 / 53 / 54, the word 0x0CDAFDCC (low bytes, signed), sampler state << 4 |
+# resampling page state, pick bits, 3 state bytes
+TR, NTR = 'BBBBbbbbbbbBB3B', 22
+TR_FIELDS = ('seq', 'where', 'id', 'mode', 'sys1', 'sys11', 'sys23', 'p52', 'p53', 'p54', 'bankw', 'sr', 'pick',
+             'st0', 'st1', 'st2')
+WHERE = {1: 'resampling page: PATTERN SELECT taken', 2: 'pattern page: before Roland', 3: 'pattern page: after Roland',
+         4: 'pattern page: swallowed', 5: 'pattern page: PATTERN SELECT back', 6: 'resampling page: before Roland',
+         7: 'resampling page: after Roland', 8: 'play page entered (the end)'}
+BUTTONS = {22: 'PATTERN SELECT', 30: 'MFX', 32: 'REC', 34: 'CANCEL', 35: 'REMAIN'}
+
+
+def button(i):
+    return f'pad {i}' if 1 <= i <= 12 else f'bank {"ABCDE"[i - 15]}' if 15 <= i <= 19 else \
+        f'effect {i - 24}' if 25 <= i <= 29 else BUTTONS.get(i, f'button {i}') if i else '-'
 SNAP = 'IB3x384s48s'                                   # format 2: struct diag_snap (tick, why, 12 raw slots, tags)
 LISTS = {0: 'free', 1: 'allocating', 3: 'playing', 7: 'stopping', 8: 'waiting for the hardware'}
 WHY = {1: 'a slot stayed on the stopping / waiting list for a second', 2: 'a channel played alone for a second'}
@@ -46,7 +63,8 @@ def decode(data):
         raise ValueError(f'format {version}: this reader knows formats {", ".join(map(str, FORMATS))}')
     ivf = e + IV[version]
     ivs = struct.calcsize(ivf)
-    want = 40 + ivs + 4 * ncnt + RING * ivs + (struct.calcsize(e + SNAP) if version >= 2 else 0)
+    want = 40 + ivs + 4 * ncnt + RING * ivs + (struct.calcsize(e + SNAP) if version >= 2 else 0) + \
+        (NTR * struct.calcsize(e + TR) + 4 if version >= 3 else 0)
     if size != want or len(data) < size:
         raise ValueError(f'size {size} (file {len(data)} B), format {version} with {ncnt} counters is {want} B')
     d = dict(format=version, order='big-endian' if e == '>' else 'little-endian', size=size,
@@ -70,6 +88,14 @@ def decode(data):
                           note=struct.unpack_from(e + 'h', raw, 32 * i + 28)[0]) for i in range(12)]
             pv = [tuple(f[3][4 * i:4 * i + 4]) for i in range(12)]
             d['snap'] = dict(tick=f[0], why=f[1], slots=slots, pv=pv)
+        o += struct.calcsize(e + SNAP)
+    d['trace'], d['ntr'] = None, 0
+    if version >= 3:
+        trs = struct.calcsize(e + TR)
+        d['ntr'], pos = struct.unpack_from(e + 'HH', data, o + NTR * trs)
+        n = min(d['ntr'], NTR)                          # the last n, oldest first: they end just before pos
+        d['trace'] = [(d['ntr'] - n + i, dict(zip(TR_FIELDS, struct.unpack_from(e + TR, data, o + ((pos - n + i) % NTR) * trs))))
+                      for i in range(n)]
     return d
 
 
@@ -119,6 +145,19 @@ def report(d):
                            f"pad {x['pad']:4}  channel {x['ch']}  voice {x['voice']:2}  vel {x['vel']:3}  note {x['note']:5}  "
                            f"({tag(s['pv'][x['voice'] & 15])})")
             out.append('  our POL tags by voice: ' + '; '.join(f'{v}: {tag(p)}' for v, p in enumerate(s['pv']) if p[0]))
+    if d['format'] >= 3:
+        if not d['trace']:
+            out.append('trace: none (no button pressed while resampling with patterns)')
+        else:
+            out.append(f"trace: {d['ntr']} button presses while resampling with patterns (last {len(d['trace'])} kept); "
+                       'mode = pattern mode word, sys = system settings 1 / 11 / 23, pad / bank / ptn bank = parameters '
+                       '52 / 53 / 54, w = word 0x0CDAFDCC (low bytes), smp = sampler (1 armed, 3 recording), page = resampling page state, '
+                       'pick = words 0x0CDAF944 / 48 not zero, st = bank switch state bytes')
+            for k, t in d['trace']:
+                out.append(f"  #{k:<3} {WHERE.get(t['where'], t['where']):<38} {button(t['id']):<15} mode {t['mode']}  "
+                           f"sys {t['sys1']:3} {t['sys11']:3} {t['sys23']:3}  pad {t['p52']:4}  bank {t['p53']:2}  "
+                           f"ptn bank {t['p54']:2}  w {t['bankw']:3}  smp {t['sr'] >> 4}  page {t['sr'] & 15}  pick {t['pick']}  "
+                           f"st {t['st0']:02x} {t['st1']:02x} {t['st2']:02x}")
     return '\n'.join(out) + '\n'
 
 

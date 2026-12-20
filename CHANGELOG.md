@@ -1,5 +1,36 @@
 # Changelog
 
+## v2.40
+
+New features. The version screen shows `2.40`. Output `sp404sx_up.bin` SHA-256
+`a964f26d42cded1616fb69029e60b7b6b8de1e4d76996cbc922724fd704ebf84`.
+
+- **Polyphonic chromatic banks:** CTRL 2 in the chromatic menu now has three zones: `OFF`, `MON` (one note at a time)
+  and `POL` (chords, from the pads and MIDI, up to 12 voices). A key and a MIDI note at the same pitch are the same
+  note, owned by whichever started it last; MIDI ignores HOLD. A `POL` bank uses its other 11 pads' memory as a cache
+  for its source (they are silent while it is `POL`), so chords of long samples start together even two octaves up,
+  forwards and in reverse. `POL` and chop mode exclude each other. An older version plays a `POL` bank as `MON`.
+- **SUB PAD** on a chromatic bank replays the pitch last played from its pads.
+- **Chromatic keys light their own pad** (live, from MIDI and from patterns), not the source's.
+- **Chromatic notes and chop slices in patterns:** patterns record chromatic notes as pitches (pads, chords, and MIDI
+  notes at any pitch on the bank's channel) and slices as slices, and play them on the bank as it is at playback.
+  With chromatic or chop mode off on that bank, those notes are silent. Older patterns play as before; patterns with
+  such notes play them silent on older versions and stock.
+- **Patterns while resampling:** at `RDY` / `REC`, PATTERN SELECT opens the pattern screen; a chosen pattern starts the
+  recording with it, patterns can be changed while it records (pads, bank buttons, effect buttons and MFX all work
+  there), PATTERN SELECT goes back, and REC ends the recording and stops the pattern. Effects act on the pattern until
+  a pad is played.
+- **`POL` chords while resampling:** every note of a chord sounds and is recorded (before, only one note at a time).
+- **EXT SOURCE while resampling,** as on the SP-303: at `RDY` and `REC`, EXT SOURCE (held, latched with HOLD, or as
+  MIDI note 46 on the unit's channel) turns the input on, heard and recorded with the pads and patterns, and its
+  light shows it. It doesn't start the recording; a pad, a MIDI note or a pattern does. If EXT SOURCE was on before
+  resampling, turn it on again at `RDY`.
+- **Pan menu:** CANCEL does nothing (it used to open the START/END/LEVEL view).
+- **Backups:** Roland's Backup Save / Load now include the settings files (`VARISPD.BIN`, `CHROMA.BIN`, `CHOP.BIN`,
+  `MUTEGRP.BIN`, `PAN.BIN`); a Backup Load restores them at once. A backup made before v2.40 loads with every setting
+  at its default.
+- Known issue: rarely, under heavy `POL` load, a note can keep sounding; CTRL 2 `OFF` in the chromatic menu ends it.
+
 ## v2.30
 
 New features. The version screen shows `2.30`. Output `sp404sx_up.bin` SHA-256

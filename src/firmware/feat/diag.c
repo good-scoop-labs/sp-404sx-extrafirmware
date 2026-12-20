@@ -95,6 +95,25 @@ NOINLINE void diag_block(int brk) {
 }
 
 NOINLINE void diag_n(int i) { diag.f.cnt[i]++; }
+/* (format 3) One trace entry: what Roland's bank switch (0x0C0D0B10) and effect-on (0x0C0D14CC) read, now. Called
+   from resmp.c's hooks (UI task), where Roland's own handlers read the same things. */
+NOINLINE void diag_trace(int where, int id) {
+    struct diag_file *f = &diag.f;
+    struct diag_tr *t = &f->tr[f->pos];
+    const volatile int *w = BANKST;
+    if (++f->pos >= DIAG_TR) f->pos = 0;
+    t->seq = (unsigned char)f->ntr++;
+    t->where = (unsigned char)where; t->id = (unsigned char)id; t->mode = (unsigned char)PTNMODEW;
+    t->sys1 = (s8)R_SYS(1); t->sys11 = (s8)R_SYS(11); t->sys23 = (s8)R_SYS(23);
+    t->p52 = (s8)R_GET(52, -1); t->p53 = (s8)R_GET(53, -1); t->p54 = (s8)R_GET(54, -1);
+    t->bankw = (s8)BANKW;
+    t->sr = (unsigned char)(SMPSTATE << 4 | (RSMPAGE[2] & 15));
+    t->pick = 0;                                    /* (two tests, not shifts of flags: GCC makes rotcl of those, which
+                                                       the build's instruction list doesn't have) */
+    if (PICKW[0]) t->pick = 1;
+    if (PICKW[1]) t->pick |= 2;
+    t->st[0] = (unsigned char)w[0]; t->st[1] = (unsigned char)w[1]; t->st[2] = (unsigned char)w[2];
+}
 NOINLINE int diag_ret(int k, int n, int i) {
     if (k < n) diag_n(i);
     return k;

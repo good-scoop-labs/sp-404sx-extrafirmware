@@ -23,11 +23,19 @@ struct event { int type; unsigned char id; s8 val; };
 #define PG_RESMP 5             /* page slots (R_SETPAGE): resampling, pattern select (CPagePtnSel, vtable 0x0C12EFE0) */
 #define PG_PTNSEL 18
 #define BTN_PTNSEL 22          /* PATTERN SELECT: play page -> slot 18, pattern page -> slot 1; ignored when resampling */
+#define BTN_BANK 15            /* the bank buttons A/F .. E/J: 15..19 (Roland's bank select 0x0C0D04E4, id - 15) */
+#define BTN_FX   25            /* the effect buttons: 25..29 (effect on / off: system setting 1); MFX: 30 (held: Roland's
+                                  MFX select page, CPageMFXSelect, class 3; released: back to the page before) */
+#ifndef R_INPUTON
+#define R_INPUTON ((int  (*)(void))0x0C0F1A58)                         /* 1: the input is on (EXT SOURCE or sampling) */
+#endif
 #ifndef SMPSTATE               /* patterns while resampling (resmp.c; DEV_NOTES "Patterns while resampling") */
 #define SMPSTATE  (*(volatile const int *)0x0CC1CB8C)                  /* the sampler: 0 idle, 1 armed, 3 recording */
 #define RSMPAGE   ((u32 *)0x0CDAFC0C)                                  /* the resampling page object (+8 state)     */
 #define R_RSMMSG  ((int  (*)(void *page, int msg))0x0C0CAFFC)          /* its sampler-message method                */
 #define R_PTNSTOP ((void (*)(void))0x0C0B9AA4)                         /* stop the playing pattern                  */
+#define R_PTNMODE ((void (*)(int on))0x0C0F1A3C)                       /* mode word 0x0CE327C8: 1 = pattern mode (the
+                                                                          bank buttons choose pattern banks), 0 = not */
 #endif
 
 /* ---- parameters (R_GET ids), display, tempo */
@@ -62,6 +70,8 @@ struct event { int type; unsigned char id; s8 val; };
 #define BTN_SEL  39               /* START/END/LEVEL button */
 #define LED_BPM  21               /* TIME/BPM LED (Roland's button -> LED table 0x0C138B74: button 40) */
 #define LED_SEL  22               /* START/END/LEVEL LED (button 39) */
+#define LED_EXT  61               /* EXT SOURCE LED (button 13; pages draw it from the input state: 0x0C0D1098) */
+#define EXT_NOTE 46               /* EXT SOURCE as a note (MIDI on the unit's channel, patterns) */
 #define BTN_MARK 36
 #define LED_MARK 18
 #define BTN_REC  32

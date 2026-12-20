@@ -35,10 +35,11 @@ $CC -O1 -w $SAN -DDIAG=1 -DDIAG_SETTINGS=1 -I"$FW" -I"$B" -o "$OUT/test_diag_s" 
 "$OUT/test_diag_s" > "$OUT/test_diag_s.log" || { cat "$OUT/test_diag_s.log"; echo "FAILED: test_diag (DIAG_SETTINGS)"; exit 1; }
 python3 -c 'import sys; d = bytearray(open(sys.argv[1], "rb").read()); d[6] = 9; open(sys.argv[2], "wb").write(d)' "$OUT/DIAG.BIN" "$OUT/DIAG2.BIN"
 if python3 ../tools/diag.py "$OUT/DIAG2.BIN" > /dev/null 2>&1; then echo "FAILED: diag.py read format 9"; exit 1; fi
-python3 test_diag_py.py > "$OUT/diag_py.log" || { cat "$OUT/diag_py.log"; echo "FAILED: diag.py format 1"; exit 1; }
+python3 test_diag_py.py > "$OUT/diag_py.log" || { cat "$OUT/diag_py.log"; echo "FAILED: diag.py formats 1 and 2"; exit 1; }
 $CC -O1 -w -I"$FW" -I"$B" -c -o "$OUT/nodiag.o" test_ui.c
 if nm "$OUT/nodiag.o" | grep -q -i diag; then echo "FAILED: recorder code built without DIAG"; exit 1; fi
-printf '%-16s %s\n' diag.py "report as expected, format 1 read, format 9 refused, nothing built without DIAG"
+printf '%-16s %s\n' diag.py "report as expected, formats 1 and 2 read, format 9 refused, nothing built without DIAG"
+printf '%-16s ' release; python3 test_release_py.py || { echo "FAILED: release tooling"; exit 1; }
 $CC -O1 -g -w $SAN -I"$FW" -I"$B" -o "$OUT/test_stress" test_stress.c
 printf '%-16s ' test_stress; "$OUT/test_stress"
 echo "all host tests passed"

@@ -30,7 +30,8 @@ NOINLINE static void pan_open(struct page *p) {
     p->mode = MODE_PAN;
 }
 /* TIME/BPM page event hook (ev_stub): SHIFT + START/END/LEVEL opens the pan menu (in it too: it stays); in the pan
-   menu everything but SHIFT + TIME/BPM is the menu's (1 = taken, 0 = Roland's); everything else to vari_ev. */
+   menu everything but SHIFT + TIME/BPM is the menu's (1 = taken, 0 = Roland's; CANCEL is taken and does nothing);
+   everything else to vari_ev. */
 NOINLINE int pan_event(struct page *p, struct event *e) {
     int id = e->id, pad;
     if (e->type == 0 && e->val && R_HELD(BTN_SHIFT) && !FWDMODE) {
@@ -48,6 +49,8 @@ NOINLINE int pan_event(struct page *p, struct event *e) {
     }
     if (!e->val || id == BTN_SHIFT) return 0;       /* releases and SHIFT: Roland's */
     if (id == BTN_SEL) { chr_st.menu = 0; R_SETPAGE(0, 1); return 1; }
+    if (id == BTN_CANCEL) return 1;                 /* nothing (Roland's would open its START/END/LEVEL view), as CANCEL
+                                                       alone in the chromatic menu; with SHIFT too */
     if (id >= 1 && id <= 12) {
         pad = R_GET(P_BANK, -1) * 12 + id - 1;
         if (pad == chr_st.mpad) return 0;           /* plays; Roland keeps the page for its own pad */

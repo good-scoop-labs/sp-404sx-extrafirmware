@@ -253,6 +253,21 @@ int main(){
   mock_page[2]=4; mock_kicks=0; midi(2,60,100); CHECK(mock_kicks==1 && mock_play_pad==26, "resample RDY: a chromatic MIDI note first lets the armed sampler start (as a pad does)");
   mock_kicks=0; midi(2,60,0); CHECK(mock_kicks==1, "every chromatic MIDI event does (like Roland's handler)");
   mock_kicks=0; midi(4,60,100); CHECK(mock_kicks==0 && orig_notes>0, "other channels: Roland's own handler does it");
+
+  /* MIDI EXT SOURCE (note 46 on the unit's channel; v2.40 test build G): Roland's MIDI path turns the input on itself;
+     the note handler would only kick an armed sampler, which must not start the recording */
+  mock_midich=0; mock_page[2]=3;                              /* RDY (Roland arms at 3) */
+  orig_notes=0; mock_kicks=0; midi(0,46,100);
+  CHECK(orig_notes==0 && mock_kicks==0, "resampling RDY: MIDI EXT SOURCE (note 46, unit's channel): no note handler, no kick (the recording doesn't start)");
+  midi(0,46,0); CHECK(orig_notes==0 && mock_kicks==0, "  its note off: nothing either");
+  mock_page[2]=5; midi(0,46,100); CHECK(orig_notes==0, "  at REC: the same");
+  mock_page[0]=0x0C12EFE0u; chr_st.rsp=1; midi(0,46,100); CHECK(orig_notes==0, "  on the pattern page while resampling: the same");
+  chr_st.rsp=0; mock_page[0]=VT_RESMP; mock_page[2]=3;
+  midi(1,46,100); CHECK(orig_notes==1, "  note 46 on another channel: Roland's");
+  midi(0,47,100); CHECK(orig_notes==2, "  another note on the unit's channel: Roland's (it starts the recording, as before)");
+  mock_page[0]=VT_PLAY; mock_page[2]=0; orig_notes=0;
+  midi(0,46,100); CHECK(orig_notes==1, "  not resampling: MIDI EXT SOURCE is Roland's");
+  mock_page[0]=VT_RESMP; mock_page[2]=1; midi(0,46,100); CHECK(orig_notes==2, "  choosing the destination (not armed): Roland's");
   mock_page[0]=VT_PLAY; mock_page[2]=0;
   /* a second chromatic bank */
   open_menu(13); edit_ev(0,40,1);

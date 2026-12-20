@@ -273,7 +273,13 @@ NOINLINE int chr_page_event(void *page, struct event *e, evfn orig) {
    way when the bank is chopped and not chromatic (chop.c; chop_shut asks for it after each pad of the bank). */
 typedef int (*pgfn)(void *page);
 NOINLINE int chr_page_enter(void *page, pgfn orig) {
-    int r = orig(page);
+    int r;
+    if (chr_st.rsp) {                               /* resampling with patterns ends: pattern mode off as resampling
+                                                       left it; the play page's enter sets its own */
+        DIAG_TRACE(8, 0);
+        R_PTNMODE(0);
+    }
+    r = orig(page);
     chr_st.show = 1;
     chr_st.menu = 0;
     mute_st.open = 0;
@@ -352,6 +358,9 @@ NOINLINE int chr_note(unsigned char *ev, notefn orig) {
         if (vel != 0 && vel != 255 && !R_KINDOK(K_PTN)) return 0;   /* as Roland's handler asks before a note on */
     } else {
         if (ev[1] != K_MIDI) return orig(ev);
+        /* MIDI EXT SOURCE while resampling: Roland's MIDI path has switched the input itself; its note handler would
+           only kick an armed sampler (the recording must not start from EXT SOURCE: v2.40 test build G) */
+        if (note == EXT_NOTE && ch == R_GET(P_MIDICH, -1) && (chr_page() == 2 || chr_st.rsp)) return 0;
         for (b = 0; b < 10; b++)
             if (chr_tab.b[b].src && chr_tab.b[b].ch == ch) break;
         if (b == 10) return orig(ev);
@@ -450,7 +459,19 @@ NOINLINE int chr_play(int kind, int pad, int vel) {
         chr_st.tpad = (unsigned char)(pad + 1); chr_st.tpitch = chr_st.cur[b]; chr_st.tkey = pol ? chr_st.key[b] : 0;
     }
     mute_choke(pad);
-    return (pol ? R_PLAYNS : R_PLAYPAD)(kind, pad, vel);
+    if (!pol) return R_PLAYPAD(kind, pad, vel);
+    chr_st.polst = 1;
+    v = R_PLAYNS(kind, pad, vel);
+    chr_st.polst = 0;
+    return v;
+}
+/* play_pad's sampler check (smpmode_stub on its literal 0x0C084A44: Roland's getter 0x0C08F4F4 of the sampler mode
+   word 0x0CC1CB6C): while the sampler runs, play_pad refuses a pad that has a voice playing (0x0C08464C). A POL note
+   is one more voice of its source by design, so while chr_play starts one (chr_st.polst) the answer is "not
+   sampling". The literal's other load (0x0C08492C, after the start) only reads. */
+typedef int (*smpgetfn)(void *obj);
+NOINLINE int chr_smpmode(void *obj, smpgetfn orig) {
+    return chr_st.polst ? 0 : orig(obj);
 }
 /* Every pad release (replaces the pointer to Roland's 0x0C084B48). Releasing the key that sounds releases the
    source (Roland's gate handling); releasing any other key of a chromatic bank does nothing. */

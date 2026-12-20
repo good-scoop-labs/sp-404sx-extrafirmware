@@ -139,11 +139,12 @@ tick_stub:
         rts
         nop
         .balign 4
+persist_lits:
 .Lload_orig:    .long 0x0C08A68C
 .Lneed_load:    .long vari_need_load
 .Ltick_orig:    .long 0x0C08A700
 .Lc_tick:       .long chop_tick     /* the UI guard and the heap RAM, around the settings tick (st_tick) */
-        .global load_stub, tick_stub, persist_lits_end
+        .global load_stub, tick_stub, persist_lits, persist_lits_end
 persist_lits_end:
 
 /* ---- chromatic mode hooks (placed in reclaimed factory test page methods). Arguments pass through unchanged:
@@ -678,6 +679,37 @@ idleseq_stub:                           /* "sampler idle" for the MIDI sync star
 .Lc_idle:       .long rsp_idle
 .Lidle_orig:    .long 0x0C08FD50
         .global rsmev_stub, ptnev_stub, ptnmidi_stub, ptnmsg_stub, idleui_stub, idleseq_stub
+
+/* ---- chromatic poly while sampling (v2.40 test build C): play_pad's literal 0x0C084A44, Roland's getter
+   0x0C08F4F4(r4 = the sampler mode word 0x0CC1CB6C), loaded at 0x0C084A20 (play_pad's busy-pad refusal while
+   sampling) and 0x0C084940 (0x0C08492C, read only): chr_smpmode(word, orig). Both callers use only r0 and r8..r13
+   after the call. */
+        .section .text.smpstub,"ax"
+        .balign 2
+smpmode_stub:
+        mov.l   .Lsmp_orig,r5
+        mov.l   .Lc_smpmode,r0
+        CALL_R0
+        .balign 4
+.Lc_smpmode:    .long chr_smpmode
+.Lsmp_orig:     .long 0x0C08F4F4
+        .global smpmode_stub
+/* EXT SOURCE while resampling (v2.40 test build F): Roland's EXT SOURCE handler 0x0C0F194C refuses a press when
+   0x0C08FD60 says the sampler's source is resampling (0x0CC1CB90 == 1); its own literal 0x0C0F1ABC, loaded at
+   0x0C0F1996 only, comes here: "no", always (the input turns on and off as outside resampling). No RAM read. */
+extok_stub:
+        rts
+        mov     #0,r0
+/* (test build G) The resampling page's refresh: its vtable slot 0x0C12F2A4 (Roland's 0x0C0CB158(page)):
+   rsp_refresh(page, orig), UI task. */
+rsmref_stub:
+        mov.l   .Lrsmref_orig,r5
+        mov.l   .Lc_rsmref,r0
+        CALL_R0
+        .balign 4
+.Lc_rsmref:     .long rsp_refresh
+.Lrsmref_orig:  .long 0x0C0CB158
+        .global extok_stub, rsmref_stub
 
 /* ---- chop mode: Roland's PAD_INFO save (0x0C089DE4) first runs its table check 0x0C089C44 (no arguments), which
    points every pad back at its own entry; its bsr at 0x0C089E1A comes here instead (the dead filename helper, in
