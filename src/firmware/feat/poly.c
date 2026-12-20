@@ -163,7 +163,9 @@ NOINLINE int pol_serve(int b, void *f, void *dst, u32 off, int n) {
 int chr_vfind(int src, int pitch, int key);
 void chr_vstop(int pad, int v, int how);
 _Static_assert(__builtin_offsetof(struct chr, tpad) == 38 && __builtin_offsetof(struct chr, tpitch) == 39 &&
-               __builtin_offsetof(struct chr, tkey) == 40 && sizeof(struct pvoice) == 4, "stubs.S: chr_st / chr_pv layout");
+               __builtin_offsetof(struct chr, tkey) == 40 && __builtin_offsetof(struct pvoice, vel) == 3 &&
+               sizeof(struct pvoice) == 4, "stubs.S: chr_st / chr_pv layout");
+_Static_assert(sizeof(struct chr) == 52, "chr_st is image data before chr_tab, which the audio path addresses: no growth");
 #else
 /* The voice of source pad src playing now (a slot of Roland's playing list with the pad) whose note is `pitch`
    (key 0), or that key pad + 1 `key` started; -1: none. */

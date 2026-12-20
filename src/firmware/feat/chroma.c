@@ -457,11 +457,13 @@ NOINLINE int chr_play(int kind, int pad, int vel) {
         /* else a panel-kind start with no key on a chromatic page: Roland restarting the source itself (e.g. MARK
            replays it from the new mark), so it keeps the note it is playing (POL: the newest one) */
         chr_st.tpad = (unsigned char)(pad + 1); chr_st.tpitch = chr_st.cur[b]; chr_st.tkey = pol ? chr_st.key[b] : 0;
+        chr_tvel = (unsigned char)(pol ? (vel > 127 ? 127 : vel) : 0);   /* a POL note's own velocity (pol_fill) */
     }
     mute_choke(pad);
     if (!pol) return R_PLAYPAD(kind, pad, vel);
     chr_st.polst = 1;
-    v = R_PLAYNS(kind, pad, vel);
+    v = R_PLAYNS(kind, pad, 127);                   /* Roland's one velocity per pad stays 127: its mixer scales every
+                                                       voice of the source by it; each note's own is applied in pol_fill */
     chr_st.polst = 0;
     return v;
 }

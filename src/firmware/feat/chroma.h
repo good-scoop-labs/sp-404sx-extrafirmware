@@ -22,10 +22,11 @@ struct chr chr_st SECT(".chrdata");
 /* POL banks (mode bit 3; test build B): every key its own voice of the source. Per Roland voice: the source pad + 1
    it was started on (0: none, or another pad's), its pitch (semitones + 64), the key pad + 1 that started it (0:
    none; only a POL key's own start has one; KEY_MIDI: a MIDI note's). A note is its pitch, owned by its latest trigger.
-   Set at each fresh voice start (chr_vstart), kept by restarts; in the heap RAM, cleared at power-on. 4 B each (spare
-   byte: stubs.S indexes by 4). */
+   Set at each fresh voice start (chr_vstart), kept by restarts; in the heap RAM, cleared at power-on. 4 B each
+   (stubs.S indexes by 4). vel: a POL note's velocity (1..127; 0: not a POL note): Roland keeps one velocity per pad,
+   which its mixer applies to every voice of the pad, so POL notes start at 127 and pol_fill scales each by its own. */
 #define POL(k) (!!(chr_tab.b[k].mode & 8))
-struct pvoice { unsigned char pad, pitch, key, spare; };
+struct pvoice { unsigned char pad, pitch, key, vel; };
 #define KEY_MIDI 0x80             /* chr_pv key / chr_st.key: a MIDI note (pads + 1 are 1..120) */
 #define KEY_SUB  0x81             /*   ... SUB PAD's note */
 /* Per bank the pitch of the last note played from its pads (SUB PAD replays it); 0: none yet. Heap RAM, cleared. */
@@ -36,6 +37,10 @@ unsigned char chr_pblk SECT(".vbss");
 /* Per bank the keys whose pads are lit for its notes (bit k: pad 12 b + k; chr_ledsync). Heap RAM, cleared; in a
    section of its own at the end of it, so no table the audio path addresses moves. */
 unsigned short chr_lit[10] SECT(".ledram");
+/* The velocity of the POL note chr_play is starting (0: not a POL note), taken by chr_vstart into chr_pv[v].vel with
+   the rest of the tag. Here, at the end of the heap RAM block, so chr_st (image data, 52 B, no spare byte) and every
+   table the audio path addresses stay where they are. */
+unsigned char chr_tvel SECT(".ledram");
 /* A POL bank's cache (chop.c, test build E1): the source's card pieces in the bank's other 11 head buffers. Per bank:
    pieces filled, how many to fill, the source pad + 1 whose bank it took, taken (the 11 pads unloaded); what was
    cached: the source's file handle, its head's end in the file, its number of card pieces; the first piece cached (0,

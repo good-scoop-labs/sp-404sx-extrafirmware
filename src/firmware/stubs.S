@@ -100,7 +100,7 @@ dump_ok:
         .balign 4
 .Lc_disp:        .long vari_display
 .Lc_ev:          .long pan_event     /* the pan menu, then vari_ev */
-.Lc_fill:        .long pan_fill      /* vari_fill, then the pad's pan */
+.Lc_fill:        .long pol_fill      /* vari_fill, then the pad's pan, then a POL note's velocity */
 .Ldisp_back:     .long 0x0C0CB5E0
 .Lev_orig:       .long 0x0C0CC078
 .Lfill_fwd_orig: .long 0x0C0914B8
@@ -504,8 +504,8 @@ ps_lits_end:
         .section .text.polstart,"ax"
         .balign 2
 /* int chr_vstart(int ch r4, int pad r5, void *fd r6, u32 ret r7): a fresh start (ret 0x0C094050) of voice v (fd +24)
-   takes chr_st's tag for its pad (pad + 1 at +38, pitch +39, key +40), a key (not a MIDI note's 0x80) moving off every
-   other voice, or none;
+   takes chr_st's tag for its pad (pad + 1 at +38, pitch +39, key +40) and chr_tvel (a POL note's velocity), a key
+   (not a MIDI note's 0x80) moving off every other voice, or none;
    then pan_channels(ch, pad), r4 / r5 untouched. chr_pv: 4 B per voice. */
 chr_vstart:
         mov.l   .Lfresh,r0
@@ -521,6 +521,7 @@ chr_vstart:
         add     r7,r2             /* t = &chr_pv[v] (4 B each) */
         mov     #0,r0
         mov.b   r0,@r2            /* t->pad = 0 */
+        mov.b   r0,@(3,r2)        /* t->vel = 0 */
         mov.l   .Lchrst,r3
         mov     #38,r0
         mov.b   @(r0,r3),r0
@@ -550,6 +551,9 @@ chr_vstart:
         mov.b   r0,@(1,r2)        /* t->pitch */
         mov     r1,r0
         mov.b   r0,@(2,r2)        /* t->key */
+        mov.l   .Ltvel,r0
+        mov.b   @r0,r0
+        mov.b   r0,@(3,r2)        /* t->vel = chr_tvel */
         mov     r5,r0
         add     #1,r0
         mov.b   r0,@r2            /* t->pad */
@@ -565,6 +569,7 @@ pv_lits:
 .Lpv3:          .long chr_pv
 .Lchrst:        .long chr_st
 .Lpanch:        .long pan_channels
+.Ltvel:         .long chr_tvel
 pv_lits_end:
         .global chr_vfind, chr_vstop, chr_vstart, pf_lits, pf_lits_end, ps_lits, ps_lits_end, pv_lits, pv_lits_end
 #endif

@@ -3238,3 +3238,38 @@ d. **What it touches.** pan_fill and chr_vstart (hand assembly, .text.polstart) 
    tests (test_resampler, test_stream, test_pan, test_stress) must stay as they are for every voice without a POL
    tag. Known difference: Roland's steal picks its victim by the slots' velocity band (+20); POL notes all read 127
    there now, so among POL notes the oldest goes first whatever its velocity (before: the quietest band first).
+
+### POL notes' own velocity, test build H (untested on hardware)
+Owner approved the step 0 design. Read further first: Roland's mixer 0x0C093000 multiplies sample x level (+192) x
+velocity (+240) >> 17, the velocity the raw byte 0x0C092A88 copies: linear, so vel / 127 per voice reproduces it.
+- POL starts at 127 (chr_play -> R_PLAYNS(kind, pad, 127)); the note's velocity in chr_tvel (one byte at the end of
+  the heap RAM block, .ledram: chr_st is image data with no spare byte left, 52 B, and chr_tab after it is addressed
+  by the audio path's chr_rseek; a first try with a chr_st field grew it to 56 B and moved chr_tab: caught by the
+  audio-bytes check, and chr_st's size is now a static assert); chr_vstart (C reference and .text.polstart) copies it
+  into chr_pv[v].vel at the fresh start (0 for every other start), restarts keep it.
+- pol_fill (new, in chrd, the audio pragma region): the fill stubs' literal .Lc_fill now points at it: pan_fill as
+  before, then a POL voice's frames x vel x 258 >> 15 (L for a one-channel voice, L and R for two); 127 and voices
+  without a POL velocity: nothing. pan_fill itself is unchanged (it is pinned and full: inline it was 116 B too many).
+- Audio path: only .text.polstart's bytes changed (3 instructions, 1 literal), its address kept: baseline.json's
+  audio hash for it updated, every other audio item as in the baseline (chr_rseek included).
+- Tests: test_poly (Roland's per-pad velocity byte modelled as the voice start writes it): a chord at 40 / 100 / 127
+  keeps the byte at 127 and each note at its own (exact frames for the own-pitch note), a later block of the first
+  note unchanged by the louder ones, the same key after an octave change, MIDI, 127 bit for bit, MON and a normal pad
+  Roland's, a panned mono source as two channels (both sides): 5 shown failing first. Two older checks corrected to
+  the new design (Roland's slot holds 127; a POL block = the MON block x 100 / 127). Every bit-exact audio test passes
+  unchanged (test_resampler, test_stream, test_pan, test_stress).
+- Known: Roland's voice steal picks the oldest note of the lowest velocity band (slot +20); POL notes all read 127.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.40 test build H default | `0ab9511dae59eb460e4f9f278a970ddc` | `961e76b0c24f47208c082e7f853b4a5aa3d08e98c3c21e349a75e361bc44a757` | 19,233 |
+
+#### v2.40 test build H hardware checklist (for the owner)
+On build H (out/v240-h/sp404sx_up.bin):
+1. A POL bank: hold a soft note, then play a hard one, and the reverse: no jump; each note keeps its own loudness.
+   From the pads and from MIDI; chords of 3..6 notes at mixed velocities.
+2. Loudness: a note at a given velocity sounds as loud in POL as the same note in MON (switch CTRL 2 and compare).
+3. A stereo source and a panned mono source in POL: velocity and pan both right.
+4. Varispeed and octaves on a POL bank; a loop source; GATE releases.
+5. MON banks, normal pads, chop slices, patterns: as before (velocity as stock).
+6. Resampling a POL chord (build G's resampling checks once, quickly).
