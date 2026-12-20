@@ -47,7 +47,7 @@ length, and PTN follows that BPM. See the [user guide](USER_GUIDE.md#ptn-follow-
 make sure the card isn't write-protected or full.
 
 **Chromatic mode turned off when I turned CTRL 2.** Since v2.30 `OFF` is on CTRL 2 (its left third) and
-takes effect at once; turn CTRL 2 right (`MON`) to turn the bank back on. CTRL 1 only picks the MIDI channel.
+takes effect at once; turn CTRL 2 right (`MON` or `POL`) to turn the bank back on. CTRL 1 only picks the MIDI channel.
 
 **A MIDI channel isn't offered in the chromatic menu.** CTRL 1 skips channels already in use: the
 SP-404SX/A's own MIDI channel and the next one (it uses that for banks F–J), and channels of other

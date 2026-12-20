@@ -26,7 +26,7 @@ SP-404SX's own updater copies it to flash. EXTRAfirmware adds code to that image
 | Pad start pointer (chromatic hook) | Mute groups: a pad starting stops the other pads of its group |
 | CPageSmplEdit event stub (retargeted) | Pan: SHIFT + START/END/LEVEL menu (TIME/BPM page mode 10) |
 | CPageSmplEdit enter / refresh slots (`0x0C12F404`, `0x0C12F42C`) | Pan: START/END/LEVEL blinks, TIME/BPM off in the pan menu |
-| `fill()` wrapper stubs (retargeted) | Pan: the far channel turned down after varispeed (`pan_fill`) |
+| `fill()` wrapper stubs (retargeted) | Pan: the far channel turned down after varispeed (`pan_fill`); chromatic poly: then a `POL` note's own velocity (`pol_fill`: Roland keeps one velocity per pad, so `POL` notes start at 127) |
 | Voice start literals (`0x0C0942A4`, `0x0C0945C0`, `0x0C09468C`) | Pan: a panned mono pad starts as a two-channel voice; chromatic poly: a fresh start of a `POL` source takes its note's pitch and key |
 | 100 ms tick, copy / exchange stubs (retargeted) | `MUTEGRP.BIN` and `PAN.BIN` saved and following the sample |
 | Factory test pages' vtable block (`0x0C12F6B0`–`0x0C1303BB`), CPageTestVer methods 2–3, CPageTestMidi methods 0–1 (`0x0C0CDD88`), dead helpers `0x0C0C01CC`, `0x0C0BDAA8`, `0x0C0BDC4C` | Chop mode: code, the slices' PAD_INFO entries |
@@ -43,6 +43,12 @@ SP-404SX's own updater copies it to flash. EXTRAfirmware adds code to that image
 | Head buffer close's reset literal, delete's erase literals, MARK command literal, the PAD_INFO save's call to its table check | Chop mode: Roland kept off the hidden pads; our work run in Roland's sample task |
 | FAT open's open-file lookup literal (`0x0C0D6D68`) | Chop mode: a slice may open its source's file while it is already open |
 | Copy worker's file name literal (`0x0C087D68`) | Chop mode: COPY of a slice copies its source's file |
+| Backup name filter's strcmp literal (`0x0C081138`), Backup Save / Load literals (`0x0C0C182C`, `0x0C0C121C`) | Backups: the settings files are part of Roland's backups; unsaved changes are written before a Save / Load |
+| Pattern recorder's input and note-to-pad literals (`0x0C0B9D44`, `0x0C0B8E80`) | Patterns record chromatic notes as pitches and chop slices as slices |
+| Pad light literals (`0x0C08452C`, `0x0C084D2C`), the pages' playing-pads literal (`0x0C090570`) | Chromatic mode: each key lights its own pad, not the source's |
+| CPageReSmpling event slot (`0x0C12F28C`), CPagePtnSel event / MIDI / message slots (`0x0C12EFFC`, `0x0C12F004`, `0x0C12F00C`), "sampler idle" literals (`0x0C0B9D28`, `0x0C0B2948`) | Patterns while resampling: PATTERN SELECT at `RDY` / `REC` opens the pattern page; a pattern starts while the sampler runs, and starts an armed recording |
+| `play_pad`'s sampler mode literal (`0x0C084A44`) | Chromatic poly while resampling: Roland's refusal of a pad that already has a voice is not applied to a `POL` note |
+| EXT SOURCE handler's "source is resampling" literal (`0x0C0F1ABC`), CPageReSmpling refresh slot (`0x0C12F2A4`) | EXT SOURCE while resampling: its press is taken; its light drawn on the resampling page |
 
 `src/tools/build.py` documents every patch site; `docs/DEV_NOTES.md` has the reverse-engineering log.
 
@@ -128,7 +134,7 @@ src/firmware/                 extra.c (the one C file compiled: includes the res
                               addresses and ids), stubs.S (entry stubs), gen_ratio.py (knob table)
 src/firmware/core/            tick.c, store.c (the settings table: files, load, save, copy / exchange), voice.c, audio.c (fills, resampler, pan gain),
                               pages.c (hooked page entries), ui.c
-src/firmware/feat/            vari, chroma, poly, mute, pan, chop, backup (.c; their state in .h)
+src/firmware/feat/            vari, chroma, poly, mute, pan, chop, backup, resmp, diag (.c; their state in .h)
 build/                        build products: link.ld (from build.py's AREAS / PLACEMENT), objects, extra.elf, ratio.c, ...
 src/tools/build.py            builds sp404sx_up.bin from the official file and src/firmware, with safety checks
 src/tools/sp404fw.py          update container: unpack, pack, minimal-change repack (splice)
@@ -218,8 +224,11 @@ The host tests compile `extra.c` for the PC with Roland's functions replaced by 
 `test_resampler` (bit-exact against a reference), `test_stress` (randomized, sanitizers), `test_chroma` (chromatic mode), `test_persist`
 (`VARISPD.BIN` cases), `test_ui` (TIME/BPM page logic), `test_stream` (card streaming at high speeds),
 `test_mute` (mute group menu, choke, `MUTEGRP.BIN`), `test_pan` (pan menu, LEDs, `PAN.BIN`,
-stereo and mono pan sound, glide) and `test_chop` (chop menu, REC confirmation, slices, `CHOP.BIN`, the FAT and
-copy hooks).
+stereo and mono pan sound, glide), `test_chop` (chop menu, REC confirmation, slices, `CHOP.BIN`, the FAT and
+copy hooks, the `POL` cache), `test_poly` (`POL` banks against a model of Roland's voice slots: chords, ownership,
+velocity, resampling), `test_boot` (power-on: nothing reads the uncleared heap RAM before the first tick past the UI guard), `test_backup`, `test_resmp` (patterns
+and EXT SOURCE while resampling), `test_store` (the settings files, byte for byte), `test_diag` (the diagnostics
+recorder, with `diag.py`'s report) and `test_release_py.py` (the release tools).
 
 ## Releasing
 

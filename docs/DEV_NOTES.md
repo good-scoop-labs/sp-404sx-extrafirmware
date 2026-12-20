@@ -3296,3 +3296,14 @@ fewer would be an experiment of its own (the mixer, the 5-block ring per start a
 - baseline.json: no new patch site or stub section against G; the audio hash of .text.polstart is H's (build H).
 - Docs: each POL note its own velocity; 4 voice channels while resampling (user guide, troubleshooting, changelog).
 - The local tag v2.40 moved from a711118 (G) to this release's merge.
+
+#### v2.40: final review of the published documents (2026-12-20)
+- origin/main held two commits made on GitHub after v2.30 (GitHub Sponsors: .github/FUNDING.yml, a line in the web
+  page's footer) that local main did not: merged (f300179), both footer lines kept. A push would have been refused.
+- Corrected: "POL chords record with every note" (README, CHANGELOG, the page: within the 4 voice channels while
+  resampling); "up to 12 voices" for POL (12 notes of a mono sample, 6 of a stereo or panned mono one); STATUS no
+  longer lists per-note velocity under the early POL builds (true since build H); the MIDI note that doesn't start a
+  recording at RDY (EXT SOURCE's); TROUBLESHOOTING's CTRL 2 wording (MON or POL); the guide's overview names EXT SOURCE
+  while resampling; DEVELOPMENT's hand-written hook table, source layout and test list brought up to the code.
+- Docs only: the firmware file, the patch data and the SHA-256 (961e76b0...) are unchanged; the local tag v2.40
+  moved to this commit.

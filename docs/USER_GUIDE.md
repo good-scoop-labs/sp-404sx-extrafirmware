@@ -12,8 +12,8 @@ controls; everything else works as with Roland's firmware:
 | [Pan](#pan) | Play a pad, press **SHIFT + START/END/LEVEL** | CTRL 3 |
 | [Patterns while resampling](#patterns-while-resampling) | At `RDY` / `REC`, press **PATTERN SELECT** | Pads choose patterns |
 
-Also: chromatic notes and chop slices [in patterns](#chromatic-notes-and-slices-in-patterns), and the settings
-files [in Roland's backups](#backups).
+Also: chromatic notes and chop slices [in patterns](#chromatic-notes-and-slices-in-patterns), the external input
+[while resampling](#ext-source-while-resampling), and the settings files [in Roland's backups](#backups).
 
 Pads at their default settings (varispeed OFF or normal, no mute group, pan `C`) play bit-for-bit as stock.
 
@@ -76,8 +76,8 @@ semitone higher, up to pad 12 (+11). Empty pads in the bank play too.
 | CTRL 3 | `o-2` … `o 2` | Octave of the 12 pads: two octaves down to two octaves up |
 
 Press **TIME/BPM** to leave the menu (SHIFT + TIME/BPM in the menu keeps it open and turns the bank back on if it
-is `OFF`). With CTRL 2 at `OFF`, pressing another pad also leaves
-it, as on the TIME/BPM page; while the bank is chromatic, pads in the menu just play. To change the settings later, play a pad of that bank and press
+is `OFF`). With CTRL 2 at `OFF`, pressing another pad also leaves it, as on the TIME/BPM page; while the bank is
+chromatic, pads in the menu just play. To change the settings later, play a pad of that bank and press
 SHIFT + TIME/BPM again; opening the menu on a different pad of the bank makes that pad the source.
 
 ### Turning it off
@@ -108,7 +108,8 @@ SHIFT + TIME/BPM (or, with the menu still open at `OFF`, press SHIFT + TIME/BPM 
 - **Recording a melody:** use RESAMPLE. Choose the destination as usual (pads behave as stock while you
   choose); once the display shows `RDY` or `REC`, the pads are keys again and MIDI notes on chromatic banks'
   channels play too. In fact every MIDI note plays there, like a pad press (the SP-404SX/A's own channel plays its
-  pads), and at `RDY` the first pad or MIDI note starts the recording. While choosing the destination, and while
+  pads), and at `RDY` the first pad or MIDI note starts the recording (EXT SOURCE's MIDI note excepted: see
+  [EXT SOURCE while resampling](#ext-source-while-resampling)). While choosing the destination, and while
   sampling an external input, MIDI notes are ignored as on the stock SP-404SX/A. A pattern can be recorded too: see
   [Patterns while resampling](#patterns-while-resampling).
 - **Patterns** record the notes you play: see [Chromatic notes and slices in patterns](#chromatic-notes-and-slices-in-patterns).
@@ -116,7 +117,9 @@ SHIFT + TIME/BPM (or, with the menu still open at `OFF`, press SHIFT + TIME/BPM 
 ### Polyphonic banks (`POL`)
 
 With CTRL 2 in its right third (`POL`), the bank plays chords: from the pads, from MIDI on the bank's channel, or
-both, up to the SP-404SX/A's 12 voices.
+both, up to the SP-404SX/A's 12 voice channels: 12 notes of a mono sample, 6 of a stereo one (or of a mono one that
+is panned, which plays as two channels). While resampling fewer play: see
+[Patterns while resampling](#patterns-while-resampling).
 
 - Each note is its pitch: a key and a MIDI note at the same pitch are the same note, and the latest one to start it
   owns it, so only its release stops it (with GATE on). The same MIDI note twice restarts it.
@@ -310,8 +313,8 @@ Patterns record what you play on chromatic and chopped banks, including on the p
 
 - **Chromatic notes** are recorded as pitches: the keys you play (with their octave), chords on `POL` banks, and MIDI
   notes at any pitch on a chromatic bank's channel. When the pattern plays, each note plays the bank's source at
-  that pitch, and the pad of its key lights. If you change
-  the bank's source, speed or start point, the pattern follows.
+  that pitch, and the pad of its key lights. If you change the bank's source, speed or start point, the pattern
+  follows.
 - **Chop slices** are recorded as slices: the pattern plays the bank's slices as they are when it plays, so after a
   re-chop it plays the new slices, and notes for pads above the last slice are silent.
 - With chromatic mode or chop mode **turned off** on that bank, those notes are silent; turn it back on and the

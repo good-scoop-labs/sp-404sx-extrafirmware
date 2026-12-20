@@ -41,7 +41,7 @@ sample at its own pitch, each next pad one semitone higher. A menu opens (TIME/B
 | Control | Sets |
 |---|---|
 | CTRL 1 | MIDI channel for the bank (only free channels) |
-| CTRL 2 | Left third `OFF` turns chromatic mode off at once (or hold SHIFT + TIME/BPM and press CANCEL); `MON` = on, one note at a time; `POL` = on, chords (up to 12 voices) |
+| CTRL 2 | Left third `OFF` turns chromatic mode off at once (or hold SHIFT + TIME/BPM and press CANCEL); `MON` = on, one note at a time; `POL` = on, chords (up to 12 notes of a mono sample, 6 of a stereo one) |
 | CTRL 3 | Octave of the pads, −2 to +2 |
 
 - Several banks can be chromatic at once, each with its own sample and MIDI channel. The main screen shows
@@ -49,7 +49,7 @@ sample at its own pitch, each next pad one semitone higher. A menu opens (TIME/B
 - **MIDI:** on the bank's channel, middle C (note 60) plays the sample at its own pitch; every note is a
   semitone, up to B6.
 - Works on the main screen, the TIME/BPM page and while **resampling**: play a melody into a new sample.
-  While resampling, any MIDI note plays and the first one starts the recording.
+  While resampling, any MIDI note plays and the first one starts the recording (EXT SOURCE's note excepted).
 - HOLD works on every key, MARK keeps the note's pitch, and varispeed still applies on top. Each key lights its
   own pad.
 - `POL`: pads and MIDI play chords. The bank's other 11 pads hold a cache of the source (they are silent while the
@@ -96,8 +96,9 @@ following the sample like the speeds. Turning CTRL 3 while a pad plays glides th
 
 At `RDY` (or `REC`) on the resampling screen, press **PATTERN SELECT** and choose a pattern: the recording starts
 with it. Change patterns (and banks, effects, MFX) while it records, press PATTERN SELECT to go back and play pads
-over it, and REC to end the recording (the pattern stops with it). `POL` chords record with every note, and
-**EXT SOURCE** works while resampling too (as on the SP-303): the input is heard and recorded with everything else.
+over it, and REC to end the recording (the pattern stops with it). `POL` chords play while resampling, and
+**EXT SOURCE** works there too (as on the SP-303): the input is heard and recorded with everything else. As with
+Roland's firmware, 4 voice channels play while resampling (4 mono or 2 stereo voices).
 
 ### Backups
 

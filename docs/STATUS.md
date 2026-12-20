@@ -13,7 +13,7 @@ Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX a
 
 Confirmed on hardware:
 - Polyphonic chromatic mode (test builds A0 … F, E3b): CTRL 2 `OFF` / `MON` / `POL`; chords from pads and MIDI with
-  per-note velocity, note ownership and releases, HOLD, MIDI over latched keys, 12 notes then a 13th; SUB PAD
+  note ownership and releases, HOLD, MIDI over latched keys, 12 notes then a 13th; SUB PAD
   replaying the last pad pitch; the 11-pad cache (pads silent while `POL`, back after `MON` / `OFF`, power cycles,
   delete / copy / exchange on them, sampling into an empty one); chords of long mono and stereo samples at octave +2
   forwards and in reverse with no flam; releases on time under load; chop and `POL` excluding each other.

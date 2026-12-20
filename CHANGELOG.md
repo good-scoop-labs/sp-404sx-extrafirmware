@@ -6,11 +6,11 @@ New features. The version screen shows `2.40`. Output `sp404sx_up.bin` SHA-256
 `961e76b0c24f47208c082e7f853b4a5aa3d08e98c3c21e349a75e361bc44a757`.
 
 - **Polyphonic chromatic banks:** CTRL 2 in the chromatic menu now has three zones: `OFF`, `MON` (one note at a time)
-  and `POL` (chords, from the pads and MIDI, up to 12 voices). A key and a MIDI note at the same pitch are the same
-  note, owned by whichever started it last; MIDI ignores HOLD. Each note keeps its own velocity. A `POL` bank uses
-  its other 11 pads' memory as a cache
-  for its source (they are silent while it is `POL`), so chords of long samples start together even two octaves up,
-  forwards and in reverse. `POL` and chop mode exclude each other. An older version plays a `POL` bank as `MON`.
+  and `POL` (chords, from the pads and MIDI: up to 12 notes of a mono sample, 6 of a stereo one). A key and a MIDI
+  note at the same pitch are the same note, owned by whichever started it last; MIDI ignores HOLD. Each note keeps its
+  own velocity. A `POL` bank uses its other 11 pads' memory as a cache for its source (they are silent while it is
+  `POL`), so chords of long samples start together even two octaves up, forwards and in reverse. `POL` and chop mode
+  exclude each other. An older version plays a `POL` bank as `MON`.
 - **SUB PAD** on a chromatic bank replays the pitch last played from its pads.
 - **Chromatic keys light their own pad** (live, from MIDI and from patterns), not the source's.
 - **Chromatic notes and chop slices in patterns:** patterns record chromatic notes as pitches (pads, chords, and MIDI
@@ -21,9 +21,9 @@ New features. The version screen shows `2.40`. Output `sp404sx_up.bin` SHA-256
   recording with it, patterns can be changed while it records (pads, bank buttons, effect buttons and MFX all work
   there), PATTERN SELECT goes back, and REC ends the recording and stops the pattern. Effects act on the pattern until
   a pad is played.
-- **`POL` chords while resampling:** every note of a chord sounds and is recorded (before, only one note at a time).
-  As on the stock SP-404SX/A, only 4 voice channels play while resampling (4 mono or 2 stereo voices); a further
-  note takes the place of an older one.
+- **`POL` chords while resampling:** chords play and are recorded (before, only one note at a time), within the 4
+  voice channels the SP-404SX/A plays while resampling, as with Roland's firmware (4 mono or 2 stereo voices); a
+  further note takes the place of an older one.
 - **EXT SOURCE while resampling,** as on the SP-303: at `RDY` and `REC`, EXT SOURCE (held, latched with HOLD, or as
   MIDI note 46 on the unit's channel) turns the input on, heard and recorded with the pads and patterns, and its
   light shows it. It doesn't start the recording; a pad, a MIDI note or a pattern does. If EXT SOURCE was on before
