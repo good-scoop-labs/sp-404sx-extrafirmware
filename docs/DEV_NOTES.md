@@ -3273,3 +3273,26 @@ On build H (out/v240-h/sp404sx_up.bin):
 4. Varispeed and octaves on a POL bank; a loop source; GATE releases.
 5. MON banks, normal pads, chop slices, patterns: as before (velocity as stock).
 6. Resampling a POL chord (build G's resampling checks once, quickly).
+
+#### v2.40 test build H on hardware (owner, 2026-12-20)
+"Velocity is good now." Reported with it: a dense pattern that plays in full loses voices when resampled.
+
+### Voices while resampling: stock leaves 4 channels (read only; no change)
+Arming a resample (the command at 0x0C0891F4: the sampler mode word 0x0CC1CB6C = 2, then 0x0C0841A4) sets up the
+destination pad (R_GET 47; 1 or 2 channels by setting 49) and starts the recording through 0x0C084EE8(6, pad, level):
+it asks the slot counter 0x0C084634 for 8 free slots (lack = 8 - (list 0 + list 8)), steals for them (0x0C0846E0),
+then 0x0C084E1C(kind, pad, 8, channels) takes the recording's own 1 or 2 slots from list 4 (to list 5, then 6) and
+moves up to 8 slots from the free list 0 to list 10 (state 6, the destination's pad) for the recording's time. So of
+the 12 slots 4 are left: 4 mono or 2 stereo voices; a further start steals. Plain playback has 12. (The diagnostics
+run of build 6a31f96 shows it: at most 4 channels while resampling.) The 8 is a constant in two instructions
+(0x0C084EFE `mov #8,r4`, 0x0C084F16 `mov #8,r6`). Owner's call: left as stock and documented for v2.40; reserving
+fewer would be an experiment of its own (the mixer, the 5-block ring per start and the card writes share the time).
+
+## Release v2.40, from test build H (2026-12-20; replaces the release from G, which was never pushed)
+- Release file = test build H byte for byte (rebuilt from 275b61f and compared): SHA-256
+  `961e76b0c24f47208c082e7f853b4a5aa3d08e98c3c21e349a75e361bc44a757`, MD5 `0ab9511dae59eb460e4f9f278a970ddc`, 19,233
+  program bytes changed. docs/extrafirmware-patch.js regenerated (613 runs); patch.py and the web patcher's core give
+  the identical file; patch.py refuses the patched file; same.sh "same" on H's hash; every host test passes.
+- baseline.json: no new patch site or stub section against G; the audio hash of .text.polstart is H's (build H).
+- Docs: each POL note its own velocity; 4 voice channels while resampling (user guide, troubleshooting, changelog).
+- The local tag v2.40 moved from a711118 (G) to this release's merge.

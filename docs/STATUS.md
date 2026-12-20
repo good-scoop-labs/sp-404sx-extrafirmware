@@ -1,8 +1,8 @@
 # Status
 
-What has been confirmed on hardware, and what hasn't yet. Release v2.40 = v2.40 test build G, byte for byte (which
+What has been confirmed on hardware, and what hasn't yet. Release v2.40 = v2.40 test build H, byte for byte (which
 includes polyphonic chromatic mode, Backups, chromatic notes / slices in patterns, patterns while resampling and the
-fixes of test builds C .. G). Release v2.30 = chop test build B (which includes the
+fixes of test builds C .. H). Release v2.30 = chop test build B (which includes the
 pan glide and the chromatic CTRL 2 `OFF`) plus the `2.30` version screen (one byte). Release v2.20 = test build pan C1 (which includes the
 mute groups) plus the `2.20` version screen (two bytes). Release v2.12 = test build v2.11-issue1b plus the `2.12`
 version screen (one byte). Release v2.11 = the last fix test build plus the `2.11` version screen. Release v2.10 =
@@ -30,7 +30,9 @@ Confirmed on hardware:
   back on the resampling page), MFX held and released with the pattern playing and the recording running.
 - EXT SOURCE while resampling (test builds F, G): heard and recorded, its light, not starting the recording; the pan
   menu's CANCEL doing nothing.
-- The release file itself is test build G byte for byte (version screen `2.40`).
+- Each `POL` note its own velocity (test build H): "velocity is good now".
+- The release file itself is test build H byte for byte (version screen `2.40`). Stock, read in the image and heard:
+  4 voice channels play while resampling (8 of the 12 slots are reserved for the recording).
 
 Not yet seen on hardware:
 - Patterns with chromatic notes or slices on stock / v2.30 (from the code: those notes are silent).
