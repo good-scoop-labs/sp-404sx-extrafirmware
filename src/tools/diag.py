@@ -19,10 +19,11 @@ IV = {1: 'IIIIIIIHBB', 2: 'IIIIIIIHBBHH', 3: 'IIIIIIIHBBHH'}
 IV_FIELDS = {1: ('ticks', 'blocks', 'passes', 'p1', 'p4', 'p16', 'smax', 'qmax', 'vmax', 'spare'),
              2: ('ticks', 'blocks', 'passes', 'p1', 'p4', 'p16', 'smax', 'qmax', 'vmax', 'hang_n', 'hang_ms', 'lone')}
 IV_FIELDS[3] = IV_FIELDS[2]
-# format 3: struct diag_tr (32 of them, then how many were taken): seq, where, id, mode, system settings 1 / 11 / 23,
-# parameters 52 / 53 / 54, the word 0x0CDAFDCC, sampler state, resampling page state, pick bits, 3 state bytes
-TR, NTR = 'BBBBhhhhhhhBBB3B', 32
-TR_FIELDS = ('seq', 'where', 'id', 'mode', 'sys1', 'sys11', 'sys23', 'p52', 'p53', 'p54', 'bankw', 'smp', 'rsm', 'pick',
+# format 3: struct diag_tr (22 of them, then how many were taken and where the next goes): seq, where, id, mode,
+# system settings 1 / 11 / 23, parameters 52 / 53 / 54, the word 0x0CDAFDCC (low bytes, signed), sampler state << 4 |
+# resampling page state, pick bits, 3 state bytes
+TR, NTR = 'BBBBbbbbbbbBB3B', 22
+TR_FIELDS = ('seq', 'where', 'id', 'mode', 'sys1', 'sys11', 'sys23', 'p52', 'p53', 'p54', 'bankw', 'sr', 'pick',
              'st0', 'st1', 'st2')
 WHERE = {1: 'resampling page: PATTERN SELECT taken', 2: 'pattern page: before Roland', 3: 'pattern page: after Roland',
          4: 'pattern page: swallowed', 5: 'pattern page: PATTERN SELECT back', 6: 'resampling page: before Roland',
@@ -90,10 +91,10 @@ def decode(data):
     d['trace'], d['ntr'] = None, 0
     if version >= 3:
         trs = struct.calcsize(e + TR)
-        d['ntr'] = struct.unpack_from(e + 'I', data, o + NTR * trs)[0]
-        first = max(0, d['ntr'] - NTR)                  # entry k is at k % 32: the last 32, oldest first
-        d['trace'] = [(k, dict(zip(TR_FIELDS, struct.unpack_from(e + TR, data, o + (k % NTR) * trs))))
-                      for k in range(first, d['ntr'])]
+        d['ntr'], pos = struct.unpack_from(e + 'HH', data, o + NTR * trs)
+        n = min(d['ntr'], NTR)                          # the last n, oldest first: they end just before pos
+        d['trace'] = [(d['ntr'] - n + i, dict(zip(TR_FIELDS, struct.unpack_from(e + TR, data, o + ((pos - n + i) % NTR) * trs))))
+                      for i in range(n)]
     return d
 
 
@@ -149,12 +150,12 @@ def report(d):
         else:
             out.append(f"trace: {d['ntr']} button presses while resampling with patterns (last {len(d['trace'])} kept); "
                        'mode = pattern mode word, sys = system settings 1 / 11 / 23, pad / bank / ptn bank = parameters '
-                       '52 / 53 / 54, w = word 0x0CDAFDCC, smp = sampler (1 armed, 3 recording), page = resampling page state, '
+                       '52 / 53 / 54, w = word 0x0CDAFDCC (low bytes), smp = sampler (1 armed, 3 recording), page = resampling page state, '
                        'pick = words 0x0CDAF944 / 48 not zero, st = bank switch state bytes')
             for k, t in d['trace']:
                 out.append(f"  #{k:<3} {WHERE.get(t['where'], t['where']):<38} {button(t['id']):<15} mode {t['mode']}  "
                            f"sys {t['sys1']:3} {t['sys11']:3} {t['sys23']:3}  pad {t['p52']:4}  bank {t['p53']:2}  "
-                           f"ptn bank {t['p54']:2}  w {t['bankw']:3}  smp {t['smp']}  page {t['rsm']}  pick {t['pick']}  "
+                           f"ptn bank {t['p54']:2}  w {t['bankw']:3}  smp {t['sr'] >> 4}  page {t['sr'] & 15}  pick {t['pick']}  "
                            f"st {t['st0']:02x} {t['st1']:02x} {t['st2']:02x}")
     return '\n'.join(out) + '\n'
 

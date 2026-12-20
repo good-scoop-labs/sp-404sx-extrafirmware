@@ -99,14 +99,15 @@ NOINLINE void diag_n(int i) { diag.f.cnt[i]++; }
    from resmp.c's hooks (UI task), where Roland's own handlers read the same things. */
 NOINLINE void diag_trace(int where, int id) {
     struct diag_file *f = &diag.f;
-    struct diag_tr *t = &f->tr[f->ntr & (DIAG_TR - 1)];
+    struct diag_tr *t = &f->tr[f->pos];
     const volatile int *w = BANKST;
+    if (++f->pos >= DIAG_TR) f->pos = 0;
     t->seq = (unsigned char)f->ntr++;
     t->where = (unsigned char)where; t->id = (unsigned char)id; t->mode = (unsigned char)PTNMODEW;
-    t->sys1 = (s16)R_SYS(1); t->sys11 = (s16)R_SYS(11); t->sys23 = (s16)R_SYS(23);
-    t->p52 = (s16)R_GET(52, -1); t->p53 = (s16)R_GET(53, -1); t->p54 = (s16)R_GET(54, -1);
-    t->bankw = (s16)BANKW;
-    t->smp = (unsigned char)SMPSTATE; t->rsm = (unsigned char)RSMPAGE[2];
+    t->sys1 = (s8)R_SYS(1); t->sys11 = (s8)R_SYS(11); t->sys23 = (s8)R_SYS(23);
+    t->p52 = (s8)R_GET(52, -1); t->p53 = (s8)R_GET(53, -1); t->p54 = (s8)R_GET(54, -1);
+    t->bankw = (s8)BANKW;
+    t->sr = (unsigned char)(SMPSTATE << 4 | (RSMPAGE[2] & 15));
     t->pick = (unsigned char)((PICKW[0] != 0) | (PICKW[1] != 0) << 1);
     t->st[0] = (unsigned char)w[0]; t->st[1] = (unsigned char)w[1]; t->st[2] = (unsigned char)w[2];
 }

@@ -228,11 +228,11 @@ int main(int argc, char **argv) {
       t = &diag.f.tr[0];
       CHECK(diag.f.ntr == 1 && t->seq == 0 && t->where == 1 && t->id == 22 && t->mode == 0, "trace: PATTERN SELECT on the resampling page, the mode as it was before");
       CHECK(t->sys1 == 1 && t->sys11 == 2 && t->sys23 == 3 && t->p52 == 0 && t->p53 == 4 && t->p54 == 6 && t->bankw == 7 &&
-            t->smp == 1 && t->rsm == 3 && t->pick == 2 && t->st[0] == 1 && t->st[1] == 0xFF && t->st[2] == 5, "  every value read");
+            t->sr == 0x13 && t->pick == 2 && t->st[0] == 1 && t->st[1] == 0xFF && t->st[2] == 5, "  every value read (sampler 1, page state 3)");
       mock_page[0] = 0x0C12EFE0u; e.id = 26; smp_state = 3;
       rsp_ptnev(mock_page, &e, tr_bank);
       CHECK(diag.f.ntr == 3 && diag.f.tr[1].where == 2 && diag.f.tr[1].id == 26 && diag.f.tr[1].mode == 1 && diag.f.tr[1].p54 == 6 &&
-            diag.f.tr[2].where == 3 && diag.f.tr[2].p54 == 1 && diag.f.tr[2].sys23 == 8 && diag.f.tr[2].seq == 2 && diag.f.tr[2].smp == 3,
+            diag.f.tr[2].where == 3 && diag.f.tr[2].p54 == 1 && diag.f.tr[2].sys23 == 8 && diag.f.tr[2].seq == 2 && diag.f.tr[2].sr == 0x33,
             "  a bank press on the pattern page: before and after Roland's handler");
       e.val = 0; rsp_ptnev(mock_page, &e, tr_orig); CHECK(diag.f.ntr == 3, "  releases: not traced"); e.val = 1;
       e.type = 1; rsp_ptnev(mock_page, &e, tr_orig); CHECK(diag.f.ntr == 3, "  knobs: not traced"); e.type = 0;
@@ -251,8 +251,9 @@ int main(int argc, char **argv) {
       CHECK(diag.f.ntr == 8, "  not resampling with patterns: nothing traced");
       chr_st.rsp = 1; mock_page[0] = 0x0C12EFE0u;
       for (int i = 0; i < 30; i++) { e.id = (unsigned char)(1 + i % 12); rsp_ptnev(mock_page, &e, tr_orig); }
-      CHECK(diag.f.ntr == 68 && diag.f.tr[67 % DIAG_TR].seq == 67 && diag.f.tr[67 % DIAG_TR].where == 3 && diag.f.tr[36 % DIAG_TR].seq == 36,
-            "  the ring keeps the last 32");
+      CHECK(diag.f.ntr == 68 && diag.f.pos == 68 % DIAG_TR && diag.f.tr[67 % DIAG_TR].seq == 67 && diag.f.tr[67 % DIAG_TR].where == 3 &&
+            diag.f.tr[46 % DIAG_TR].seq == 46 && DIAG_TR == 22, "  the ring keeps the last 22");
+      CHECK(sizeof(struct diag_tr) == 16 && sizeof diag.f == 1492, "  16 B an entry; the file 1492 B (the recorder's RAM is in the 4 KB heap block)");
       chr_st.rsp = 0; smp_state = 0; }
 
     /* ---- the file image: header first, the last write's bytes */

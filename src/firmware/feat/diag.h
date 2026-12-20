@@ -8,7 +8,7 @@
 #define DIAG_ID "?"                     /* build.py: the commit */
 #endif
 #define DIAG_VERSION 3
-#define DIAG_TR      32                /* (format 3) trace entries kept: the last ones */
+#define DIAG_TR      22                /* (format 3) trace entries kept: the last ones (what the heap RAM block has room for) */
 #define DIAG_RING    16
 #define DIAG_QUIET   2000              /* ms of silence that close an interval (the pauses between a checklist's tests) */
 /* the counters (src/tools/diag.py names them in this order) */
@@ -34,10 +34,10 @@ struct diag_snap { u32 tick; unsigned char why, spare[3]; u32 slots[12 * 8]; uns
    back, 6 / 7 before / after Roland's resampling page handler (a press after the pattern page was opened), 8 the
    play page entered (the end); id: the button; mode: the pattern mode word 0x0CE327C8; Roland's system settings
    1, 11, 23 (0x0C0A9E5C); parameters 52 / 53 / 54 (the current pad, the sample bank, the pattern bank); the word
-   0x0CDAFDCC; the sampler's state; the resampling page's; bit 0 / 1: the words 0x0CDAF944 / 48 not zero; the low
-   bytes of the three words at 0x0C138D2C. 24 B. */
-struct diag_tr { unsigned char seq, where, id, mode; s16 sys1, sys11, sys23, p52, p53, p54, bankw;
-                 unsigned char smp, rsm, pick, st[3]; };
+   0x0CDAFDCC (each its low byte, signed); sr: the sampler's state << 4 | the resampling page's; bit 0 / 1: the words
+   0x0CDAF944 / 48 not zero; the low bytes of the three words at 0x0C138D2C. 16 B. */
+struct diag_tr { unsigned char seq, where, id, mode; s8 sys1, sys11, sys23, p52, p53, p54, bankw;
+                 unsigned char sr, pick, st[3]; };
 #ifndef R_SYS
 #define R_SYS    ((int (*)(int id))0x0C0A9E5C)          /* Roland's system settings, by id */
 #define PTNMODEW (*(volatile const int *)0x0CE327C8)
@@ -45,7 +45,7 @@ struct diag_tr { unsigned char seq, where, id, mode; s16 sys1, sys11, sys23, p52
 #define PICKW    ((volatile const int *)0x0CDAF944)
 #define BANKST   ((volatile const int *)0x0C138D2C)
 #endif
-/* The file, written verbatim (header first; byte order: bom as written). 1908 B. */
+/* The file, written verbatim (header first; byte order: bom as written). 1492 B. */
 struct diag_file {
     char magic[4];                      /* "DIAG" */
     u16 bom, version, size, ncnt;       /* 0x0102, DIAG_VERSION, sizeof, DC_N */
@@ -55,8 +55,8 @@ struct diag_file {
     u32 cnt[DC_N];
     struct diag_iv ring[DIAG_RING];     /* interval k (1, 2, ...) at ring[(k - 1) % 16] */
     struct diag_snap snap;              /* (format 2) */
-    struct diag_tr tr[DIAG_TR];         /* (format 3) entry k (0, 1, ...) at tr[k % 32] */
-    u32 ntr;                            /* entries taken since power-on */
+    struct diag_tr tr[DIAG_TR];         /* (format 3) entry k (0, 1, ...) at tr[k % 22] */
+    u16 ntr, pos;                       /* entries taken since power-on; where the next one goes */
 };
 /* In Roland's heap RAM (.vbss), cleared with the rest by the first tick past the UI guard. vr: each voice's last
    speed (16.16, vari_fill). open: an interval is running (cur); inpass: the drain is in a pass; due: while open, ms
