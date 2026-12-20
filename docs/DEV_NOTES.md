@@ -3131,3 +3131,33 @@ e. **A name to correct.** The word 0x0CE327C8 that builds C..E set through R_PTN
    other target with it at 1 (system setting 11) instead of the current pad's. Whether that target is "EXT SOURCE",
    "the pattern" or both is not settled by the code read so far; on hardware (build D) effects are heard on the
    pattern with it at 1. The name stays until that is known; F1's checklist has the effect on the input.
+
+### v2.40 test build F: EXT SOURCE while resampling (step F1), pan menu CANCEL (untested on hardware)
+- Owner's answers on step 0: F1 approved; an EXT SOURCE press at RDY must not start the recording.
+- Read for that: Roland's kick of an armed sampler 0x0C08FDDC has one caller, the note handler (0x0C08933C). The
+  panel's EXT SOURCE (button 13) goes from the panel loop 0x0C0F26A8 to the pattern recorder (0x0C0B9ED0 ->
+  0x0C0B9A6C) and straight to the handler (0x0C0F1A10, kind 6): no note handler, no kick (the HOLD helpers
+  0x0C0F224C / 0x0C0F2260 only set and test a flag). The resampling page ignores button 13 at RDY / REC. So the panel
+  press needs nothing for it. MIDI note 46 on the unit's channel (0x0C0F16D0) does pass the note handler: it would
+  start an armed recording, as any note does (stock behaviour kept in F1; asked).
+- extok_stub (`rts; mov #0,r0`, section .text.smpstub, chrd) on the handler's literal 0x0C0F1ABC (load 0x0C0F1996):
+  the "source is resampling" refusal answered no. No C, no RAM read (the panel task is not traced). The row refuses a
+  changed instruction after the load, another literal value and a second load (shown).
+- With the pan menu change (30ae96f): against E, 433 bytes in 12 runs (pan_event 4 B longer: the UI code after it in
+  fxtab moves; the stub in chrd; the literal). Patch sites new against the baseline: 0x0C084A44 (C), 0x0C0F1ABC.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.40 test build F default | `a8f51c3584ddc8a1c1a398c53b79bcfd` | `181387f662740e3162670e7327f6d98fde6180b40d7b87d821008506314ee946` | 18,885 |
+
+#### v2.40 test build F hardware checklist (for the owner)
+On build F (out/v240-f/sp404sx_up.bin), with something playing into the input (line or mic):
+1. Resampling at RDY: hold EXT SOURCE: is the input heard? Does the recording stay at RDY (it must not start)?
+   Then start it with a pad: hold EXT SOURCE at REC: heard, and in the recording when played back?
+2. The same with HOLD latching EXT SOURCE, and with an effect on: does the effect apply to the input?
+3. A pattern resampled with EXT SOURCE held over it (back on the resampling page).
+4. Outside resampling: EXT SOURCE, sampling from the input, as before.
+5. Pan menu: CANCEL (and SHIFT + CANCEL) does nothing, the pan as set; the other buttons as before.
+6. Build E's checklist once more, quickly (POL chords, banks, effects, MFX while resampling).
+If the input is heard but not in the recording, the DSP records before the input joins: F2 is then not possible this
+way (tell me what you heard).

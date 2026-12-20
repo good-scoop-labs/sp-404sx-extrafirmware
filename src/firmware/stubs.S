@@ -694,6 +694,13 @@ smpmode_stub:
 .Lc_smpmode:    .long chr_smpmode
 .Lsmp_orig:     .long 0x0C08F4F4
         .global smpmode_stub
+/* EXT SOURCE while resampling (v2.40 test build F): Roland's EXT SOURCE handler 0x0C0F194C refuses a press when
+   0x0C08FD60 says the sampler's source is resampling (0x0CC1CB90 == 1); its own literal 0x0C0F1ABC, loaded at
+   0x0C0F1996 only, comes here: "no", always (the input turns on and off as outside resampling). No RAM read. */
+extok_stub:
+        rts
+        mov     #0,r0
+        .global extok_stub
 
 /* ---- chop mode: Roland's PAD_INFO save (0x0C089DE4) first runs its table check 0x0C089C44 (no arguments), which
    points every pad back at its own entry; its bsr at 0x0C089E1A comes here instead (the dead filename helper, in

@@ -349,6 +349,10 @@ LEDMASK_PTR, LEDMASK_FN, LEDMASK_LOAD = 0x0C090570, 0x0C085220, 0x0C09031E
 # mode word 0x0CC1CB6C), loaded at 0x0C084A20 (play_pad: while sampling, a pad with a voice playing is refused via
 # 0x0C08464C) and 0x0C084940 (0x0C08492C, read only). The getter's other pool word 0x0C08F4B8 stays Roland's.
 SMPMODE_PTR, SMPMODE_FN, SMPMODE_LOADS = 0x0C084A44, 0x0C08F4F4, (0x0C084A20, 0x0C084940)
+# EXT SOURCE while resampling (v2.40 test build F): the EXT SOURCE handler 0x0C0F194C's literal of Roland's "the
+# sampler's source is resampling" 0x0C08FD60, loaded at 0x0C0F1996 only (0x0C08FD60's other pool word 0x0C08F4B0,
+# loaded at 0x0C08F378, stays Roland's).
+EXTOK_PTR, EXTOK_FN, EXTOK_LOAD = 0x0C0F1ABC, 0x0C08FD60, 0x0C0F1996
 # Patterns while resampling (DEV_NOTES): the resampling page's event method and three of the pattern page's methods
 # (event, MIDI start / stop, message), each reached only through its vtable slot; Roland's "sampler idle" check
 # 0x0C08FD50, asked by the UI's pattern start 0x0C0B9AC0 (its own literal) and by the MIDI sync start / continue
@@ -566,6 +570,8 @@ HOOKS = (
     H('play_pad: sampler mode (busy-pad refusal)', 'literal', {SMPMODE_PTR: SMPMODE_LOADS}, SMPMODE_FN, 'smpmode_stub',
       'chroma', SMP + '; Roland\'s answer unless chr_play is starting a POL note (chr_st.polst, 0 in the image)',
       at={0x0C084A20: ((4, '434b'), (6, '2008')), 0x0C084940: ((6, '434b'), (8, '8802'))}),
+    H('EXT SOURCE: refused while resampling', 'literal', {EXTOK_PTR: (EXTOK_LOAD,)}, EXTOK_FN, 'extok_stub', 'resmp',
+      UNTRACED + 'a constant answer (0): no RAM read, nothing of ours called', at=((2, '434b'), (4, '8801'))),
 )
 
 def hook_value(h, syms):
