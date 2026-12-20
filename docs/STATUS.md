@@ -1,8 +1,8 @@
 # Status
 
-What has been confirmed on hardware, and what hasn't yet. Release v2.40 = patterns-while-resampling test build B
-(which includes polyphonic chromatic mode, Backups and chromatic notes / slices in patterns) plus the `2.40` version
-screen (one byte). Release v2.30 = chop test build B (which includes the
+What has been confirmed on hardware, and what hasn't yet. Release v2.40 = v2.40 test build G, byte for byte (which
+includes polyphonic chromatic mode, Backups, chromatic notes / slices in patterns, patterns while resampling and the
+fixes of test builds C .. G). Release v2.30 = chop test build B (which includes the
 pan glide and the chromatic CTRL 2 `OFF`) plus the `2.30` version screen (one byte). Release v2.20 = test build pan C1 (which includes the
 mute groups) plus the `2.20` version screen (two bytes). Release v2.12 = test build v2.11-issue1b plus the `2.12`
 version screen (one byte). Release v2.11 = the last fix test build plus the `2.11` version screen. Release v2.10 =
@@ -25,9 +25,14 @@ Confirmed on hardware:
 - Patterns while resampling (test build B): PATTERN SELECT at `RDY`, the recording starting with the pattern and in
   time, starting / stopping / queuing patterns and playing pads while recording, the ignored buttons, chromatic /
   chop / destination-pad / empty patterns, the time limit, a MIDI stop, the regression, the diagnostics load run.
+- `POL` chords while resampling, by hand and from a pattern (test build C).
+- The pattern page while resampling (test builds D, E): bank buttons, effect buttons (effects on the pattern, also
+  back on the resampling page), MFX held and released with the pattern playing and the recording running.
+- EXT SOURCE while resampling (test builds F, G): heard and recorded, its light, not starting the recording; the pan
+  menu's CANCEL doing nothing.
+- The release file itself is test build G byte for byte (version screen `2.40`).
 
 Not yet seen on hardware:
-- The `2.40` version screen (the only change from the tested build) and the release file itself.
 - Patterns with chromatic notes or slices on stock / v2.30 (from the code: those notes are silent).
 - Known issue, not solved: a `POL` note that kept sounding once under heavy load (octave +2, reverse, long stereo
   source; DEV_NOTES "Stuck POL note"); not reproduced since. CTRL 2 `OFF` ends it.

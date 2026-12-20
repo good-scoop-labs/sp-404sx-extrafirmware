@@ -326,15 +326,28 @@ You can resample a pattern, and play pads over it while it records:
 2. Press **PATTERN SELECT**: the pattern screen opens. Choose a pattern with its pad (bank buttons work as usual):
    the pattern starts and **the recording starts with it**.
 3. While it records, the pattern screen works as usual for choosing patterns: start another, queue the next, stop
-   it. Other buttons do nothing there while resampling.
+   it. The bank buttons, the effect buttons and MFX (hold it to choose the effect) work there too; other buttons do
+   nothing while resampling.
 4. Press **PATTERN SELECT** again to go back to the resampling screen, where you can play pads over the pattern.
 5. Press **REC** to end the recording: the pattern stops with it.
 
 - At `REC` (a recording started by a pad), PATTERN SELECT works the same and the pattern joins the recording.
+- **Effects** act on the pattern from when you open the pattern screen, on both screens, until you play a pad; then
+  they act on that pad, as on the stock SP-404SX/A.
 - Arming resampling stops a pattern that was playing, as on the stock SP-404SX/A.
 - If the recording reaches the time limit or the card is full while the pattern screen is shown, it ends as usual.
 - A pattern note for the destination pad is silent (the pad is empty until the recording ends).
 - Sampling from the inputs is unchanged: patterns don't play there.
+
+### EXT SOURCE while resampling
+
+As on the SP-303, the external input can be part of a resample. At `RDY` or `REC`, hold **EXT SOURCE** (or latch it
+with HOLD, or send MIDI note 46 on the SP-404SX/A's channel): the input is heard and recorded together with the pads
+and patterns, and the EXT SOURCE button lights while the input is on.
+
+- EXT SOURCE doesn't start the recording: a pad, a MIDI note or a pattern does.
+- Starting resampling switches the input off (Roland's set-up); if you want it, turn EXT SOURCE on again at `RDY`.
+- On the pattern screen EXT SOURCE presses are ignored, as in stock pattern mode; an input already on stays on.
 
 ## Backups
 

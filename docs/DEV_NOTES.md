@@ -3196,3 +3196,16 @@ On build G (out/v240-g/sp404sx_up.bin), with something playing into the input:
 3. MIDI EXT SOURCE (note 46 on the unit's channel) at RDY: the input heard, the light on, the recording not started;
    a pad then starts it. MIDI EXT SOURCE outside resampling: as before.
 4. Build F's checklist once more, quickly (pan CANCEL; EXT SOURCE recorded; outside resampling as before).
+
+#### v2.40 test build G on hardware (owner, 2026-12-20)
+"The light works now." Owner's call: step F2 (EXT SOURCE on before resampling stays on) left out of v2.40 (one press
+at RDY does the same; it would touch Roland's sampler set-up shared with sampling from the input). Release from G.
+
+## Release v2.40 (2026-12-20)
+- Release file = test build G byte for byte (rebuilt from cb455f5 and compared): SHA-256
+  `a964f26d42cded1616fb69029e60b7b6b8de1e4d76996cbc922724fd704ebf84`, MD5 `a9f098950ac68b33f6b734cac51d7d61`, 19,001
+  program bytes changed. docs/extrafirmware-patch.js regenerated (615 runs); patch.py and the web patcher's core
+  (patcher-core.js under JavaScriptCore; no Node here) give the identical file; patch.py refuses the patched file.
+- baseline.json: G's patch sites 0x0C084A44, 0x0C0F1ABC, 0x0C12F2A4 and .text.smpstub (0x0C0CE0A0); same.sh's
+  default hash is G's ("same" verified). Every host test passes.
+- Docs: CHANGELOG, README, INSTALL, STATUS, USER_GUIDE, TROUBLESHOOTING and the web page updated for builds C..G.

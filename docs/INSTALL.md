@@ -26,7 +26,7 @@ It prints
 
 ```
 SP-404SX/A EXTRAfirmware v2.40 written to out/sp404sx_up.bin
-SHA-256 8d0e35b259917c276b9121e658afbde5018d8e56725feb9415323aed2405dae9
+SHA-256 a964f26d42cded1616fb69029e60b7b6b8de1e4d76996cbc922724fd704ebf84
 ```
 
 Either way the file you get is named `sp404sx_up.bin` and has that SHA-256. The SP-404SX/A only installs

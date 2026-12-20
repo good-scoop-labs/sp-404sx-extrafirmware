@@ -9,7 +9,7 @@ into equal slices across its bank's pads, per-pad **mute groups** (choke) and pe
 chromatic notes and slices, patterns can be resampled, and Roland's backups keep these settings.
 
 > **Current release: v2.40** (the version screen shows `2.40`), based on Roland's system 1.07.
-> Output file: `sp404sx_up.bin`, SHA-256 `8d0e35b259917c276b9121e658afbde5018d8e56725feb9415323aed2405dae9`.
+> Output file: `sp404sx_up.bin`, SHA-256 `a964f26d42cded1616fb69029e60b7b6b8de1e4d76996cbc922724fd704ebf84`.
 
 ## What it adds
 
@@ -95,8 +95,9 @@ following the sample like the speeds. Turning CTRL 3 while a pad plays glides th
 ### Patterns while resampling
 
 At `RDY` (or `REC`) on the resampling screen, press **PATTERN SELECT** and choose a pattern: the recording starts
-with it. Change patterns while it records, press PATTERN SELECT to go back and play pads over it, and REC to end
-the recording (the pattern stops with it).
+with it. Change patterns (and banks, effects, MFX) while it records, press PATTERN SELECT to go back and play pads
+over it, and REC to end the recording (the pattern stops with it). `POL` chords record with every note, and
+**EXT SOURCE** works while resampling too (as on the SP-303): the input is heard and recorded with everything else.
 
 ### Backups
 

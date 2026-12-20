@@ -90,6 +90,9 @@ chromatic menu (SHIFT + TIME/BPM) and turn CTRL 2 to `OFF`; please open an issue
 **A pattern's chromatic notes or slices are silent.** They play only while the bank is chromatic (or chopped).
 Turn chromatic mode or chop mode back on. On an older version or stock they are always silent.
 
+**EXT SOURCE was on, then resampling switched it off.** Starting resampling switches the input off. Turn EXT SOURCE on
+again at `RDY`; it doesn't start the recording.
+
 **PATTERN SELECT does nothing while resampling.** It works at `RDY` and `REC` on the resampling screen, not while
 choosing the destination pad or sampling from the inputs.
 
