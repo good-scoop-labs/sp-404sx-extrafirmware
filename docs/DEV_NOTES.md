@@ -3056,3 +3056,29 @@ On build D (out/v240-d/sp404sx_up.bin):
 4. MFX on the pattern page while resampling: ignored; on the resampling page: as before.
 5. After REC: the play page's effects and pattern mode as usual.
 6. Build C's checklist items 1, 2, 4..6 once more (POL chords and the test pattern while resampling, and outside it).
+
+#### v2.40 test build D on hardware (owner, 2026-12-19)
+"Everything seems to work as it should": pattern banks and effects on the pattern page while resampling, effects back
+on the resampling page, POL and the test pattern. The owner asked for MFX on the pattern page too.
+
+### v2.40 test build E: MFX on the pattern page while resampling (untested on hardware)
+- Read: on the pattern page MFX (30) not with button 44 held opens slot 2, CPageMFXSelect (object 0x0CDAFA08, vtable
+  0x0C12DC64); its button handler takes MFX's release to the page manager's back switch 0x0C0BE90C (the page before).
+  The page manager stops the pattern (0x0C0B9AA4) and the pads only when it enters a page of class 1 / 2 (method
+  +60); CPageMFXSelect is class 3, as is the pattern page: the pattern plays on both ways. The resampling page opens
+  the same page (the trace: MFX pressed mid-recording there, back with the recording running).
+- rsp_ptnev keeps 25..30 (was 25..29). Known, as on stock from the resampling page: a recording that ends by itself
+  while MFX is held sends its message to CPageMFXSelect (ignored); back on the pattern page and the resampling page
+  it shows RDY, idle; REC goes to the play page.
+- test_resmp: MFX Roland's, still resampling (shown failing first). Against D: 2 bytes (rsp_ptnev's bound 29 -> 30
+  and its button mask word); no new patch site.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.40 test build E default | `ddeb7bd9fafc864d2f84f572d38fb215` | `465e3efbd725f9cbe4cbaecf949ea7d0aa3d7c54086bd1a53f8450c9615b6703` | 18,872 |
+
+#### v2.40 test build E hardware checklist (for the owner)
+On build E (out/v240-e/sp404sx_up.bin):
+1. Resampling, pattern page, a pattern playing, at RDY and while recording: hold MFX, choose an effect, release:
+   back on the pattern page, the pattern still playing, the recording still running; the effect is the one chosen.
+2. Build D's checklist once more, quickly: banks, effects, PATTERN SELECT back, REC.

@@ -29,9 +29,9 @@ static int msgs, msg_arg; static int msg_orig(void *page, int m) { msgs++; msg_a
 static int midis; static int midi_orig(void *page, const unsigned char *m) { midis++; return 0; }
 static int idles, idle_ans; static int idle_orig(void) { idles++; return idle_ans; }   /* Roland's 0x0C08FD50 */
 static int pens, pen_mode; static int pen_orig(void *page) { pens++; pen_mode = ptn_mode; return 0; }
-static int all_swallowed(void) {                         /* every button but pads, banks (15..19), effects (25..29) and
-                                                           PATTERN SELECT; MFX (30) too */
-  static const int ids[] = { 0, 13, 14, 20, 21, 23, 24, 30, 31, 32, 33, 34, 35, 36, 39, 40, 41, 44, 45 };
+static int all_swallowed(void) {                         /* every button but pads, banks (15..19), effects and MFX
+                                                           (25..30) and PATTERN SELECT */
+  static const int ids[] = { 0, 13, 14, 20, 21, 23, 24, 31, 32, 33, 34, 35, 36, 39, 40, 41, 44, 45 };
   int ok = 1;
   for (int i = 0; i < (int)(sizeof ids / sizeof *ids); i++)
     ok &= !ptn_ev(0, ids[i], 1) && !ptn_ev(0, ids[i], 0) && mock_setpage_slot == -1;
@@ -81,7 +81,7 @@ int main(void) {
   { int ok = 1;
     for (int id = 25; id <= 29; id++) ok &= ptn_ev(0, id, 1) && ptn_ev(0, id, 0);
     CHECK(ok, "  the effect buttons (25..29): Roland's"); }
-  CHECK(!ptn_ev(0, 30, 1) && mock_setpage_slot == -1, "  MFX (30): ignored (Roland's opens another page)");
+  CHECK(ptn_ev(0, 30, 1) && ptn_ev(0, 30, 0) && chr_st.rsp == 1, "  MFX (30): Roland's (held: its MFX select page, class 3; released: back here), still resampling");
   CHECK(ptn_ev(1, 0, 10) && ptn_ev(1, 2, 120), "  the knobs: Roland's");
   CHECK(all_swallowed(), "  every other button (REC, CANCEL, REMAIN, the effects, ...): ignored, no page change");
   mock_shift = 1;

@@ -33,11 +33,13 @@ NOINLINE int rsp_rsmev(void *page, struct event *e, evfn orig) {
 }
 /* Pattern page event (ptnev_stub): while resampling, only what plays patterns is Roland's: the pads (choose, start,
    stop, queue), the bank buttons (15..19: Roland's bank select takes the pattern bank on this page), the effect
-   buttons (25..29) and the knobs. PATTERN SELECT goes back to the resampling page, at REC if the recording started
+   buttons (25..29), MFX (30: held, Roland's MFX select page, class 3 like this one, so the pattern plays on; released,
+   back here) and the knobs. PATTERN SELECT goes back to the resampling page, at REC if the recording started
    meanwhile (its own message was taken here: rsp_ptnmsg); pattern mode stays as it is. Everything else is ignored:
-   those buttons leave for pages that neither end the recording nor come back here (MFX, SHIFT + a pad: the settings
-   pages). */
-#define RSP_KEEP(id) ((unsigned)((id) - 1) < 12 || (unsigned)((id) - BTN_BANK) < 5 || (unsigned)((id) - BTN_FX) < 5)
+   those buttons leave for pages that neither end the recording nor come back here (SHIFT + a pad: the settings
+   pages). (A recording that ends by itself while MFX is held: its message goes to the MFX page, as from the
+   resampling page on stock.) */
+#define RSP_KEEP(id) ((unsigned)((id) - 1) < 12 || (unsigned)((id) - BTN_BANK) < 5 || (unsigned)((id) - BTN_FX) < 6)
 NOINLINE int rsp_ptnev(void *page, struct event *e, evfn orig) {
     int id = e->id;
     if (!chr_st.rsp || e->type == 1) return orig(page, e);
