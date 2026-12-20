@@ -3209,3 +3209,32 @@ at RDY does the same; it would touch Roland's sampler set-up shared with samplin
 - baseline.json: G's patch sites 0x0C084A44, 0x0C0F1ABC, 0x0C12F2A4 and .text.smpstub (0x0C0CE0A0); same.sh's
   default hash is G's ("same" verified). Every host test passes.
 - Docs: CHANGELOG, README, INSTALL, STATUS, USER_GUIDE, TROUBLESHOOTING and the web page updated for builds C..G.
+
+## POL notes share one velocity: step 0 (official image, read only; branch pol-velocity off main a711118)
+Owner (2026-12-20, before publishing v2.40): in a POL bank, a new note at another velocity changes every sounding
+note to that velocity, at once (a jump), from the pads and from MIDI. v2.40 is held for the fix.
+
+a. **Cause (Roland's design, there since POL build B).** The voice start 0x0C093FB8 stores the velocity in the pad's
+   head buffer +1 (0x0C094010; noted in POL's step 0, readers not traced then). Its one reader is 0x0C092A88(player,
+   &level, &velocity, &mode): the pad's level through the table 0x0C0F6538 and HEADBUF(pad) + 1, raw. It is called
+   (bsr, two sites: 0x0C0933B4, 0x0C09341E) from the audio mixer 0x0C093000 (a callback: pool words 0x0C09320C,
+   0x0C0F6528), which mixes 32 samples a pass as sample x level x velocity >> 17 (per-voice arrays at +192 / +240 of
+   its state) and refreshes every voice's level / velocity / mode from its pad after each pass. So the velocity is
+   per pad, read every 32 samples: every voice of a POL source takes the newest note's velocity within a millisecond.
+   test_poly passed because it models the slots' velocity (+20: only the steal reads it), not the mixer.
+b. **No hook in the mixer.** The read is a bsr (no literal; no area of ours in bsr range), inside the audio callback.
+c. **Design: the velocity in our own per-voice stage.** pan_fill runs once a block for every voice, knows the voice
+   and already recognises a POL note's voice (chr_pv[v]: pad and key set). So:
+   - chr_play starts a POL note with velocity 127 (R_PLAYNS): the pad's velocity byte stays 127 while the bank plays
+     POL notes, whatever is played, so Roland's mixer scales none of them.
+   - The note's own velocity goes with its tag: chr_st.tvel (a spare byte, +44), copied by chr_vstart into
+     chr_pv[v]'s spare byte at the fresh start, before the first blocks are made (as the pitch and key are).
+   - pan_fill scales a POL voice's frames by (velocity + 1) / 128 (unity at 127; Roland's is velocity / 127, linear:
+     within 1 %): folded into the two glide levels for two-channel voices, a plain scale of L for a one-channel
+     voice. A voice with no POL tag (every other pad, MON banks): exactly as now.
+   - MON banks keep Roland's velocity (one voice: nothing to share).
+d. **What it touches.** pan_fill and chr_vstart (hand assembly, .text.polstart) are in the pinned audio path: their
+   bytes change, so the baseline's audio hashes for them change with this build, deliberately. The bit-exact host
+   tests (test_resampler, test_stream, test_pan, test_stress) must stay as they are for every voice without a POL
+   tag. Known difference: Roland's steal picks its victim by the slots' velocity band (+20); POL notes all read 127
+   there now, so among POL notes the oldest goes first whatever its velocity (before: the quietest band first).
