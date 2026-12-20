@@ -84,3 +84,13 @@ NOINLINE int rsp_start(idlefn orig) {
 NOINLINE int rsp_idle(idlefn orig) {
     return chr_st.rsp ? 1 : orig();
 }
+/* The resampling page's refresh (rsmref_stub, its vtable slot; Roland's UI loop calls the page shown's refresh every
+   other pass, 0x0C0D1A4E): Roland's, then the EXT SOURCE light from the input state, as the play, pattern and MFX
+   pages draw it (0x0C0D1098: lit when 0x0C0F1A58 answers 1). Stock never needs it there: resampling turned the input
+   off and refused EXT SOURCE (test build F lets it through). */
+typedef int (*refrfn)(void *page);
+NOINLINE int rsp_refresh(void *page, refrfn orig) {
+    int r = orig(page);
+    R_LED(LED_EXT, R_INPUTON() == 1);
+    return r;
+}

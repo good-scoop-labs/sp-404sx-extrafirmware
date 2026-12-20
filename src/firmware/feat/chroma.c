@@ -358,6 +358,9 @@ NOINLINE int chr_note(unsigned char *ev, notefn orig) {
         if (vel != 0 && vel != 255 && !R_KINDOK(K_PTN)) return 0;   /* as Roland's handler asks before a note on */
     } else {
         if (ev[1] != K_MIDI) return orig(ev);
+        /* MIDI EXT SOURCE while resampling: Roland's MIDI path has switched the input itself; its note handler would
+           only kick an armed sampler (the recording must not start from EXT SOURCE: v2.40 test build G) */
+        if (note == EXT_NOTE && ch == R_GET(P_MIDICH, -1) && (chr_page() == 2 || chr_st.rsp)) return 0;
         for (b = 0; b < 10; b++)
             if (chr_tab.b[b].src && chr_tab.b[b].ch == ch) break;
         if (b == 10) return orig(ev);

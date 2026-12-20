@@ -358,6 +358,7 @@ EXTOK_PTR, EXTOK_FN, EXTOK_LOAD = 0x0C0F1ABC, 0x0C08FD60, 0x0C0F1996
 # 0x0C08FD50, asked by the UI's pattern start 0x0C0B9AC0 (its own literal) and by the MIDI sync start / continue
 # callbacks 0x0C0B2760 / 0x0C0B27A8 (one literal)
 RSMEV_SLOT, RSMEV_FN = 0x0C12F28C, 0x0C0CAF40
+RSMREF_SLOT, RSMREF_FN = 0x0C12F2A4, 0x0C0CB158    # (v2.40 test build G) the resampling page's refresh (vtable +52)
 PTNEV_SLOT, PTNEV_FN = 0x0C12EFFC, 0x0C0C9C9C
 PTNMIDI_SLOT, PTNMIDI_FN = 0x0C12F004, 0x0C0C9CD0
 PTNMSG_SLOT, PTNMSG_FN = 0x0C12F00C, 0x0C0C9D18
@@ -570,6 +571,8 @@ HOOKS = (
     H('play_pad: sampler mode (busy-pad refusal)', 'literal', {SMPMODE_PTR: SMPMODE_LOADS}, SMPMODE_FN, 'smpmode_stub',
       'chroma', SMP + '; Roland\'s answer unless chr_play is starting a POL note (chr_st.polst, 0 in the image)',
       at={0x0C084A20: ((4, '434b'), (6, '2008')), 0x0C084940: ((6, '434b'), (8, '8802'))}),
+    H('resampling page refresh (EXT SOURCE light)', 'slot', {RSMREF_SLOT: None}, RSMREF_FN, 'rsmref_stub', 'resmp',
+      UI + '; Roland\'s refresh, then LED 61 from the input state (0x0C0F1A58), as the play page draws it', only=True),
     H('EXT SOURCE: refused while resampling', 'literal', {EXTOK_PTR: (EXTOK_LOAD,)}, EXTOK_FN, 'extok_stub', 'resmp',
       UNTRACED + 'a constant answer (0): no RAM read, nothing of ours called', at=((2, '434b'), (4, '8801'))),
 )

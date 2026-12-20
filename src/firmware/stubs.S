@@ -700,7 +700,16 @@ smpmode_stub:
 extok_stub:
         rts
         mov     #0,r0
-        .global extok_stub
+/* (test build G) The resampling page's refresh: its vtable slot 0x0C12F2A4 (Roland's 0x0C0CB158(page)):
+   rsp_refresh(page, orig), UI task. */
+rsmref_stub:
+        mov.l   .Lrsmref_orig,r5
+        mov.l   .Lc_rsmref,r0
+        CALL_R0
+        .balign 4
+.Lc_rsmref:     .long rsp_refresh
+.Lrsmref_orig:  .long 0x0C0CB158
+        .global extok_stub, rsmref_stub
 
 /* ---- chop mode: Roland's PAD_INFO save (0x0C089DE4) first runs its table check 0x0C089C44 (no arguments), which
    points every pad back at its own entry; its bsr at 0x0C089E1A comes here instead (the dead filename helper, in

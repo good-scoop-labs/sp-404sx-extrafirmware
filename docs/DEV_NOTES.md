@@ -3161,3 +3161,38 @@ On build F (out/v240-f/sp404sx_up.bin), with something playing into the input (l
 6. Build E's checklist once more, quickly (POL chords, banks, effects, MFX while resampling).
 If the input is heard but not in the recording, the DSP records before the input joins: F2 is then not possible this
 way (tell me what you heard).
+
+#### v2.40 test build F on hardware (owner, 2026-12-19)
+EXT SOURCE works while resampling (heard and recorded; "behaves well"), but its light stays off. The owner wants MIDI
+EXT SOURCE to leave RDY alone too.
+
+### v2.40 test build G: the EXT SOURCE light while resampling, MIDI EXT SOURCE at RDY (untested on hardware)
+- Read: LED 61 (button 13's, Roland's button -> LED table 0x0C138B74) is drawn by the pages from the input state:
+  0x0C0D1098 (lit when 0x0C0F1A58 answers 1), called by the play page, the pattern page and CPageMFXSelect; never by
+  the resampling page, and the EXT SOURCE handler doesn't light it. The handler runs in the MIDI / panel input task
+  (entry 0x0C0F2810, early: DEV_NOTES "N1" b), which never calls R_LED in Roland (the LED driver 0x0C0ADEF8 writes
+  bits of a shared image): so the light is drawn in the UI task instead. Page refresh (vtable +52) is periodic: the
+  UI loop calls the page shown's refresh every other pass (0x0C0D1A4E -> 0x0C0BEA64).
+- rsmref_stub on the resampling page's refresh slot 0x0C12F2A4 (Roland's 0x0C0CB158, only that pointer): Roland's,
+  then R_LED(61, 0x0C0F1A58() == 1). Covers every way the input turns on and off. (A first version hooked the input
+  switch's literal 0x0C0F1AD4: dropped before building, for the task reason above.)
+- MIDI EXT SOURCE: chr_note takes a MIDI note 46 on the unit's channel while resampling (RDY / REC, the pattern page
+  with chr_st.rsp) and does nothing: Roland's MIDI path 0x0C0F16D0 has switched the input itself; its note handler
+  would only kick the armed sampler. Other notes, other channels, other pages: as before.
+- Tests: test_resmp (the light after Roland's refresh, on / off / another answer), test_chroma (MIDI note 46: no
+  note handler, no kick at RDY, REC, the pattern page; Roland's otherwise: 6 shown failing first). The row refuses
+  another slot value and a second pointer to the refresh (shown).
+- New patch site 0x0C12F2A4. Against F: 751 bytes in 12 runs (chr_note longer in the vtable block, the code after it
+  moves; rsp_refresh placed in bdpool; chop_erase, chop_cpath, chr_holdclr moved). Free 2,424 B.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.40 test build G default | `a9f098950ac68b33f6b734cac51d7d61` | `a964f26d42cded1616fb69029e60b7b6b8de1e4d76996cbc922724fd704ebf84` | 19,001 |
+
+#### v2.40 test build G hardware checklist (for the owner)
+On build G (out/v240-g/sp404sx_up.bin), with something playing into the input:
+1. Resampling, RDY and REC: EXT SOURCE held, and latched with HOLD: lit while the input is on, dark when it goes off.
+2. On the pattern page while resampling, and with MFX held: the light as the input is.
+3. MIDI EXT SOURCE (note 46 on the unit's channel) at RDY: the input heard, the light on, the recording not started;
+   a pad then starts it. MIDI EXT SOURCE outside resampling: as before.
+4. Build F's checklist once more, quickly (pan CANCEL; EXT SOURCE recorded; outside resampling as before).

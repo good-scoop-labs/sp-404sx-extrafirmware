@@ -13,6 +13,8 @@ static int rsm_msg(void *page, int msg) { rsm_msgs++; rsm_page = page; rsm_arg =
 #define R_RSMMSG rsm_msg
 static int ptn_stops; static void ptn_stop(void) { ptn_stops++; }   /* Roland's pattern stop 0x0C0B9AA4 */
 #define R_PTNSTOP ptn_stop
+static int input_on; static int inputon_fn(void) { return input_on; }   /* Roland's 0x0C0F1A58: the input is on */
+#define R_INPUTON inputon_fn
 static int ptn_mode = -1, ptn_modes;                    /* Roland's mode word 0x0CE327C8 (setter 0x0C0F1A3C): 1 = the
                                                            bank buttons act on the pattern bank, 0 = on the sample bank */
 static void ptn_setmode(int on) { ptn_mode = on; ptn_modes++; }
@@ -28,6 +30,7 @@ static int ptn_ev(int type, int id, int val) { struct event e = { type, (unsigne
 static int msgs, msg_arg; static int msg_orig(void *page, int m) { msgs++; msg_arg = m; return 0; }
 static int midis; static int midi_orig(void *page, const unsigned char *m) { midis++; return 0; }
 static int idles, idle_ans; static int idle_orig(void) { idles++; return idle_ans; }   /* Roland's 0x0C08FD50 */
+static int refs; static int ref_orig(void *page) { refs++; return 5; }  /* the resampling page's refresh 0x0C0CB158 */
 static int pens, pen_mode; static int pen_orig(void *page) { pens++; pen_mode = ptn_mode; return 0; }
 static int all_swallowed(void) {                         /* every button but pads, banks (15..19), effects and MFX
                                                            (25..30) and PATTERN SELECT */
@@ -119,6 +122,15 @@ int main(void) {
   CHECK(msgs == 1 && msg_arg == 4 && !rsm_msgs, "  the pattern page's own messages (3..5): Roland's");
   midis = 0; rsp_ptnmidi(mock_page, (const unsigned char *)"\xa4\x00\x00\x13", midi_orig);
   CHECK(!midis && chr_st.rsp == 1, "a MIDI stop on the pattern page: the page stays (Roland's would go to the play page)");
+
+  /* ---- the EXT SOURCE light (v2.40 test build G): the resampling page's refresh (rsmref_stub, UI task, periodic)
+     draws LED 61 from the input state after Roland's, as the play page's does (0x0C0D1098) */
+  { mock_led[61] = 7; refs = 0; input_on = 1;
+    CHECK(rsp_refresh(rsm_obj, ref_orig) == 5 && refs == 1 && mock_led[61] == 1, "resampling page refresh, input on: Roland's refresh (its answer), then EXT SOURCE lit");
+    input_on = 0; rsp_refresh(rsm_obj, ref_orig);
+    CHECK(refs == 2 && mock_led[61] == 0, "  input off: dark");
+    input_on = 2; rsp_refresh(rsm_obj, ref_orig);
+    CHECK(mock_led[61] == 0, "  any other answer: dark (as Roland's draw: lit only for 1)"); input_on = 0; }
 
   /* ---- the end: the play page */
   pens = 0; ptn_stops = 0; chr_st.rsp = 1; mock_page[0] = 0x0C12E044u; ptn_mode = 1; pen_mode = -2;
