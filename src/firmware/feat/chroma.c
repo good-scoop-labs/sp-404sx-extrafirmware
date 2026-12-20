@@ -274,8 +274,11 @@ NOINLINE int chr_page_event(void *page, struct event *e, evfn orig) {
 typedef int (*pgfn)(void *page);
 NOINLINE int chr_page_enter(void *page, pgfn orig) {
     int r;
-    if (chr_st.rsp) R_PTNMODE(0);                   /* resampling with patterns ends: pattern mode off as resampling
+    if (chr_st.rsp) {                               /* resampling with patterns ends: pattern mode off as resampling
                                                        left it; the play page's enter sets its own */
+        DIAG_TRACE(8, 0);
+        R_PTNMODE(0);
+    }
     r = orig(page);
     chr_st.show = 1;
     chr_st.menu = 0;

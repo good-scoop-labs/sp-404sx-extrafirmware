@@ -14,11 +14,19 @@ typedef int (*idlefn)(void);
 NOINLINE int rsp_rsmev(void *page, struct event *e, evfn orig) {
     unsigned st = ((const u32 *)page)[2] - 3;
     if (e->type == 0 && e->id == BTN_PTNSEL && e->val && st < 3) {
+        DIAG_TRACE(1, e->id);
         chr_st.rsp = 1;
         R_PTNMODE(1);
         R_SETPAGE(0, PG_PTNSEL);
         return 1;
     }
+#if DIAG                                            /* a press here after the pattern page was opened: before / after */
+    if (chr_st.rsp && e->type == 0 && e->val) {
+        int r;
+        DIAG_TRACE(6, e->id); r = orig(page, e); DIAG_TRACE(7, e->id);
+        return r;
+    }
+#endif
     return orig(page, e);
 }
 /* Pattern page event (ptnev_stub): while resampling, only what plays patterns is Roland's: the pads (choose, start,
@@ -30,8 +38,17 @@ NOINLINE int rsp_ptnev(void *page, struct event *e, evfn orig) {
     int id = e->id;
     if (!chr_st.rsp || e->type == 1) return orig(page, e);
     if (e->type != 0 || R_HELD(BTN_SHIFT)) return 0;
+#if DIAG                                            /* a pad or bank press: before / after Roland's handler */
+    if (((unsigned)(id - 1) < 12 || (unsigned)(id - 25) < 5) && e->val) {
+        int r;
+        DIAG_TRACE(2, id); r = orig(page, e); DIAG_TRACE(3, id);
+        return r;
+    }
+    if (e->val && id != BTN_PTNSEL) DIAG_TRACE(4, id);
+#endif
     if ((unsigned)(id - 1) < 12 || (unsigned)(id - 25) < 5) return orig(page, e);
     if (id == BTN_PTNSEL && e->val) {
+        DIAG_TRACE(5, id);
         if (SMPSTATE == 3) RSMPAGE[2] = 5;
         R_PTNMODE(0);
         R_SETPAGE(0, PG_RESMP);

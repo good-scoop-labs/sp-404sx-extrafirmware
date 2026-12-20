@@ -7,7 +7,8 @@
 #ifndef DIAG_ID
 #define DIAG_ID "?"                     /* build.py: the commit */
 #endif
-#define DIAG_VERSION 2
+#define DIAG_VERSION 3
+#define DIAG_TR      32                /* (format 3) trace entries kept: the last ones */
 #define DIAG_RING    16
 #define DIAG_QUIET   2000              /* ms of silence that close an interval (the pauses between a checklist's tests) */
 /* the counters (src/tools/diag.py names them in this order) */
@@ -26,7 +27,25 @@ struct diag_iv { u32 ticks, blocks, passes, p1, p4, p16, smax; u16 qmax; unsigne
    list, +17 state, +20 velocity, +22 channel in the voice, +23 voice, +28 note number), our POL tags (chr_pv: pad + 1,
    pitch, key, -). 440 B. */
 struct diag_snap { u32 tick; unsigned char why, spare[3]; u32 slots[12 * 8]; unsigned char pv[12][4]; };
-/* The file, written verbatim (header first; byte order: bom as written). 1136 B. */
+/* (format 3) What Roland's bank switch and effect-on read, as it was at a button press while resampling with
+   patterns (resmp.c's hooks; v2.40 hardware test: the pattern page's bank buttons, effects after coming back).
+   seq: the entry's number (low byte); where: 1 PATTERN SELECT taken on the resampling page, 2 / 3 before / after
+   Roland's pattern page handler (a pad or bank press), 4 a press the pattern page hook swallows, 5 PATTERN SELECT
+   back, 6 / 7 before / after Roland's resampling page handler (a press after the pattern page was opened), 8 the
+   play page entered (the end); id: the button; mode: the pattern mode word 0x0CE327C8; Roland's system settings
+   1, 11, 23 (0x0C0A9E5C); parameters 52 / 53 / 54 (the current pad, the sample bank, the pattern bank); the word
+   0x0CDAFDCC; the sampler's state; the resampling page's; bit 0 / 1: the words 0x0CDAF944 / 48 not zero; the low
+   bytes of the three words at 0x0C138D2C. 24 B. */
+struct diag_tr { unsigned char seq, where, id, mode; s16 sys1, sys11, sys23, p52, p53, p54, bankw;
+                 unsigned char smp, rsm, pick, st[3]; };
+#ifndef R_SYS
+#define R_SYS    ((int (*)(int id))0x0C0A9E5C)          /* Roland's system settings, by id */
+#define PTNMODEW (*(volatile const int *)0x0CE327C8)
+#define BANKW    (*(volatile const int *)0x0CDAFDCC)
+#define PICKW    ((volatile const int *)0x0CDAF944)
+#define BANKST   ((volatile const int *)0x0C138D2C)
+#endif
+/* The file, written verbatim (header first; byte order: bom as written). 1908 B. */
 struct diag_file {
     char magic[4];                      /* "DIAG" */
     u16 bom, version, size, ncnt;       /* 0x0102, DIAG_VERSION, sizeof, DC_N */
@@ -36,6 +55,8 @@ struct diag_file {
     u32 cnt[DC_N];
     struct diag_iv ring[DIAG_RING];     /* interval k (1, 2, ...) at ring[(k - 1) % 16] */
     struct diag_snap snap;              /* (format 2) */
+    struct diag_tr tr[DIAG_TR];         /* (format 3) entry k (0, 1, ...) at tr[k % 32] */
+    u32 ntr;                            /* entries taken since power-on */
 };
 /* In Roland's heap RAM (.vbss), cleared with the rest by the first tick past the UI guard. vr: each voice's last
    speed (16.16, vari_fill). open: an interval is running (cur); inpass: the drain is in a pass; due: while open, ms
@@ -50,6 +71,7 @@ int diag_ret(int k, int n, int i);
 void diag_n(int i);
 void diag_save(int ok);
 u32 diag_vret(u32 r, int v);
+void diag_trace(int where, int id);
 /* (each a call: the hooks grow by a few instructions, not by an inline counter's address and arithmetic) */
 #define DIAG_N(i)         diag_n(i)
 #define DIAG_IF(c, i)     do { if (c) diag_n(i); } while (0)
@@ -57,6 +79,7 @@ u32 diag_vret(u32 r, int v);
 #define DIAG_BLOCK(brk)   diag_block(brk)
 #define DIAG_TICK(ms)     diag_tick(ms)
 #define DIAG_RET(x, n, i) diag_ret((x), (n), (i))     /* x, counted as i when below n (n = 0: a failure only) */
+#define DIAG_TRACE(w, id) diag_trace((w), (id))
 /* The settings counters (saves done / failed, loads, VARISPD / CHROMA.BIN invalid): only with DIAG_SETTINGS=1. Off in
    the diagnostics builds since format 2 (code space for the slot watch; they showed nothing wrong in two hardware
    runs): their places stay in the file, at 0. */
@@ -79,4 +102,5 @@ u32 diag_vret(u32 r, int v);
 #define DIAG_SAVE(w, ok)  ((void)0)
 #define DIAG_RET(x, n, i) (x)
 #define DIAG_SET(i)       ((void)0)
+#define DIAG_TRACE(w, id) ((void)0)
 #endif
