@@ -229,24 +229,24 @@ int main(int argc, char **argv) {
       CHECK(diag.f.ntr == 1 && t->seq == 0 && t->where == 1 && t->id == 22 && t->mode == 0, "trace: PATTERN SELECT on the resampling page, the mode as it was before");
       CHECK(t->sys1 == 1 && t->sys11 == 2 && t->sys23 == 3 && t->p52 == 0 && t->p53 == 4 && t->p54 == 6 && t->bankw == 7 &&
             t->sr == 0x13 && t->pick == 2 && t->st[0] == 1 && t->st[1] == 0xFF && t->st[2] == 5, "  every value read (sampler 1, page state 3)");
-      mock_page[0] = 0x0C12EFE0u; e.id = 26; smp_state = 3;
+      mock_page[0] = 0x0C12EFE0u; e.id = 16; smp_state = 3;          /* bank B/G */
       rsp_ptnev(mock_page, &e, tr_bank);
-      CHECK(diag.f.ntr == 3 && diag.f.tr[1].where == 2 && diag.f.tr[1].id == 26 && diag.f.tr[1].mode == 1 && diag.f.tr[1].p54 == 6 &&
+      CHECK(diag.f.ntr == 3 && diag.f.tr[1].where == 2 && diag.f.tr[1].id == 16 && diag.f.tr[1].mode == 1 && diag.f.tr[1].p54 == 6 &&
             diag.f.tr[2].where == 3 && diag.f.tr[2].p54 == 1 && diag.f.tr[2].sys23 == 8 && diag.f.tr[2].seq == 2 && diag.f.tr[2].sr == 0x33,
             "  a bank press on the pattern page: before and after Roland's handler");
       e.val = 0; rsp_ptnev(mock_page, &e, tr_orig); CHECK(diag.f.ntr == 3, "  releases: not traced"); e.val = 1;
       e.type = 1; rsp_ptnev(mock_page, &e, tr_orig); CHECK(diag.f.ntr == 3, "  knobs: not traced"); e.type = 0;
       e.id = 41; rsp_ptnev(mock_page, &e, tr_orig);
-      CHECK(diag.f.ntr == 4 && diag.f.tr[3].where == 4 && diag.f.tr[3].id == 41, "  a swallowed press (an effect button)");
+      CHECK(diag.f.ntr == 4 && diag.f.tr[3].where == 4 && diag.f.tr[3].id == 41, "  a swallowed press (button 41)");
       e.id = 22; rsp_ptnev(mock_page, &e, tr_orig);
-      CHECK(diag.f.ntr == 5 && diag.f.tr[4].where == 5 && diag.f.tr[4].mode == 1 && ptn_modew == 0, "  PATTERN SELECT back: the mode before it is set to 0");
+      CHECK(diag.f.ntr == 5 && diag.f.tr[4].where == 5 && diag.f.tr[4].mode == 1 && ptn_modew == 1, "  PATTERN SELECT back: traced, pattern mode kept");
       mock_page[0] = VT_RESMP; mock_page[2] = 5; e.id = 41; ptn_modew = 1;
       rsp_rsmev(mock_page, &e, tr_orig);
       CHECK(diag.f.ntr == 7 && diag.f.tr[5].where == 6 && diag.f.tr[5].id == 41 && diag.f.tr[5].mode == 1 && diag.f.tr[6].where == 7,
             "  a press on the resampling page afterwards: before and after Roland's handler");
       mock_page[0] = VT_PLAY; chr_page_enter(mock_page, tr_pen);
       CHECK(diag.f.ntr == 8 && diag.f.tr[7].where == 8 && !chr_st.rsp, "  the play page entered: the end");
-      mock_page[0] = 0x0C12EFE0u; e.id = 26; rsp_ptnev(mock_page, &e, tr_orig);
+      mock_page[0] = 0x0C12EFE0u; e.id = 16; rsp_ptnev(mock_page, &e, tr_orig);
       mock_page[0] = VT_RESMP; e.id = 41; rsp_rsmev(mock_page, &e, tr_orig);
       CHECK(diag.f.ntr == 8, "  not resampling with patterns: nothing traced");
       chr_st.rsp = 1; mock_page[0] = 0x0C12EFE0u;

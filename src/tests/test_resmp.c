@@ -29,8 +29,9 @@ static int msgs, msg_arg; static int msg_orig(void *page, int m) { msgs++; msg_a
 static int midis; static int midi_orig(void *page, const unsigned char *m) { midis++; return 0; }
 static int idles, idle_ans; static int idle_orig(void) { idles++; return idle_ans; }   /* Roland's 0x0C08FD50 */
 static int pens, pen_mode; static int pen_orig(void *page) { pens++; pen_mode = ptn_mode; return 0; }
-static int all_swallowed(void) {                         /* every button but pads, banks A..E and PATTERN SELECT */
-  static const int ids[] = { 0, 13, 14, 15, 16, 17, 18, 19, 20, 21, 23, 24, 30, 31, 32, 33, 34, 35, 36, 39, 40, 41, 44, 45 };
+static int all_swallowed(void) {                         /* every button but pads, banks (15..19), effects (25..29) and
+                                                           PATTERN SELECT; MFX (30) too */
+  static const int ids[] = { 0, 13, 14, 20, 21, 23, 24, 30, 31, 32, 33, 34, 35, 36, 39, 40, 41, 44, 45 };
   int ok = 1;
   for (int i = 0; i < (int)(sizeof ids / sizeof *ids); i++)
     ok &= !ptn_ev(0, ids[i], 1) && !ptn_ev(0, ids[i], 0) && mock_setpage_slot == -1;
@@ -75,8 +76,12 @@ int main(void) {
     for (int id = 1; id <= 12; id++) ok &= ptn_ev(0, id, 1) && ptn_ev(0, id, 0);
     CHECK(ok, "resampling: pads choose, start and stop patterns (Roland's)"); }
   { int ok = 1;
+    for (int id = 15; id <= 19; id++) ok &= ptn_ev(0, id, 1) && ptn_ev(0, id, 0);
+    CHECK(ok, "  bank buttons A/F..E/J (15..19): Roland's (its bank select acts on the pattern bank on this page)"); }
+  { int ok = 1;
     for (int id = 25; id <= 29; id++) ok &= ptn_ev(0, id, 1) && ptn_ev(0, id, 0);
-    CHECK(ok, "  bank buttons A..E (F..J): Roland's"); }
+    CHECK(ok, "  the effect buttons (25..29): Roland's"); }
+  CHECK(!ptn_ev(0, 30, 1) && mock_setpage_slot == -1, "  MFX (30): ignored (Roland's opens another page)");
   CHECK(ptn_ev(1, 0, 10) && ptn_ev(1, 2, 120), "  the knobs: Roland's");
   CHECK(all_swallowed(), "  every other button (REC, CANCEL, REMAIN, the effects, ...): ignored, no page change");
   mock_shift = 1;
@@ -88,7 +93,7 @@ int main(void) {
   ptn_mode = 1;
   CHECK(!ptn_ev(0, 22, 1) && mock_setpage_slot == 5 && chr_st.rsp == 1 && rsm_obj[2] == 3,
         "  PATTERN SELECT, armed: back to the resampling page (slot 5) at RDY, still resampling");
-  CHECK(ptn_mode == 0, "  pattern mode off again, as the resampling page set it (its bank buttons: the sample bank)");
+  CHECK(ptn_mode == 1, "  pattern mode stays on: the effects keep acting on the pattern until a pad is played");
   ptn_modes = 0;
   CHECK(!ptn_ev(0, 22, 0) && !ptn_modes, "  its release: the mode untouched");
   ptn_mode = 1;

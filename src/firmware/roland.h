@@ -23,6 +23,8 @@ struct event { int type; unsigned char id; s8 val; };
 #define PG_RESMP 5             /* page slots (R_SETPAGE): resampling, pattern select (CPagePtnSel, vtable 0x0C12EFE0) */
 #define PG_PTNSEL 18
 #define BTN_PTNSEL 22          /* PATTERN SELECT: play page -> slot 18, pattern page -> slot 1; ignored when resampling */
+#define BTN_BANK 15            /* the bank buttons A/F .. E/J: 15..19 (Roland's bank select 0x0C0D04E4, id - 15) */
+#define BTN_FX   25            /* the effect buttons: 25..29 (effect on / off: system setting 1); MFX: 30 */
 #ifndef SMPSTATE               /* patterns while resampling (resmp.c; DEV_NOTES "Patterns while resampling") */
 #define SMPSTATE  (*(volatile const int *)0x0CC1CB8C)                  /* the sampler: 0 idle, 1 armed, 3 recording */
 #define RSMPAGE   ((u32 *)0x0CDAFC0C)                                  /* the resampling page object (+8 state)     */

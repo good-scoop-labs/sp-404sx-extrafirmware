@@ -9,8 +9,10 @@ typedef int (*pmsgfn)(void *page, int msg);
 typedef int (*pmidifn)(void *page, const unsigned char *m);
 typedef int (*idlefn)(void);
 /* Resampling page event (rsmev_stub, its vtable slot): PATTERN SELECT at RDY / REC (page states 3..5: Roland arms at
-   3 and records at 5; 4 is never set) opens the pattern page, in pattern mode as stock enters it: Roland's bank
-   switch (0x0C0D0B10) acts on the pattern bank only in that mode, and the resampling page's set-up left it off. */
+   3 and records at 5; 4 is never set) opens the pattern page, in pattern mode as stock enters it: the effect buttons
+   act on the pattern in that mode (effect on 0x0C0D14CC), on the current pad otherwise (on the resampling page the
+   destination: empty), and the resampling page's set-up left it off. A pad played turns it off again (play_pad), as
+   on stock. */
 NOINLINE int rsp_rsmev(void *page, struct event *e, evfn orig) {
     unsigned st = ((const u32 *)page)[2] - 3;
     if (e->type == 0 && e->id == BTN_PTNSEL && e->val && st < 3) {
@@ -30,27 +32,28 @@ NOINLINE int rsp_rsmev(void *page, struct event *e, evfn orig) {
     return orig(page, e);
 }
 /* Pattern page event (ptnev_stub): while resampling, only what plays patterns is Roland's: the pads (choose, start,
-   stop, queue), the bank buttons and the knobs. PATTERN SELECT goes back to the resampling page, at REC if the
-   recording started meanwhile (its own message was taken here: rsp_ptnmsg), with pattern mode off again as the
-   resampling page had it (its bank buttons: the sample bank). Everything else is ignored: those
-   buttons leave for pages that neither end the recording nor come back here (SHIFT + a pad: the settings pages). */
+   stop, queue), the bank buttons (15..19: Roland's bank select takes the pattern bank on this page), the effect
+   buttons (25..29) and the knobs. PATTERN SELECT goes back to the resampling page, at REC if the recording started
+   meanwhile (its own message was taken here: rsp_ptnmsg); pattern mode stays as it is. Everything else is ignored:
+   those buttons leave for pages that neither end the recording nor come back here (MFX, SHIFT + a pad: the settings
+   pages). */
+#define RSP_KEEP(id) ((unsigned)((id) - 1) < 12 || (unsigned)((id) - BTN_BANK) < 5 || (unsigned)((id) - BTN_FX) < 5)
 NOINLINE int rsp_ptnev(void *page, struct event *e, evfn orig) {
     int id = e->id;
     if (!chr_st.rsp || e->type == 1) return orig(page, e);
     if (e->type != 0 || R_HELD(BTN_SHIFT)) return 0;
-#if DIAG                                            /* a pad or bank press: before / after Roland's handler */
-    if (((unsigned)(id - 1) < 12 || (unsigned)(id - 25) < 5) && e->val) {
+#if DIAG                                            /* a pad, bank or effect press: before / after Roland's handler */
+    if (RSP_KEEP(id) && e->val) {
         int r;
         DIAG_TRACE(2, id); r = orig(page, e); DIAG_TRACE(3, id);
         return r;
     }
     if (e->val && id != BTN_PTNSEL) DIAG_TRACE(4, id);
 #endif
-    if ((unsigned)(id - 1) < 12 || (unsigned)(id - 25) < 5) return orig(page, e);
+    if (RSP_KEEP(id)) return orig(page, e);
     if (id == BTN_PTNSEL && e->val) {
         DIAG_TRACE(5, id);
         if (SMPSTATE == 3) RSMPAGE[2] = 5;
-        R_PTNMODE(0);
         R_SETPAGE(0, PG_RESMP);
     }
     return 0;

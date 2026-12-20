@@ -28,11 +28,12 @@ TR_FIELDS = ('seq', 'where', 'id', 'mode', 'sys1', 'sys11', 'sys23', 'p52', 'p53
 WHERE = {1: 'resampling page: PATTERN SELECT taken', 2: 'pattern page: before Roland', 3: 'pattern page: after Roland',
          4: 'pattern page: swallowed', 5: 'pattern page: PATTERN SELECT back', 6: 'resampling page: before Roland',
          7: 'resampling page: after Roland', 8: 'play page entered (the end)'}
-BUTTONS = {22: 'PATTERN SELECT', 32: 'REC', 34: 'CANCEL', 35: 'REMAIN', 41: 'effect 41', 42: 'effect 42', 43: 'effect 43'}
+BUTTONS = {22: 'PATTERN SELECT', 30: 'MFX', 32: 'REC', 34: 'CANCEL', 35: 'REMAIN'}
 
 
 def button(i):
-    return f'pad {i}' if 1 <= i <= 12 else f'bank {i - 24}' if 25 <= i <= 29 else BUTTONS.get(i, f'button {i}') if i else '-'
+    return f'pad {i}' if 1 <= i <= 12 else f'bank {"ABCDE"[i - 15]}' if 15 <= i <= 19 else \
+        f'effect {i - 24}' if 25 <= i <= 29 else BUTTONS.get(i, f'button {i}') if i else '-'
 SNAP = 'IB3x384s48s'                                   # format 2: struct diag_snap (tick, why, 12 raw slots, tags)
 LISTS = {0: 'free', 1: 'allocating', 3: 'playing', 7: 'stopping', 8: 'waiting for the hardware'}
 WHY = {1: 'a slot stayed on the stopping / waiting list for a second', 2: 'a channel played alone for a second'}

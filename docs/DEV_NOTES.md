@@ -3017,3 +3017,42 @@ With the v2.40 file (out/v240) at hand. On build C (out/v240-c/sp404sx_up.bin):
 - The run (short: 22 entries): arm resampling (RDY); PATTERN SELECT; a bank button other than the one lit, then a
   second one; a pad (a pattern starts); PATTERN SELECT back; an effect button; a pad; the same effect button; REC.
   Then wait 5 s in silence, power off, DIAG.BIN.
+
+#### The trace on hardware (owner, 2026-12-19; build 6a31f96)
+60 presses, the last 22 kept (all on the resampling page after coming back, and the end). They settle the button ids:
+the owner's "effect button" was id 28 and MFX id 30 (system setting 1, effect on, toggled 1 <-> 0 with each press of
+28; setting 23, the effect chosen, went 3 -> 5 with MFX). So ids 25..29 are the five effect buttons, 30 MFX, and the
+bank buttons are 15..19 (Roland's tables: the resampling page and the pattern page send 15..19 to the bank select
+0x0C0D04E4(id - 15), 25..29 to the effect select 0x0C0D0B10, which step 0 b read as the bank switch).
+- Banks: rsp_ptnev swallowed 15..19 (and let 25..29 through as "banks"). Roland's bank select takes its bank from the
+  page shown (0x0C0D0260: the page's method +68), the pattern bank (parameter 54) on the pattern page: no sampler
+  check in it.
+- Effects: effect on 0x0C0D14CC acts on the pattern with the pattern mode word at 1, else on the current pad
+  (parameter 52: the trace shows 59 at the end, 48 after a pad). The resampling page's set-up sets the mode 0 and its
+  current pad is the destination (empty): an effect turned on there acts on a pad that plays nothing, until a pad is
+  played. Build C made it so on the way back too (R_PTNMODE(0)).
+
+### v2.40 test build D: pattern banks, effects on the pattern while resampling (untested on hardware)
+- rsp_ptnev, while resampling: pads (1..12), banks (15..19) and the effect buttons (25..29) are Roland's; MFX (30)
+  and everything else ignored, as before (MFX opens another page from there; not traced). BTN_BANK / BTN_FX in
+  roland.h. Pattern mode: on when PATTERN SELECT opens the pattern page (build C), kept on the way back (build C's
+  R_PTNMODE(0) there removed), off when resampling ends (chr_page_enter). A pad played turns it off (Roland's).
+- test_resmp: banks through, effects through, MFX ignored, the mode kept going back (2 shown failing first);
+  test_diag's bank press uses id 16. diag.py labels banks A..E, effects 1..5, MFX.
+- No new patch site (C's 0x0C084A44 only). Against C: 567 bytes in 12 runs (rsp_ptnev 4 B shorter; the packer
+  placed the same six functions differently). Free 2,544 B.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.40 test build D default | `0d3c455c4bb9c2977abfcaf2e79d4fc5` | `3d25854b6690875a74b0173911042a79a615d00e302ad02f1d996fa20212bd89` | 18,872 |
+
+#### v2.40 test build D hardware checklist (for the owner)
+On build D (out/v240-d/sp404sx_up.bin):
+1. Resampling, pattern page: the bank buttons change the pattern bank (LED moves; pads choose that bank's patterns),
+   A..E and F..J (a second press). Back on the resampling page: the recording lands on the destination pad chosen.
+2. Effects: on the pattern page while resampling, an effect button turns its effect on and it is heard on the
+   pattern (and is in the recording). Back on the resampling page, the same without a pad played first.
+3. A pad played over the pattern: effects then act on that pad, as on stock.
+4. MFX on the pattern page while resampling: ignored; on the resampling page: as before.
+5. After REC: the play page's effects and pattern mode as usual.
+6. Build C's checklist items 1, 2, 4..6 once more (POL chords and the test pattern while resampling, and outside it).
