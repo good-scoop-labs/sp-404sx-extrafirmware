@@ -2989,3 +2989,31 @@ With the v2.40 file (out/v240) at hand. On build C (out/v240-c/sp404sx_up.bin):
 4. After REC ends: the play page's bank buttons and pattern mode as usual (PATTERN SELECT, choose / stop a pattern).
 5. The same pad pressed twice while resampling (normal pad): as v2.30 (Roland's).
 6. POL and MON outside resampling, normal pads, a pattern outside resampling: as v2.40.
+
+#### v2.40 test build C on hardware (owner, 2026-12-19)
+- POL chords while resampling: work. The test pattern (POL chords and slices) resampled: works.
+- The pattern page's bank buttons while resampling: still nothing (the LED stays, nothing else changes). So the
+  pattern mode word is not what holds them (step 0 b was incomplete). Stock changes pattern banks with a pattern
+  playing (owner), so it is the resampling state.
+- New: after starting a pattern and going back to the resampling page, the effect buttons do nothing until a pad is
+  pressed (the owner believes on the v2.40 file too). Read: effect-on 0x0C0D14CC takes the pattern path with the mode
+  word at 1, else acts on the current pad (parameter 52) and does nothing without one; play_pad's panel start sets
+  the mode 0 and the pad. Which of the two is off after coming back is not known.
+- Owner's wish: the effect buttons should work on the pattern page while resampling too (build D).
+- Read since, not the cause: the button -> page lookup 0x0C0BEC38 answers only with SHIFT held; the bank presses
+  reach 0x0C0D0B10 as on the resampling page; the "busy" test 0x0C0D177C (pattern playing / sampler not idle) has one
+  caller, not on this path.
+
+### Diagnostics format 3: the trace (commits 96d9b56, 82a8e32, 6a31f96; for the two open points)
+- struct diag_tr, 16 B, the last 22 kept (diag_file 1,492 B; 32 x 24 B overflowed the 4 KB heap block by 392 B):
+  taken by resmp.c's hooks at a button press while resampling with patterns: PATTERN SELECT in (1) and back (5), a
+  pad or bank press on the pattern page before / after Roland's handler (2 / 3), a swallowed press (4), a press on
+  the resampling page afterwards before / after (6 / 7), the play page entered (8). Each: the pattern mode word,
+  system settings 1 / 11 / 23, parameters 52 / 53 / 54, the word 0x0CDAFDCC, the sampler's and the page's state,
+  the words 0x0CDAF944 / 48, the bytes at 0x0C138D2C. diag.py reads formats 1 to 3.
+- Only in DIAG=1 builds: the default build is test build C byte for byte (cd96b90493f84d1b..., rebuilt and compared).
+- Test build: out/v240-c-trace/sp404sx_up.bin, identity 6a31f96, SHA-256
+  5db6e96cce35aedb6993d8e7bd50de2927c1933744ee7b31185f45487949a980, MD5 f911179aeaea35b39ea6e0ce9390f5ac.
+- The run (short: 22 entries): arm resampling (RDY); PATTERN SELECT; a bank button other than the one lit, then a
+  second one; a pad (a pattern starts); PATTERN SELECT back; an effect button; a pad; the same effect button; REC.
+  Then wait 5 s in silence, power off, DIAG.BIN.
