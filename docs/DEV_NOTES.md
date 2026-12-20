@@ -3209,3 +3209,90 @@ at RDY does the same; it would touch Roland's sampler set-up shared with samplin
 - baseline.json: G's patch sites 0x0C084A44, 0x0C0F1ABC, 0x0C12F2A4 and .text.smpstub (0x0C0CE0A0); same.sh's
   default hash is G's ("same" verified). Every host test passes.
 - Docs: CHANGELOG, README, INSTALL, STATUS, USER_GUIDE, TROUBLESHOOTING and the web page updated for builds C..G.
+
+## POL notes share one velocity: step 0 (official image, read only; branch pol-velocity off main a711118)
+Owner (2026-12-20, before publishing v2.40): in a POL bank, a new note at another velocity changes every sounding
+note to that velocity, at once (a jump), from the pads and from MIDI. v2.40 is held for the fix.
+
+a. **Cause (Roland's design, there since POL build B).** The voice start 0x0C093FB8 stores the velocity in the pad's
+   head buffer +1 (0x0C094010; noted in POL's step 0, readers not traced then). Its one reader is 0x0C092A88(player,
+   &level, &velocity, &mode): the pad's level through the table 0x0C0F6538 and HEADBUF(pad) + 1, raw. It is called
+   (bsr, two sites: 0x0C0933B4, 0x0C09341E) from the audio mixer 0x0C093000 (a callback: pool words 0x0C09320C,
+   0x0C0F6528), which mixes 32 samples a pass as sample x level x velocity >> 17 (per-voice arrays at +192 / +240 of
+   its state) and refreshes every voice's level / velocity / mode from its pad after each pass. So the velocity is
+   per pad, read every 32 samples: every voice of a POL source takes the newest note's velocity within a millisecond.
+   test_poly passed because it models the slots' velocity (+20: only the steal reads it), not the mixer.
+b. **No hook in the mixer.** The read is a bsr (no literal; no area of ours in bsr range), inside the audio callback.
+c. **Design: the velocity in our own per-voice stage.** pan_fill runs once a block for every voice, knows the voice
+   and already recognises a POL note's voice (chr_pv[v]: pad and key set). So:
+   - chr_play starts a POL note with velocity 127 (R_PLAYNS): the pad's velocity byte stays 127 while the bank plays
+     POL notes, whatever is played, so Roland's mixer scales none of them.
+   - The note's own velocity goes with its tag: chr_st.tvel (a spare byte, +44), copied by chr_vstart into
+     chr_pv[v]'s spare byte at the fresh start, before the first blocks are made (as the pitch and key are).
+   - pan_fill scales a POL voice's frames by (velocity + 1) / 128 (unity at 127; Roland's is velocity / 127, linear:
+     within 1 %): folded into the two glide levels for two-channel voices, a plain scale of L for a one-channel
+     voice. A voice with no POL tag (every other pad, MON banks): exactly as now.
+   - MON banks keep Roland's velocity (one voice: nothing to share).
+d. **What it touches.** pan_fill and chr_vstart (hand assembly, .text.polstart) are in the pinned audio path: their
+   bytes change, so the baseline's audio hashes for them change with this build, deliberately. The bit-exact host
+   tests (test_resampler, test_stream, test_pan, test_stress) must stay as they are for every voice without a POL
+   tag. Known difference: Roland's steal picks its victim by the slots' velocity band (+20); POL notes all read 127
+   there now, so among POL notes the oldest goes first whatever its velocity (before: the quietest band first).
+
+### POL notes' own velocity, test build H (untested on hardware)
+Owner approved the step 0 design. Read further first: Roland's mixer 0x0C093000 multiplies sample x level (+192) x
+velocity (+240) >> 17, the velocity the raw byte 0x0C092A88 copies: linear, so vel / 127 per voice reproduces it.
+- POL starts at 127 (chr_play -> R_PLAYNS(kind, pad, 127)); the note's velocity in chr_tvel (one byte at the end of
+  the heap RAM block, .ledram: chr_st is image data with no spare byte left, 52 B, and chr_tab after it is addressed
+  by the audio path's chr_rseek; a first try with a chr_st field grew it to 56 B and moved chr_tab: caught by the
+  audio-bytes check, and chr_st's size is now a static assert); chr_vstart (C reference and .text.polstart) copies it
+  into chr_pv[v].vel at the fresh start (0 for every other start), restarts keep it.
+- pol_fill (new, in chrd, the audio pragma region): the fill stubs' literal .Lc_fill now points at it: pan_fill as
+  before, then a POL voice's frames x vel x 258 >> 15 (L for a one-channel voice, L and R for two); 127 and voices
+  without a POL velocity: nothing. pan_fill itself is unchanged (it is pinned and full: inline it was 116 B too many).
+- Audio path: only .text.polstart's bytes changed (3 instructions, 1 literal), its address kept: baseline.json's
+  audio hash for it updated, every other audio item as in the baseline (chr_rseek included).
+- Tests: test_poly (Roland's per-pad velocity byte modelled as the voice start writes it): a chord at 40 / 100 / 127
+  keeps the byte at 127 and each note at its own (exact frames for the own-pitch note), a later block of the first
+  note unchanged by the louder ones, the same key after an octave change, MIDI, 127 bit for bit, MON and a normal pad
+  Roland's, a panned mono source as two channels (both sides): 5 shown failing first. Two older checks corrected to
+  the new design (Roland's slot holds 127; a POL block = the MON block x 100 / 127). Every bit-exact audio test passes
+  unchanged (test_resampler, test_stream, test_pan, test_stress).
+- Known: Roland's voice steal picks the oldest note of the lowest velocity band (slot +20); POL notes all read 127.
+
+| Build | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.40 test build H default | `0ab9511dae59eb460e4f9f278a970ddc` | `961e76b0c24f47208c082e7f853b4a5aa3d08e98c3c21e349a75e361bc44a757` | 19,233 |
+
+#### v2.40 test build H hardware checklist (for the owner)
+On build H (out/v240-h/sp404sx_up.bin):
+1. A POL bank: hold a soft note, then play a hard one, and the reverse: no jump; each note keeps its own loudness.
+   From the pads and from MIDI; chords of 3..6 notes at mixed velocities.
+2. Loudness: a note at a given velocity sounds as loud in POL as the same note in MON (switch CTRL 2 and compare).
+3. A stereo source and a panned mono source in POL: velocity and pan both right.
+4. Varispeed and octaves on a POL bank; a loop source; GATE releases.
+5. MON banks, normal pads, chop slices, patterns: as before (velocity as stock).
+6. Resampling a POL chord (build G's resampling checks once, quickly).
+
+#### v2.40 test build H on hardware (owner, 2026-12-20)
+"Velocity is good now." Reported with it: a dense pattern that plays in full loses voices when resampled.
+
+### Voices while resampling: stock leaves 4 channels (read only; no change)
+Arming a resample (the command at 0x0C0891F4: the sampler mode word 0x0CC1CB6C = 2, then 0x0C0841A4) sets up the
+destination pad (R_GET 47; 1 or 2 channels by setting 49) and starts the recording through 0x0C084EE8(6, pad, level):
+it asks the slot counter 0x0C084634 for 8 free slots (lack = 8 - (list 0 + list 8)), steals for them (0x0C0846E0),
+then 0x0C084E1C(kind, pad, 8, channels) takes the recording's own 1 or 2 slots from list 4 (to list 5, then 6) and
+moves up to 8 slots from the free list 0 to list 10 (state 6, the destination's pad) for the recording's time. So of
+the 12 slots 4 are left: 4 mono or 2 stereo voices; a further start steals. Plain playback has 12. (The diagnostics
+run of build 6a31f96 shows it: at most 4 channels while resampling.) The 8 is a constant in two instructions
+(0x0C084EFE `mov #8,r4`, 0x0C084F16 `mov #8,r6`). Owner's call: left as stock and documented for v2.40; reserving
+fewer would be an experiment of its own (the mixer, the 5-block ring per start and the card writes share the time).
+
+## Release v2.40, from test build H (2026-12-20; replaces the release from G, which was never pushed)
+- Release file = test build H byte for byte (rebuilt from 275b61f and compared): SHA-256
+  `961e76b0c24f47208c082e7f853b4a5aa3d08e98c3c21e349a75e361bc44a757`, MD5 `0ab9511dae59eb460e4f9f278a970ddc`, 19,233
+  program bytes changed. docs/extrafirmware-patch.js regenerated (613 runs); patch.py and the web patcher's core give
+  the identical file; patch.py refuses the patched file; same.sh "same" on H's hash; every host test passes.
+- baseline.json: no new patch site or stub section against G; the audio hash of .text.polstart is H's (build H).
+- Docs: each POL note its own velocity; 4 voice channels while resampling (user guide, troubleshooting, changelog).
+- The local tag v2.40 moved from a711118 (G) to this release's merge.

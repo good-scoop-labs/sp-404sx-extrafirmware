@@ -844,7 +844,7 @@ PLACEMENT = (
     ('.dev', 'dev', ('base_bpm', 'cur_pad', 'show_bpm', 'pad_ratio')),
     ('.chra', 'chra', ('chop_xop',)),
     ('.chrb', 'chrb', ()),
-    ('.chrd', 'chrd', ('mute_page_event', 'chop_pend', '.text.smpstub', 'chr_smpmode')),
+    ('.chrd', 'chrd', ('mute_page_event', 'chop_pend', '.text.smpstub', 'chr_smpmode', 'pol_fill')),
     ('.chrf', 'chrf', ('.text.panstubs', '.text.polstop', 'chr_stop')),
     ('.chri', 'chri', ('chop_set',)),
     ('.chrl', 'chrl', ('file_io',)),

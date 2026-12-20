@@ -1,5 +1,5 @@
 {
- "_what": "N1's fixed items, pinned functions, patch sites and audio bytes (kept by every build since), with the patch sites and stub sections of every feature since, up to release v2.40 = v2.40 test build G (SHA-256 a964f26d..., confirmed 2026-12-20). build.py checks the default build against it.",
+ "_what": "N1's fixed items, pinned functions, patch sites and audio bytes (kept by every build since), with the patch sites and stub sections of every feature since, up to release v2.40 = v2.40 test build H (SHA-256 961e76b0..., confirmed 2026-12-20). build.py checks the default build against it.",
  "fixed": {
   ".entry": "0x0c080400",
   ".text.cavestubs": "0x0c0804a0",
@@ -134,6 +134,6 @@
   "chr_rseek": "8fe0ee3f59e6203da85769e4a2c1e717f91c32ef02e52a8e5a10037e827afcb7",
   ".text.polfind": "55016a121abb6b2a984ecf544c216f76dee3e1ec74042d85b7f12d54108f0fd9",
   ".text.polstop": "56a8d50cb15b66eaf12d9bc9dbbcd84efa81bae107c283bdef82d23463059ac6",
-  ".text.polstart": "05e15bb0b8d76a82e544f8d9a246d9caf53ddbed47062e1188a164a1db77dff2"
+  ".text.polstart": "f8f52cde50a3aa864403054dbacd5ac7dd9d2a9bdaa8153925c0c72ba17931bf"
  }
 }

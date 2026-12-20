@@ -190,5 +190,23 @@ NOINLINE int pan_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn 
     }
     return r;
 }
+/* Every voice's fill (fill_fwd / fill_rev, in place of pan_fill since v2.40's test build H): pan_fill as before, then a
+   POL note's own velocity on the frames it made (chr_pv[v].vel, 1..126; 127 and the voices of other pads: nothing, bit
+   for bit). Roland keeps one velocity per pad and its mixer applies it to every voice of the pad (linearly: sample x
+   level x velocity, 0x0C093000), so POL notes start at 127 (chr_play) and each is scaled here, vel / 127 as vel x 258
+   in Q15: L for a one-channel voice, L and R for two (a stereo pad, a panned mono one). */
+NOINLINE int pol_fill(void *obj, s16 *L, s16 *R, int *flag, int *frames, fillfn orig) {
+    int r = pan_fill(obj, L, R, flag, frames, orig), pad = OBJ_I(obj, O_PAD), vi = OBJ_I(obj, O_VOICE), g, n, two;
+    if ((unsigned)pad >= 120 || (unsigned)vi >= MAXV) return r;
+    g = chr_pv[vi].vel;
+    if (!g || g >= 127) return r;
+    g *= 258;
+    two = PAD_E(pad)[22] == 2 || *(const int *)(*(const char *const *)(VOICES + 24 * vi + 8) + 4) == 2;
+    for (n = 0; n < *frames; n++) {
+        L[n] = (s16)((L[n] * g) >> 15);
+        if (two) R[n] = (s16)((R[n] * g) >> 15);
+    }
+    return r;
+}
 
 #pragma GCC pop_options

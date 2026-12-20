@@ -120,6 +120,7 @@ both, up to the SP-404SX/A's 12 voices.
 
 - Each note is its pitch: a key and a MIDI note at the same pitch are the same note, and the latest one to start it
   owns it, so only its release stops it (with GATE on). The same MIDI note twice restarts it.
+- Each note keeps its own velocity: a soft note stays soft when a louder one joins it.
 - **HOLD** latches pad keys as usual. MIDI notes ignore HOLD; a MIDI note at a latched key's pitch takes that note
   over and the latch goes.
 - Changing the octave and pressing the same key again starts a new note at the new pitch alongside the old one.
@@ -338,6 +339,10 @@ You can resample a pattern, and play pads over it while it records:
 - If the recording reaches the time limit or the card is full while the pattern screen is shown, it ends as usual.
 - A pattern note for the destination pad is silent (the pad is empty until the recording ends).
 - Sampling from the inputs is unchanged: patterns don't play there.
+- **Voices while resampling:** as on the stock SP-404SX/A, only 4 of the 12 voice channels play while a resample is
+  armed or recording (the rest are reserved for the recording): 4 mono voices or 2 stereo ones. A further note takes
+  the place of an older one, so a dense pattern that plays in full on its own can lose notes when resampled. Use
+  mono samples, or resample it in layers.
 
 ### EXT SOURCE while resampling
 
