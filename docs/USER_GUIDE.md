@@ -283,6 +283,7 @@ you turn CTRL 3.
 
 - **START/END/LEVEL** closes the menu for the main screen.
 - **The pad you're editing** plays and the menu stays open; so does a key of a chromatic bank.
+- **CANCEL** does nothing: the menu stays open with the pan as you set it.
 - **Any other pad or button** closes the menu and does what it normally does.
 - **SHIFT + TIME/BPM** switches to the chromatic menu, and SHIFT + START/END/LEVEL there comes back.
 
