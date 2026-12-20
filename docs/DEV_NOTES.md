@@ -3082,3 +3082,52 @@ On build E (out/v240-e/sp404sx_up.bin):
 1. Resampling, pattern page, a pattern playing, at RDY and while recording: hold MFX, choose an effect, release:
    back on the pattern page, the pattern still playing, the recording still running; the effect is the one chosen.
 2. Build D's checklist once more, quickly: banks, effects, PATTERN SELECT back, REC.
+
+#### v2.40 test build E on hardware (owner, 2026-12-19)
+"It works good" (MFX on the pattern page while resampling). The owner asked for two more things in v2.40 (test build
+F): CANCEL doing nothing in the pan menu, and the external input while resampling, as on the SP-303.
+
+### Pan menu: CANCEL (commit 30ae96f; untested on hardware)
+pan_event takes a CANCEL press in the pan menu (alone or with SHIFT) and does nothing: the menu stays, the pan as
+dialled. Before, it closed the menu and Roland's CANCEL opened its START/END/LEVEL view. test_pan: 3 checks shown
+failing first.
+
+## EXT SOURCE while resampling, step 0 (official image, read only; nothing run on hardware)
+Owner (2026-12-19): today the EXT SOURCE light goes out and the input is silent when resampling starts, and the button
+does nothing at RDY / REC. Wanted, as on the SP-303: EXT SOURCE usable while resampling (toggled at RDY and REC), the
+input heard and recorded with the pads and patterns, through the effect if one is on; on before resampling, it stays
+on; the recording starts as now (a pad, a MIDI note, a pattern), not by the input signal.
+
+a. **EXT SOURCE is a pad-like source, note 46.** Its handler 0x0C0F194C(object 0x0CE327C8, kind, pressed), reached
+   through 0x0C0F1A10(kind, pressed) from the panel layer (0x0C0F1714: kind 6), from a note event 46 (0x0C0F1920:
+   kind 2, so patterns hold it) and from 0x0C0F26C2. The object: +0 a word set to 1 by a panel press (the word
+   resmp.c calls "pattern mode": see e), +4, +8 the kind that holds the input on (-1: off).
+   - Press: refused when 0x0C08FD60() is 1; for a panel press also when the page refuses kind 6 (0x0C0BDD28: the
+     pattern page does, class 3; the resampling page at RDY / REC doesn't, class 0); then the HOLD layer's latch
+     handling; then +8 = kind, the input on: 0x0C0AAFA8(1).
+   - Release: +8 = -1, 0x0C0AAFA8(0). 0x0C0F1A20 forces it off (+8 = -1, 0x0C0AAFA8(0)): from the HOLD layer's
+     release-all 0x0C0F1B28 (a latched EXT SOURCE) and from 0x0C0F2278. 0x0C0F1A64: off when a pattern held it.
+b. **The refusal is "the sampler's source is resampling".** 0x0C08FD60 returns 1 when the word 0x0CC1CB90 is 1. The
+   sampler's set-up 0x0C090054(sampler, 3, source) stores the source there: 0 sampling (system setting 4 = 1, input
+   on: 0x0C0AAFA8(1)), 1 resampling (setting 4 = 2, input off: 0x0C0AAFA8(0)); the sampler's reset stores -1. The
+   handler loads the check through its own literal 0x0C0F1ABC, at 0x0C0F1996 only (0x0C08FD60's other user,
+   0x0C08F378, has its own pool word 0x0C08F4B0).
+c. **Two separate DSP switches.** 0x0C0AAFA8(on) -> 0x0C0AB4A8(system object 0x0CDAA010, on): kept at +894, sent to
+   the DSP driver (0x0C0A5FE4 on 0x0CDA9564). The record source is another setting (+904, 0x0C0AB53C -> 0x0C0A5F0C,
+   with a mute around the change). Nothing in the input switch reads the record source. Whether the DSP adds the
+   input before the point a resample records is in the DSP's own program: not readable here. Hardware decides.
+d. **Design, in two steps (the first answers c with the least code).**
+   - F1: the literal 0x0C0F1ABC -> a stub answering 0: an EXT SOURCE press is taken while resampling, as outside it.
+     Held or latched with HOLD as on stock; release and the forced offs are Roland's. One new patch site, a few
+     bytes. The panel press reaches the handler whatever page is shown (the panel layer), so RDY and REC both; on
+     the pattern page a panel press stays refused (Roland's page rule, as on stock in pattern mode).
+   - F2, only if F1 records the input: "on before resampling stays on": the resampling set-up's own input off
+     (0x0C090054's literal 0x0C09012C, loads 0x0C09010C / 0x0C09011E) kept from turning off an input that
+     EXT SOURCE holds on, and the HOLD release-all's off at arming if it is what drops a latched one (to trace).
+   - Open: an EXT SOURCE press at RDY passes Roland's note path, which starts an armed recording at every event:
+     probably it starts the recording, as a pad does (to see on hardware; the owner's rule is about the signal).
+e. **A name to correct.** The word 0x0CE327C8 that builds C..E set through R_PTNMODE is this object's first word: a
+   panel press of EXT SOURCE sets it, a pad played clears it (play_pad), and the effect select / effect on take the
+   other target with it at 1 (system setting 11) instead of the current pad's. Whether that target is "EXT SOURCE",
+   "the pattern" or both is not settled by the code read so far; on hardware (build D) effects are heard on the
+   pattern with it at 1. The name stays until that is known; F1's checklist has the effect on the input.
