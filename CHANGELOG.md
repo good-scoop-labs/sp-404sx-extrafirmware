@@ -1,6 +1,9 @@
 # Changelog
 
-## v2.41 (unreleased)
+## v2.41
+
+A fix. The version screen shows `2.41`. Output `sp404sx_up.bin` SHA-256
+`cda27cfce5a5618bf2249c8e3dcb73a1442b263eb6b5994bec50c23620020fd5`.
 
 - **Fixed:** a chromatic note played by a pattern now stops when the pattern stops, also with GATE off (it played on
   at its pitch). On a `POL` bank only the pattern's notes stop; notes you play on the keys or by MIDI play on, as a

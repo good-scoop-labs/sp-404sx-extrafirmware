@@ -1,6 +1,7 @@
 # Status
 
-What has been confirmed on hardware, and what hasn't yet. Release v2.40 = v2.40 test build H, byte for byte (which
+What has been confirmed on hardware, and what hasn't yet. Release v2.41 = v2.41 test build A plus the `2.41` version
+screen (one byte; a pattern's chromatic notes stop with the pattern). Release v2.40 = v2.40 test build H, byte for byte (which
 includes polyphonic chromatic mode, Backups, chromatic notes / slices in patterns, patterns while resampling and the
 fixes of test builds C .. H). Release v2.30 = chop test build B (which includes the
 pan glide and the chromatic CTRL 2 `OFF`) plus the `2.30` version screen (one byte). Release v2.20 = test build pan C1 (which includes the
@@ -8,6 +9,13 @@ mute groups) plus the `2.20` version screen (two bytes). Release v2.12 = test bu
 version screen (one byte). Release v2.11 = the last fix test build plus the `2.11` version screen. Release v2.10 =
 test build v2.10c (byte-identical).
 Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX and SP-404A run the same firmware, so this applies to both.
+
+## v2.41 (a pattern's chromatic notes stop with it)
+
+Confirmed on hardware:
+- Test build A: a pattern's chromatic notes stop when the pattern stops, also one-shot (GATE off), `MON` and `POL`;
+  on a `POL` bank, keys and MIDI notes played over the pattern play on; the user report reproduced on v2.40 first.
+- The release file (test build A plus the version screen `2.41`): version screen and a pattern stop checked.
 
 ## v2.40 (polyphonic chromatic mode, patterns, Backups)
 
