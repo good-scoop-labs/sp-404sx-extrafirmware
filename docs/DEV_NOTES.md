@@ -3307,3 +3307,64 @@ fewer would be an experiment of its own (the mixer, the 5-block ring per start a
   while resampling; DEVELOPMENT's hand-written hook table, source layout and test list brought up to the code.
 - Docs only: the firmware file, the patch data and the SHA-256 (961e76b0...) are unchanged; the local tag v2.40
   moved to this commit.
+
+## A pattern's one-shot chromatic note outlives the pattern (v2.41; branch ptnstop off main at 6dbbc8c)
+User report (SP-404SX, v2.40, web patcher): a pattern playing a chromatic source with GATE off; the pattern stopped
+with its pad: the chromatic note played on at its pitch, the other pads stopped. Reproduced by the owner on v2.40.
+a. **Stock's pattern stop**, read in the official image. The sequencer's state machine 0x0C0BB3B8 ends a pattern
+   through 0x0C0BB374(n): n 0 / 2 nothing; 3..5 (its states of the pattern record page) the stop of every pad
+   (0x0C090520 -> command 0, 0x0C083EC8, any kind); else (1: a playing pattern stopped or ended) command 8 with kind 2
+   (0x0C08FE04): only the pads the pattern started. The note-off pass 0x0C0B307C sends an off for
+   every note the sequencer holds, which ends only GATE-on pads (the engine forwards an off only with GATE on).
+   Command 8: the handler 0x0C088D40 calls 0x0C083F3C(kind) through its literal 0x0C088D70 (loaded at 0x0C088D4A
+   only): every slot with a pad (+12 not -1) and that kind (+16) stops its whole pad (0x0C084B74 =
+   0x0C084400(pad, 1)), then the stopping lists' upkeep 0x0C084B8C. Slot +16 is written by the allocator from
+   play_pad's kind and read only there (the voice code's other +16 accesses are stores).
+b. **The cause.** chr_note played a pattern's chromatic note with R_PLAYREQ(REQOBJ, K_MIDI, ...): its voice is kind 3,
+   so command 8 never matches it; with GATE on the pattern's note off still ended it (hence only one-shot). Chop
+   slices go to Roland's handler as kind-2 pad notes: not affected. Roland's play request and play_pad use the kind
+   only for that tag and for panel starts (kind 6: the current pad), so kind 2 changes nothing else.
+c. **Owner's answers.** Match stock: a note played again by hand is the hand's and survives the stop. In POL only
+   the pattern's notes stop (Roland's stop takes the whole source pad, which would end the keys' and MIDI notes too).
+   A v2.41 test build on its own.
+d. **The change.** chr_note passes the event's own kind (2 pattern, 3 MIDI; read once into a local: written as ev[1]
+   at the call chr_note grew 4 B and its area had none left). chr_kstop on the literal 0x0C088D70 (kstop_stub,
+   .text.kstopstub; sample task, as Roland's): for each playing slot of the kind whose pad is a POL source, that voice
+   only (chr_vstopk: Roland's per-slot steps reset the slot's pad to -1, so Roland's loop no longer sees it; a stereo
+   voice's second slot the same), then Roland's 0x0C083F3C for the rest. MON: Roland's as is (one voice: the note).
+   One new patch site, 124 B + 32 B stub; the packer moved 34 functions to place them. Free 2,064 B (was 2,424 at G).
+e. **Tests.** test_chroma: a pattern's chromatic note is requested as kind 2, a MIDI note as kind 3 (failed first).
+   test_poly: slots carry their kind; Roland's 0x0C083F3C modelled (whole pad per slot); POL one-shot: a pattern's
+   note, a key and a MIDI note at once, the pattern's stop ends only its note (key light dark, the others lit); a
+   pattern's plain pad stops and a hand-played pad doesn't; a pattern's note played again by hand survives; a stop of
+   another kind leaves it; MON: the pattern's note stops, a key played over it survives. With chr_kstop reduced to
+   Roland's call, three POL checks fail. All host tests pass.
+f. **Byte check** against v2.40 (rebuilt from 6dbbc8c, SHA-256 961e76b0... as released): 1,166 bytes differ; the 171
+   of them that v2.40 left stock are the new literal and free pieces the packer filled (bdbc8, be258, be510, f11a0,
+   0x0C0CED88.., the vtable block); build.py's area check passes.
+g. **The diagnostics build** first failed build.py's "pointers into the reused test page method" check: its packer
+   put kstop_stub inside cf568, and the check didn't exempt hook sites. Now a planned hook site may point there when
+   it holds its own stub's address (as the vtable-block check already allowed); commit 756b326. The default build is
+   unchanged by it (same MD5). same.sh still holds v2.40's hash (H) until the owner confirms A.
+
+| Build (commits c6fd4be, 756b326) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.41 test build A default | `da17aa6fb83ebec1c61d5d4ba80552d7` | `4f744cbe5d943e492d667676021a9b2ea7a52ad941e09cc9af7ee12d29c584f9` | 19,389 |
+| v2.41 test build A DIAG (identity 756b326) | `995b7177dc9c497bfb37c397189eced5` | `3d6c13cfbf9a8d77acf1b7528c4b5d2c86168ec6bc903212bb2012d21cae82d9` | 20,797 |
+
+#### v2.41 test build A hardware checklist (for the owner)
+On build A (out/ptnstop-a/sp404sx_up.bin; DIAG: out/ptnstop-a-diag). The version screen still shows 2.40 (it changes at the release).
+1. On v2.40 first: a pattern with a chromatic one-shot source (GATE off), MON and POL; stop the pattern with its pad:
+   the note plays on (the report).
+2. On A, the same patterns: the note stops with the pattern, MON and POL. Also when the pattern ends by itself (no
+   loop) and when REC ends a resampling recording with the pattern.
+3. GATE on: as before (the note stops with the pattern).
+4. POL: hold or play one-shot keys and a MIDI note on the bank's channel while the pattern plays, stop the pattern:
+   only the pattern's notes stop; the key lights follow.
+5. A key played by hand at the pitch the pattern is playing, then stop the pattern: your note plays on (MON and POL).
+6. Plain pads and chop slices in the pattern stop as before; pads played by hand over the pattern play on.
+7. A loop source (GATE off, LOOP on) in a pattern: it stops with the pattern too.
+
+#### v2.41 test build A on hardware (owner, 2026-12-21)
+"This works from testing." Baseline = A: baseline.json gains the site 0x0C088D70 and .text.kstopstub (0x0C0F11A0);
+same.sh holds A's hash (4f744cbe...) and says "same".

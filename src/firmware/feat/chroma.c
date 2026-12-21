@@ -257,6 +257,20 @@ NOINLINE int chr_ptnmap(int ch, int note, mapfn orig) {
     if ((unsigned)(ch - 12) < 2) r = orig(ch - 12, note);
     return r;
 }
+/* The stop of the pads of one kind (sample task command 8; a pattern's stop posts it with kind 2): Roland's
+   0x0C083F3C, through its only literal 0x0C088D70 (kstop_stub), stops each such slot's whole pad. A POL source's
+   notes are voices of their own, so of a POL source only the voices of that kind stop first (with their key
+   lights); its keys' and MIDI notes play on, as a pad played by hand does on stock. Then Roland's for the rest. */
+typedef void (*kstopfn)(int kind);
+NOINLINE void chr_kstop(int kind, kstopfn orig) {
+    unsigned char *s = SLOTS, *e = s + 32 * MAXV;
+    int pad, b;
+    for (; s < e; s += 32) {
+        pad = *(s16 *)(s + 12);
+        if (s[15] == 3 && s[16] == kind && (b = chr_srcbank(pad)) >= 0 && POL(b)) chr_vstopk(b, pad, s[23], 1);
+    }
+    orig(kind);
+}
 /* Play page event hook (after the mute group menu's, mute_page_event): SHIFT + TIME/BPM / SHIFT + START/END/LEVEL ask
    the TIME/BPM page that Roland is about to open for the chromatic (1) / pan (2) menu; any other press: neither. A
    bank button (25..30, Roland's button -> LED table) asks for the new bank's C.ON / X.ON on the next refresh. */
@@ -339,14 +353,14 @@ NOINLINE int chr_request(void *q, int kind, int pad, int vel) {
    every event first lets an armed sampler start (a note starts the resample at RDY). */
 typedef int (*notefn)(unsigned char *ev);
 NOINLINE int chr_note(unsigned char *ev, notefn orig) {
-    int b, note = ev[0], vel = ev[3], src, v, k, ch = ev[2];
-    if (ev[1] == K_PANEL && note == BTN_SUBNOTE) {  /* SUB PAD (and its release): Roland's; chr_request / chr_release
+    int b, note = ev[0], kind = ev[1], vel = ev[3], src, v, k, ch = ev[2];
+    if (kind == K_PANEL && note == BTN_SUBNOTE) {   /* SUB PAD (and its release): Roland's; chr_request / chr_release
                                                        know it is SUB PAD */
         chr_st.sub = 1; k = orig(ev); chr_st.sub = 0;
         return k;
     }
     if (note > 127) return orig(ev);
-    if (ev[1] == K_PTN) {                           /* a pattern's chromatic note (chr_ptnrec): channel 2 + bank; its
+    if (kind == K_PTN) {                            /* a pattern's chromatic note (chr_ptnrec): channel 2 + bank; its
                                                        pad notes are Roland's */
         b = ch - 2;
         if ((unsigned)(ch - 12) < 2) {              /* a chop slice's note: its pad's, while the pad is a slice */
@@ -357,7 +371,7 @@ NOINLINE int chr_note(unsigned char *ev, notefn orig) {
         if ((unsigned)b >= 10 || !chr_tab.b[b].src) return orig(ev);
         if (vel != 0 && vel != 255 && !R_KINDOK(K_PTN)) return 0;   /* as Roland's handler asks before a note on */
     } else {
-        if (ev[1] != K_MIDI) return orig(ev);
+        if (kind != K_MIDI) return orig(ev);
         /* MIDI EXT SOURCE while resampling: Roland's MIDI path has switched the input itself; its note handler would
            only kick an armed sampler (the recording must not start from EXT SOURCE: v2.40 test build G) */
         if (note == EXT_NOTE && ch == R_GET(P_MIDICH, -1) && (chr_page() == 2 || chr_st.rsp)) return 0;
@@ -381,7 +395,7 @@ NOINLINE int chr_note(unsigned char *ev, notefn orig) {
     chr_st.key[b] = KEY_MIDI;
     chr_st.pend = (unsigned char)(note - 60 + S0);
     chr_st.show = 1;
-    R_PLAYREQ(REQOBJ, K_MIDI, src, vel);
+    R_PLAYREQ(REQOBJ, kind, src, vel);              /* its own kind: a pattern's (2) stops with the pattern */
     chr_st.pend = 0;
     return 0;
 }

@@ -217,6 +217,7 @@ int main(){
   /* MIDI on the bank's channel */
   orig_notes=0;
   midi(2,60,100); CHECK(mock_play_pad==26 && mock_attack==UNITY && orig_notes==0, "MIDI ch 3 note 60 (middle C): own pitch");
+  CHECK(mock_req_kind==K_MIDI && mock_play_kind==K_MIDI, "  started as a MIDI note (kind 3): a pattern's stop leaves it playing");
   midi(2,72,100); CHECK(near(mock_attack,12), "note 72: +12");
   midi(2,95,100); CHECK(near(mock_attack,35), "note 95 (B6): +35");
   mock_play_pad=-9; midi(2,96,100); CHECK(mock_play_pad==-9 && orig_notes==0, "note 96 and above: silent");
@@ -351,6 +352,7 @@ int main(){
   CHECK(chr_ptnmap(0,50,map_orig)==3 && chr_ptnmap(1,50,map_orig)==63, "  Roland's own notes: Roland's pads");
   mock_page[0]=0x0C12EFE0u; mock_playing=-1; orig_notes=0;       /* the pattern select page */
   ptnm(4,67,100); CHECK(mock_play_pad==26 && near(mock_attack,7) && !orig_notes, "a pattern's chromatic note: the source at its pitch, on any page");
+  CHECK(mock_req_kind==K_PTN && mock_play_kind==K_PTN, "  started as a pattern's (kind 2): Roland's pattern stop (sample task command 8) stops it, GATE off too");
   mock_relpad=-2; ptnm(4,66,255); CHECK(mock_relpad==-2, "  another note's off: nothing released");
   ptnm(4,67,255); CHECK(mock_relpad==26, "  its note off: the source released");
   mock_playing=-1; ptnm(4,36,100); CHECK(mock_play_pad==26 && near(mock_attack,-24), "  two octaves down: any pitch");

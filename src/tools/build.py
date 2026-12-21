@@ -353,6 +353,9 @@ SMPMODE_PTR, SMPMODE_FN, SMPMODE_LOADS = 0x0C084A44, 0x0C08F4F4, (0x0C084A20, 0x
 # sampler's source is resampling" 0x0C08FD60, loaded at 0x0C0F1996 only (0x0C08FD60's other pool word 0x0C08F4B0,
 # loaded at 0x0C08F378, stays Roland's).
 EXTOK_PTR, EXTOK_FN, EXTOK_LOAD = 0x0C0F1ABC, 0x0C08FD60, 0x0C0F1996
+# A pattern's stop (v2.41): the sequencer posts command 8 (kind 2) to the sample task (0x0C08FE04), whose handler
+# 0x0C088D40 calls Roland's stop of the pads of one kind 0x0C083F3C through its own literal, loaded at 0x0C088D4A only
+KSTOP_PTR, KSTOP_FN, KSTOP_LOAD = 0x0C088D70, 0x0C083F3C, 0x0C088D4A
 # Patterns while resampling (DEV_NOTES): the resampling page's event method and three of the pattern page's methods
 # (event, MIDI start / stop, message), each reached only through its vtable slot; Roland's "sampler idle" check
 # 0x0C08FD50, asked by the UI's pattern start 0x0C0B9AC0 (its own literal) and by the MIDI sync start / continue
@@ -575,6 +578,9 @@ HOOKS = (
       UI + '; Roland\'s refresh, then LED 61 from the input state (0x0C0F1A58), as the play page draws it', only=True),
     H('EXT SOURCE: refused while resampling', 'literal', {EXTOK_PTR: (EXTOK_LOAD,)}, EXTOK_FN, 'extok_stub', 'resmp',
       UNTRACED + 'a constant answer (0): no RAM read, nothing of ours called', at=((2, '434b'), (4, '8801'))),
+    H('stop the pads of one kind (a pattern\'s stop)', 'literal', {KSTOP_PTR: (KSTOP_LOAD,)}, KSTOP_FN, 'kstop_stub',
+      'chroma', SMP + '; chromatic tables are 0 until loaded (no POL source: Roland\'s stop as it is)',
+      at=((2, '34418001'), (6, '434b')), only=True),
 )
 
 def hook_value(h, syms):
@@ -1524,11 +1530,13 @@ def build(official):
         stray = [(a, t) for a, t in const_loads_into(bytes(new), lo, hi, ours + ([(DATA_START, BASE + len(new))] if lo >= DATA_START else []))
                  if a not in literal_pools(img) and not any(s0 <= a < s1 for s0, s1 in POOL_SPANS.values())]
         assert not stray, f'constant loads into {lo:#x}: {[(hex(a), hex(t)) for a, t in stray]}'
-    left = [hex(BASE + i) for i in range(0, len(new) - 3, 4) if DEV_METHOD <= struct.unpack('>I', new[i:i + 4])[0] < DEV_END
-            and not any(lo - BASE <= i < hi - BASE for lo, hi in ours)]
-    assert not left, f'pointers into the reused test page method: {left}'
     hooks = {s: hook_value(h, syms) for h in HOOKS if h['kind'] in ('literal', 'slot') and h.get('planned', True)
              for s in h['sites']}                          # planned entries
+    # (a hook's own site may point at its stub, wherever the packer put it)
+    left = [hex(BASE + i) for i in range(0, len(new) - 3, 4) for v in [struct.unpack('>I', new[i:i + 4])[0]]
+            if DEV_METHOD <= v < DEV_END and not any(lo - BASE <= i < hi - BASE for lo, hi in ours)
+            and hooks.get(BASE + i) != v]
+    assert not left, f'pointers into the reused test page method: {left}'
     # the vtable block: outside our areas only stock words (checked above: constructors' literals and literals of
     # dead test page code) and our hooks point into it
     left = [hex(BASE + i) for i in range(0, len(new) - 3, 2) for v in [struct.unpack('>I', new[i:i + 4])[0]]

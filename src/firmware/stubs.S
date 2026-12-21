@@ -715,6 +715,19 @@ rsmref_stub:
 .Lc_rsmref:     .long rsp_refresh
 .Lrsmref_orig:  .long 0x0C0CB158
         .global extok_stub, rsmref_stub
+/* ---- a pattern's stop (v2.41): the sample task's command 8 handler 0x0C088D40 calls Roland's stop of the pads of
+   one kind 0x0C083F3C(kind) through its own literal 0x0C088D70 (loaded at 0x0C088D4A only; nothing used after the
+   call): chr_kstop(kind, orig). */
+        .section .text.kstopstub,"ax"
+        .balign 2
+kstop_stub:
+        mov.l   .Lkstop_orig,r5
+        mov.l   .Lc_kstop,r0
+        CALL_R0
+        .balign 4
+.Lc_kstop:      .long chr_kstop
+.Lkstop_orig:   .long 0x0C083F3C
+        .global kstop_stub
 
 /* ---- chop mode: Roland's PAD_INFO save (0x0C089DE4) first runs its table check 0x0C089C44 (no arguments), which
    points every pad back at its own entry; its bsr at 0x0C089E1A comes here instead (the dead filename helper, in

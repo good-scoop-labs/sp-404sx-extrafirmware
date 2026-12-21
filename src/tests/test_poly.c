@@ -147,7 +147,7 @@ static int m_tail(int kind, int pad, int vel) {          /* play_pad from 0x0C08
   if (lack > 0 && !steal(lack)) { refused++; return 0; }
   m_vfree(7); m_vfree2(); seq++;
   for (int c = 0; c < ch; c++) for (int i = 0; i < 12; i++) if (slots[i][15] == 0) { unsigned char *s = slots[i];
-      if (v < 0) v = i; s[14] = (unsigned char)i; s[15] = 3; s[17] = 2; S_PAD(s) = (short)pad; s[20] = (unsigned char)vel; s[22] = (unsigned char)c; s[23] = (unsigned char)v; S_SEQ(s) = (short)seq; break; }
+      if (v < 0) v = i; s[14] = (unsigned char)i; s[15] = 3; s[16] = (unsigned char)kind; s[17] = 2; S_PAD(s) = (short)pad; s[20] = (unsigned char)vel; s[22] = (unsigned char)c; s[23] = (unsigned char)v; S_SEQ(s) = (short)seq; break; }
   feeder[v][24 / 4] = v; feeder[v][28 / 4] = pad; curv = (signed char)v; headvel[pad] = vel;
   chr_vstart(ch, pad, feeder[v], 0x0C094050u);           /* voice start: vstart_stub's hook, then the first blocks */
   m_start(v);
@@ -164,6 +164,15 @@ static int m_playpad(int kind, int pad, int vel) {       /* play_pad 0x0C084974 
 }
 static int m_playns(int kind, int pad, int vel) { return m_tail(kind, pad, vel); }    /* playns_stub */
 static void m_relpad(int pad) { if (padinfo[pad * 32 + 19]) { m_stop(pad, 1); m_vfree(7); m_vfree2(); } }   /* 0x0C084B48 */
+static int kstops;                                       /* Roland's stop of the pads of one kind 0x0C083F3C (sample task
+                                                            command 8; a pattern's stop posts it with kind 2): each slot
+                                                            with a pad and that kind stops its whole pad (0x0C084B74 =
+                                                            0x0C084400(pad, 1)), then the stopping lists' upkeep */
+static void m_kstop(int kind) {
+  kstops++;
+  for (int i = 0; i < 12; i++) if (S_PAD(slots[i]) != -1 && slots[i][16] == kind) m_stop(S_PAD(slots[i]), 1);
+  m_vfree(7); m_vfree2();
+}
 static unsigned m_pmask(int b) { unsigned m = 0; for (int i = 0; i < 12; i++) { int p = S_PAD(slots[i]); if (slots[i][15] == 3 && p >= 12 * b && p < 12 * b + 12) m |= 1u << (p - 12 * b); } return m; }
 static void m_restart(int v, unsigned ret) {             /* a loop restart (0x0C094130 / 0x0C0941F4): the same voice starts again */
   int pad = feeder[v][28 / 4]; chr_vstart(padinfo[pad * 32 + 22], pad, feeder[v], ret); attack[v] = chr_vratio(pad, v, pad_ratio(pad)); }
@@ -228,6 +237,7 @@ static void release_all(void) {                          /* 0x0C0F1E94: latched 
 static int nvoices(int pad) { int n = 0; for (int i = 0; i < 12; i++) if (slots[i][15] == 3 && S_PAD(slots[i]) == pad && !slots[i][22]) n++; return n; }
 static int voice_at(int pad, double semis) { for (int v = 0; v < 12; v++) if (slots[v][15] == 3 && S_PAD(slots[v]) == pad && !slots[v][22] && near(chr_vratio(pad, v, pad_ratio(pad)), semis)) return v; return -1; }
 static int sounding(int pad, double semis) { return voice_at(pad, semis) >= 0; }
+static int kind_of(int pad, double semis) { int v = voice_at(pad, semis); return v < 0 ? -1 : slots[v][16]; }   /* who started it */
 static int orig_notes; static int orig_note(unsigned char *ev) {   /* Roland's note handler 0x0C089330 */
   orig_notes++;
   if (ev[1] == 6 && ev[0] == 45 && lastpad >= 0) {     /* SUB PAD: the last pad again (0x0C0892AC), its release */
@@ -671,6 +681,36 @@ int main(void) {
         ok &= abs(blk[vp][0][n] - l) <= 1 && abs(blkR[n] - r) <= 1; }
       CHECK(ok, "  a panned POL note (L20, mono source as two channels): both sides x its velocity, the far side x the pan"); }
     pan_tab.v[26] = 0; silence(); }
+  /* ---- a pattern's stop (v2.41): Roland posts command 8 with kind 2 to the sample task, which stops the pads a pattern
+     started (0x0C083F3C, through its only literal 0x0C088D70: chr_kstop). A one-shot note ends only there. */
+  set_mode(127); set_oct(64); silence(); sample(26, 1, 0, 0);    /* the source one-shot: GATE off, LOOP off */
+  { unsigned char on0[4] = { 60, 2, 4, 100 }, on7[4] = { 67, 2, 4, 100 }, off7[4] = { 67, 2, 4, 255 };
+    int ch = chr_tab.b[2].ch;
+    chr_note(on7, orig_note); press(24); midi(ch, 65, 100); release(24);
+    chr_play(K_PTN, 50, 100); chr_play(K_PANEL, 70, 100);       /* a pattern's plain pad, a pad played by hand */
+    CHECK(kind_of(26, 7) == K_PTN && kind_of(26, 0) == K_PANEL && kind_of(26, 5) == K_MIDI,
+          "POL, one-shot: a pattern's note, a key and a MIDI note are voices of their own kinds (2, 6, 3)");
+    chr_note(off7, orig_note); CHECK(nvoices(26) == 3, "  GATE off: the pattern's note off doesn't end its note");
+    kstops = 0; chr_kstop(K_PTN, m_kstop);
+    CHECK(kstops == 1 && nvoices(26) == 2 && !sounding(26, 7) && sounding(26, 0) && sounding(26, 5),
+          "  the pattern stops: its note stops; the key's and the MIDI note play on");
+    CHECK(led[24] == 1 && led[29] == 1 && !led[31], "  the stopped note's key dark, the others lit");
+    CHECK(nvoices(50) == 0 && nvoices(70) == 1, "  a pattern's plain pad stops (Roland's), a pad played by hand plays on");
+    silence();
+    chr_note(on0, orig_note); chr_note(on7, orig_note); press(24); release(24);
+    CHECK(nvoices(26) == 2 && kind_of(26, 0) == K_PANEL && kind_of(26, 7) == K_PTN, "  a pattern's note played again by hand: the hand's now");
+    chr_kstop(K_PTN, m_kstop); CHECK(nvoices(26) == 1 && sounding(26, 0), "  the pattern stops: the hand's note plays on");
+    silence();
+    chr_note(on7, orig_note); chr_kstop(K_MIDI, m_kstop); CHECK(nvoices(26) == 1, "  a stop of another kind: the pattern's note plays on");
+    silence();
+    /* MON: one voice, so Roland's stop of the source is the note's (as a pad on stock) */
+    set_mode(64);
+    chr_note(on7, orig_note); CHECK(nvoices(26) == 1 && kind_of(26, 7) == K_PTN, "MON, one-shot: a pattern's note is the pattern's (kind 2)");
+    chr_kstop(K_PTN, m_kstop); CHECK(nvoices(26) == 0, "  the pattern stops: the note stops");
+    chr_note(on7, orig_note); press(28); release(28);
+    CHECK(nvoices(26) == 1 && kind_of(26, 4) == K_PANEL, "  a key played over it: the hand's note now");
+    chr_kstop(K_PTN, m_kstop); CHECK(nvoices(26) == 1 && sounding(26, 4), "  the pattern stops: the hand's note plays on");
+    silence(); set_mode(127); sample(26, 1, 1, 0); }
   printf("%d failures\n", fails);
   return fails != 0;
 }
