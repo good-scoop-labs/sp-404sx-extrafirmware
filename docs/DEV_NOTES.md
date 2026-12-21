@@ -3368,3 +3368,15 @@ On build A (out/ptnstop-a/sp404sx_up.bin; DIAG: out/ptnstop-a-diag). The version
 #### v2.41 test build A on hardware (owner, 2026-12-21)
 "This works from testing." Baseline = A: baseline.json gains the site 0x0C088D70 and .text.kstopstub (0x0C0F11A0);
 same.sh holds A's hash (4f744cbe...) and says "same".
+
+## Release v2.41, from test build A (2026-12-21)
+- Release file = test build A with the version text 2.41 (VERSION_TEXT ones digit `add #42`, 0x702A; baseline.json's
+  version site with it): the unpacked image differs from A only at 0x0C0F1143. SHA-256
+  `cda27cfce5a5618bf2249c8e3dcb73a1442b263eb6b5994bec50c23620020fd5`, MD5 `8ccfb65cc0cb1f31991acc56008e3598`, 19,389
+  program bytes changed. Owner's check on hardware: version screen `2.41` and a pattern stop ("all checks pass").
+- docs/extrafirmware-patch.js regenerated (617 runs); patch.py gives the identical file and refuses the patched one;
+  the web patcher's core under JavaScriptCore (Node here is broken: a missing ICU library) accepts the official file,
+  gives the identical file, recognises a patched one and refuses a modified input. same.sh "same" on the release
+  hash; every host test passes.
+- Docs: version and SHA-256 (README, INSTALL, STATUS, CHANGELOG, the page, the guide, troubleshooting, the issue
+  template, DEVELOPMENT); the guide says a pattern's chromatic notes stop with it.

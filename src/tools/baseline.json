@@ -1,5 +1,5 @@
 {
- "_what": "N1's fixed items, pinned functions, patch sites and audio bytes (kept by every build since), with the patch sites and stub sections of every feature since, up to release v2.40 = v2.40 test build H (SHA-256 961e76b0..., confirmed 2026-12-20), and v2.41 test build A (SHA-256 4f744cbe..., confirmed 2026-12-21). build.py checks the default build against it.",
+ "_what": "N1's fixed items, pinned functions, patch sites and audio bytes (kept by every build since), with the patch sites and stub sections of every feature since, up to release v2.40 = v2.40 test build H (SHA-256 961e76b0..., confirmed 2026-12-20), and release v2.41 = v2.41 test build A (SHA-256 4f744cbe..., confirmed 2026-12-21) with the version text 2.41 (SHA-256 cda27cfc..., checked by the owner 2026-12-21). build.py checks the default build against it.",
  "fixed": {
   ".entry": "0x0c080400",
   ".text.cavestubs": "0x0c0804a0",

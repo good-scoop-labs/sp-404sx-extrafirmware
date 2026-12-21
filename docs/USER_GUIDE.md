@@ -314,7 +314,8 @@ Patterns record what you play on chromatic and chopped banks, including on the p
 - **Chromatic notes** are recorded as pitches: the keys you play (with their octave), chords on `POL` banks, and MIDI
   notes at any pitch on a chromatic bank's channel. When the pattern plays, each note plays the bank's source at
   that pitch, and the pad of its key lights. If you change the bank's source, speed or start point, the pattern
-  follows.
+  follows. When the pattern stops, its notes stop with it, as its pads do (also one-shot ones); on a `POL` bank,
+  notes you play yourself on the keys or by MIDI keep playing.
 - **Chop slices** are recorded as slices: the pattern plays the bank's slices as they are when it plays, so after a
   re-chop it plays the new slices, and notes for pads above the last slice are silent.
 - With chromatic mode or chop mode **turned off** on that bank, those notes are silent; turn it back on and the
@@ -371,7 +372,7 @@ default (normal speed, no chromatic or chopped banks, no mute groups, pan `C`).
 - Roland's **factory hardware-test mode** (the technician test screens started from a test file on the card
   or a key combination at power-on) is removed to make room for the new code. Nothing a player uses
   depends on it. Installing Roland's original update brings it back.
-- The **power-on version display** (hold MARK) shows `2.40` instead of `1.07`.
+- The **power-on version display** (hold MARK) shows `2.41` instead of `1.07`.
 
 ## Limits and notes
 

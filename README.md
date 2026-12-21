@@ -8,8 +8,8 @@ samples, playable from the pads and over MIDI, one note at a time or in chords, 
 into equal slices across its bank's pads, per-pad **mute groups** (choke) and per-pad **pan**. Patterns record
 chromatic notes and slices, patterns can be resampled, and Roland's backups keep these settings.
 
-> **Current release: v2.40** (the version screen shows `2.40`), based on Roland's system 1.07.
-> Output file: `sp404sx_up.bin`, SHA-256 `961e76b0c24f47208c082e7f853b4a5aa3d08e98c3c21e349a75e361bc44a757`.
+> **Current release: v2.41** (the version screen shows `2.41`), based on Roland's system 1.07.
+> Output file: `sp404sx_up.bin`, SHA-256 `cda27cfce5a5618bf2249c8e3dcb73a1442b263eb6b5994bec50c23620020fd5`.
 
 ## What it adds
 
