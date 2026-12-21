@@ -1530,11 +1530,13 @@ def build(official):
         stray = [(a, t) for a, t in const_loads_into(bytes(new), lo, hi, ours + ([(DATA_START, BASE + len(new))] if lo >= DATA_START else []))
                  if a not in literal_pools(img) and not any(s0 <= a < s1 for s0, s1 in POOL_SPANS.values())]
         assert not stray, f'constant loads into {lo:#x}: {[(hex(a), hex(t)) for a, t in stray]}'
-    left = [hex(BASE + i) for i in range(0, len(new) - 3, 4) if DEV_METHOD <= struct.unpack('>I', new[i:i + 4])[0] < DEV_END
-            and not any(lo - BASE <= i < hi - BASE for lo, hi in ours)]
-    assert not left, f'pointers into the reused test page method: {left}'
     hooks = {s: hook_value(h, syms) for h in HOOKS if h['kind'] in ('literal', 'slot') and h.get('planned', True)
              for s in h['sites']}                          # planned entries
+    # (a hook's own site may point at its stub, wherever the packer put it)
+    left = [hex(BASE + i) for i in range(0, len(new) - 3, 4) for v in [struct.unpack('>I', new[i:i + 4])[0]]
+            if DEV_METHOD <= v < DEV_END and not any(lo - BASE <= i < hi - BASE for lo, hi in ours)
+            and hooks.get(BASE + i) != v]
+    assert not left, f'pointers into the reused test page method: {left}'
     # the vtable block: outside our areas only stock words (checked above: constructors' literals and literals of
     # dead test page code) and our hooks point into it
     left = [hex(BASE + i) for i in range(0, len(new) - 3, 2) for v in [struct.unpack('>I', new[i:i + 4])[0]]
