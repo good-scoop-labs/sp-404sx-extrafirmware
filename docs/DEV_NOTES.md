@@ -3364,3 +3364,7 @@ On build A (out/ptnstop-a/sp404sx_up.bin; DIAG: out/ptnstop-a-diag). The version
 5. A key played by hand at the pitch the pattern is playing, then stop the pattern: your note plays on (MON and POL).
 6. Plain pads and chop slices in the pattern stop as before; pads played by hand over the pattern play on.
 7. A loop source (GATE off, LOOP on) in a pattern: it stops with the pattern too.
+
+#### v2.41 test build A on hardware (owner, 2026-12-21)
+"This works from testing." Baseline = A: baseline.json gains the site 0x0C088D70 and .text.kstopstub (0x0C0F11A0);
+same.sh holds A's hash (4f744cbe...) and says "same".
