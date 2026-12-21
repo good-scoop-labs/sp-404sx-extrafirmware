@@ -3342,9 +3342,18 @@ e. **Tests.** test_chroma: a pattern's chromatic note is requested as kind 2, a 
 f. **Byte check** against v2.40 (rebuilt from 6dbbc8c, SHA-256 961e76b0... as released): 1,166 bytes differ; the 171
    of them that v2.40 left stock are the new literal and free pieces the packer filled (bdbc8, be258, be510, f11a0,
    0x0C0CED88.., the vtable block); build.py's area check passes.
+g. **The diagnostics build** first failed build.py's "pointers into the reused test page method" check: its packer
+   put kstop_stub inside cf568, and the check didn't exempt hook sites. Now a planned hook site may point there when
+   it holds its own stub's address (as the vtable-block check already allowed); commit 756b326. The default build is
+   unchanged by it (same MD5). same.sh still holds v2.40's hash (H) until the owner confirms A.
+
+| Build (commits c6fd4be, 756b326) | MD5 | SHA-256 | Program bytes changed |
+|---|---|---|---|
+| v2.41 test build A default | `da17aa6fb83ebec1c61d5d4ba80552d7` | `4f744cbe5d943e492d667676021a9b2ea7a52ad941e09cc9af7ee12d29c584f9` | 19,389 |
+| v2.41 test build A DIAG (identity 756b326) | `995b7177dc9c497bfb37c397189eced5` | `3d6c13cfbf9a8d77acf1b7528c4b5d2c86168ec6bc903212bb2012d21cae82d9` | 20,797 |
 
 #### v2.41 test build A hardware checklist (for the owner)
-On build A (out/ptnstop-a/sp404sx_up.bin). The version screen still shows 2.40 (it changes at the release).
+On build A (out/ptnstop-a/sp404sx_up.bin; DIAG: out/ptnstop-a-diag). The version screen still shows 2.40 (it changes at the release).
 1. On v2.40 first: a pattern with a chromatic one-shot source (GATE off), MON and POL; stop the pattern with its pad:
    the note plays on (the report).
 2. On A, the same patterns: the note stops with the pattern, MON and POL. Also when the pattern ends by itself (no
