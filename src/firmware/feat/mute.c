@@ -14,7 +14,9 @@ NOINLINE static void mute_close(void) {
 /* The menu's events (mute_page_event) and display (mute_show) are in chop.c, with chop mode's part of the menu. */
 /* Play page refresh hook (pref_stub): Roland's refresh and C.ON, then the menu over them while it's open. */
 NOINLINE int mute_page_refresh(void *page, pgfn orig) {
-    int r = chr_page_refresh(page, orig);
+    int r = AD_REFRESH(page);
+    if (r != AD_NONE) return r;                     /* an open add-on draws instead */
+    r = chr_page_refresh(page, orig);
     if (mute_st.open) mute_show();
     return r;
 }

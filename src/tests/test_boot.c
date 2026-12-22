@@ -48,6 +48,16 @@ static void cl(int f) {} static int cardok(void) { return 1; }
 static int mock_ui = 1;                                  /* the first page has been shown */
 #undef CURPAGE
 #define CURPAGE (mock_ui ? (const void *)mock_page : (const void *)0)
+#ifdef ADDON                                             /* with the add-on host: its heap and key matrix, counted */
+static int hosts;                                        /* anything only the host does */
+static void *cmal(unsigned n) { hosts++; return malloc(n); }
+static int ckey(int id) { hosts++; return 0; }
+#define R_MALLOC cmal
+#define R_KEYNOW ckey
+#define R_FREE   free
+#define R_OPURGE(a, n) hosts++
+#define R_IPURGE(a, n) hosts++
+#endif
 static int starts;
 static int count_playpad(int kind, int pad, int vel) { starts++; return 1; }
 #undef R_PLAYPAD
@@ -140,6 +150,18 @@ int main(void) {
   ticks(1);
   CHECK(chr_st.ram && play(K_PANEL, 5), "  the first tick: cleared, pads play");
 
+#ifdef ADDON
+  /* ---- the add-on host: nothing of it before the first tick past the guard, nor on the tick that reads the settings */
+  power_on(); memset(&ad_st, 0, sizeof ad_st); memset(ad_m, 0xA5, sizeof ad_m); hosts = reads = 0;
+  ticks(30); vari_need_load = 2; ticks(5); play(K_PANEL, 5);
+  CHECK(!hosts && !reads && !ad_st.done && !ad_st.n && all(ad_m, sizeof ad_m, 0xA5), "UI not up: the add-on host does nothing");
+  mock_ui = 1; reads = 0; ticks(1);
+  CHECK(!hosts && ad_st.done == 1, "  the tick that reads the settings doesn't look for add-ons");
+  CHECK(play(K_PANEL, 5), "  pads play");
+  { int r = reads; ticks(1); CHECK(hosts == 2 && ad_st.done == 2 && reads == r + 1, "  the next one does: key matrix, memory, the folder"); }
+  { int h = hosts, r = reads; ticks(20); CHECK(hosts == h && reads == r && play(K_PANEL, 5), "  once"); }
+  vari_need_load = 2; ticks(3); CHECK(hosts == 2 && ad_st.done != 1, "  nor again when Roland reloads PAD_INFO");
+#endif
   printf("%d failures\n", fails);
   return fails != 0;
 }

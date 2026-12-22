@@ -56,7 +56,7 @@ BASE = 0x0C080000
 CAVE, CAVE_END = 0x0C080400, 0x0C080800
 DUMP, DUMP_END = 0x0C089EF4, 0x0C08A360
 SRC = os.path.join(HERE, '..', 'firmware')                 # the source
-BUILD = os.path.join(HERE, '..', '..', 'build')            # build products (gitignored)
+BUILD = os.path.abspath(os.environ.get('BUILD_DIR') or os.path.join(HERE, '..', '..', 'build'))   # build products (gitignored)
 # The last build confirmed on hardware (baseline.json's _what names it): where its fixed items sit (the packer anchors them there),
 # its pinned functions, the value each patch site gets, the audio path's bytes. Written once from that build; the
 # default build is checked against it.
@@ -274,6 +274,9 @@ VT, VT_END = 0x0C12F6B0, 0x0C1303BC
 # Diagnostics build (DIAG=1): the recorder (feat/diag.c) and its counters; DIAG.BIN on the card (docs/DEV_NOTES.md
 # "Diagnostics"). Never a release. Its identity in the file: the commit, '+' when tracked files differ from it.
 DIAG = os.environ.get('DIAG', '') == '1'
+# The add-on host (docs/ADDONS.md): ADDON=1 in the environment. Without it: v2.41, to the byte.
+ADDON = os.environ.get('ADDON', '') == '1'
+if ADDON and DIAG: sys.exit('DIAG=1 and ADDON=1 together: the recorder and the add-on host do not both fit')
 def diag_id():
     root = os.path.join(HERE, '..', '..')
     try:
@@ -581,18 +584,24 @@ HOOKS = (
     H('stop the pads of one kind (a pattern\'s stop)', 'literal', {KSTOP_PTR: (KSTOP_LOAD,)}, KSTOP_FN, 'kstop_stub',
       'chroma', SMP + '; chromatic tables are 0 until loaded (no POL source: Roland\'s stop as it is)',
       at=((2, '34418001'), (6, '434b')), only=True),
-)
+) + ((
+    H('play page message', 'slot', {0x0C12E068: None}, 0x0C0C53B8, 'pmsg_stub', 'addon', UI, only=True),
+) if ADDON else ())
+
+def release():
+    """The release number the version screen shows, times 100: 241."""
+    ones, tens, hundreds = (int(chr(d + (new & 0xFF))) for d, (_, _, new) in zip((7, 0, 1), VERSION_TEXT))
+    return 100 * hundreds + 10 * tens + ones
 
 def addon_map():
     """The map add-ons are checked against (addonmap.py): every area, patch site and RAM block of ours. A site is all
     the bytes its row may change; vtable slots of the reused test pages' methods and the constants moved into the dead
     filename helper are ours too."""
     size = {'literal': 4, 'slot': 4, 'word': 4, 'insn': 2, 'bsr': 2, 'move': 2, 'code': len(DISP_OLD)}
-    digits = [chr(d + (new & 0xFF)) for d, (_, _, new) in zip((7, 0, 1), VERSION_TEXT)]     # ones, tens, hundreds
     areas = [(n, lo, hi) for n, lo, hi, *_ in AREAS if lo < CHOPRAM] + [('moved literals', HELPER, HELPER_CODE)]
     sites = [(h['name'], h['kind'], s, size[h['kind']]) for h in HOOKS for s in h['sites']] + \
             [('test page method', 'slot', s, 4) for s in (DEV_SLOT, *(x for _, _, _, slot, _ in EXTRA for x in slots_of(slot)))]
-    return addonmap.make_map(int(''.join(reversed(digits))), any(h['feature'] == 'addon' for h in HOOKS), areas, sites,
+    return addonmap.make_map(release(), any(h['feature'] == 'addon' for h in HOOKS), areas, sites,
                              (CHOPRAM, CHOPRAM + CHOPRAM_LEN))
 
 def hook_value(h, syms):
@@ -861,7 +870,7 @@ PLACEMENT = (
     ('.led', 'led', ('chr_knob', '.text.bkstubs', '.text.ptnstubs', 'vari_ev', '.text.rspstubs')),
     ('.dev', 'dev', ('base_bpm', 'cur_pad', 'show_bpm', 'pad_ratio')),
     ('.chra', 'chra', ('chop_xop',)),
-    ('.chrb', 'chrb', ()),
+    ('.chrb', 'chrb', ('.text.pmsgstub',) if ADDON else ()),
     ('.chrd', 'chrd', ('mute_page_event', 'chop_pend', '.text.smpstub', 'chr_smpmode', 'pol_fill')),
     ('.chrf', 'chrf', ('.text.panstubs', '.text.polstop', 'chr_stop')),
     ('.chri', 'chri', ('chop_set',)),
@@ -904,7 +913,7 @@ PLACEMENT = (
     # all cleared by the first tick past the UI guard (ram_lo .. ram_hi): chop mode's slots, speeds, resampler state,
     # pan, pan glide
     ('.chopram (NOLOAD)', 'chopram', ('ram_lo = .;', '.chopram', A4, '.vbss', A4, '.pandata', A4, '.panram', A4,
-                                      '.ledram', A4, 'ram_hi = .;')))
+                                      '.ledram', A4, *(('.adram', A4) if ADDON else ()), 'ram_hi = .;')))
 # The placement packer (N1, owner 2026-12-12): what the build links, from PLACEMENT (the committed layout), REQUESTS and
 # the compiled objects' section sizes. Everything stays where PLACEMENT puts it, except: a requested move (item: piece);
 # a section PLACEMENT doesn't name (the recorder, in diagnostics builds) gets a place; a unit that overflows (a piece, or
@@ -930,7 +939,7 @@ DIAG_UNPIN = {a for a, *_, names in AREAS if len(names) > 1} - {'helper_m'} - \
 UI_CODE = ('chr_free', 'chr_holdget', 'chr_knob', 'chr_menu', 'chr_menu_ev', 'chr_off', 'chr_open', 'chr_padkey',  # (DEV_NOTES
            'chr_page_refresh', 'chr_used', 'chop_confirm', 'chop_pend', 'mute_close', 'mute_page_event',         #  "N1" c)
            'mute_page_refresh', 'mute_show', 'pan_event', 'pan_led', 'pan_open', 'pan_pos', 'pan_show', 'vari_display',
-           'vari_ev', 'vari_event', 'chop_valid')
+           'vari_ev', 'vari_event', 'chop_valid', 'ad_msg', 'ad_tick')
 # N1's layout (owner 2026-12-12): UI code into the two data blocks, chosen to empty whole areas (chrd, led, mutea,
 # chopm, chopw, polx1, chrs), so the space they free is in large pieces. (UI code followed by a stub stays: the vtable
 # block's, the free area's.)
@@ -938,6 +947,18 @@ REQUESTS = {'chr_knob': 'dumptxt',               # (with chr_menu until chr_knob
             **dict.fromkeys(('mute_page_event', 'chop_pend', 'pan_event', 'vari_event', 'chr_open', 'pan_show', 'chr_used',
                              'chr_menu_ev', 'chr_padkey', 'chr_holdget', 'chr_page_refresh', 'mute_page_refresh',
                              'chr_off'), 'fxtab')}
+# With the host (ADDON=1) the space is too tight for the packer's search: where each function goes that has no place then,
+# found offline and checked like every layout (it must be the linker's, to the byte).
+HOMES = {}
+if ADDON:
+    REQUESTS.update(chr_menu='bkstr', pan_led='fxtab')
+    del REQUESTS['chr_used']                     # (92 B: it stays in chrs)
+    HOMES = {'ad_msg': 'bkstr', 'ad_tick': 'dumptxt', 'ad_load': 'aa5f0', 'st_tick': 'chrd', 'ad_scan': 'chopv', 'ad_launch': 'mutea',
+             'chr_ledwant': 'mutea', 'rsp_ptnev': 'pand', 'ad_event': 'cf568', 'ad_req': 'be258', 'ad_all': 'chrd',
+             'chr_kstop': 'chrb', 'chr_padled': 'be510', 'chr_ledsync': 'bd7c4', 'chr_ledmask': 'polf1', 'chr_ptnmap': 'pand',
+             'chr_vstopk': 'be258', 'ad_focus': 'pand', 'rsp_rsmev': 'be258', 'chr_ledtick': 'bdbc8', 'rsp_ptnmsg': 'bdbc8',
+             'ad_find': 'bdpool', 'rsp_refresh': 'chrx', 'rsp_start': 'polt', 'chop_cpath': 'be404', 'chop_erase': 'mutee',
+             'chr_holdclr': 'cf568', 'rsp_idle': 'polf2', 'rsp_ptnmidi': 'cd3fc', 'kstopstub': 'f11a0'}
 DATA_PIECES = frozenset(n for n, lo, hi, k, _ in NEW if k == 'rodata')
 DATA_SECS = frozenset({'.wsp', '.vtdata', '.chopram (NOLOAD)', *('.' + n for n in CHR_DATA)})   # no code goes in these
 assert all(it in UI_CODE for it, pc in REQUESTS.items() if pc in DATA_PIECES), 'only UI code into a data piece'
@@ -946,7 +967,7 @@ assert all(it in UI_CODE for it, pc in REQUESTS.items() if pc in DATA_PIECES), '
 NEW_USED, MOVES, ITEMS, GAPS, NEW_SITES = (), (), {}, 0, []
 # Read-only data pieces overwritten whole (N1, owner 2026-12-12): the bytes their sections don't cover become FILL_BYTE,
 # so the hardware checklist tests every byte (if a table were live, what reads it gets zeros: an effect sounds wrong).
-FILL, FILL_BYTE = ('dumptxt', 'fxtab'), 0x00
+FILL, FILL_BYTE = ('dumptxt', 'fxtab') + (('bkstr',) if ADDON else ()), 0x00
 assert all(k == 'rodata' for n, _, _, k, _ in NEW if n in FILL), 'only data pieces are filled'
 DISCARD = ('.comment', '.note*', '.eh_frame*', '.data*', '.bss*')
 
@@ -1112,6 +1133,12 @@ def pack(ins):
             assert mov, f'{u}: {over} B too many and nothing it may give up'
             it = next((it for n, it in mov if n >= over), mov[-1][1])
             moves.append((it, size(it), remove(it), None)); homeless.append(it)
+    for it in [x for x in homeless if x in HOMES]:      # the written-down places
+        pc = HOMES[it]
+        assert pc not in DATA_PIECES or it in UI_CODE, f'HOMES: {it} -> {pc}'
+        s = [s for s in secs if s[1] == pc and s[0] not in DATA_SECS][-1:] or [('.' + pc, pc, [])]
+        add(s[0], it); homeless.remove(it)
+        assert free(unit(pc)) >= 0, f'HOMES: no room for {it} ({size(it)} B) in {pc}'
     homeless.sort(key=lambda it: (-size(it), it))
     def dfs(k):
         if k == len(homeless): return True
@@ -1161,7 +1188,7 @@ def run(cmd, **kw):
 def compile_all():
     os.makedirs(BUILD, exist_ok=True)
     run(['python3', os.path.join(SRC, 'gen_ratio.py')])
-    stage = ['-DPOL_ASM'] + (['-DDIAG=1', f'-DDIAG_ID="{diag_id()}"'] if DIAG else [])
+    stage = ['-DPOL_ASM'] + (['-DADDON', f'-DAD_HOST={release()}'] if ADDON else []) + (['-DDIAG=1', f'-DDIAG_ID="{diag_id()}"'] if DIAG else [])
     for c in (os.path.join(SRC, 'extra.c'), 'ratio.c'):
         run(['sh4-linux-gnu-gcc', *CF, *stage, '-c', c, '-o', os.path.basename(c)[:-2] + '.o'])
     run(['sh4-linux-gnu-gcc', '-mb', *stage, '-c', os.path.join(SRC, 'stubs.S'), '-o', 'stubs.o'])
@@ -1637,6 +1664,7 @@ if __name__ == '__main__':
     print(f"free: {sum(e - s for s, e in info['free'])} B in {len(info['free'])} pieces; the largest: " +
           ', '.join(f'{e - s} B at {s:#x}' for s, e in big) + f"; gaps the anchors leave in sections: {GAPS} B")
     if DIAG: print('DIAGNOSTICS BUILD: not a release')
+    if ADDON: print('TEST BUILD with the add-on host (ADDON=1): not a release')
     if NEW_SITES: print('patch sites not in the baseline (new):', ' '.join(NEW_SITES))
     for it, n, old, to in MOVES:
         print(f'packer: {it} ({n} B) {"from " + old if old else "(not in PLACEMENT)"} -> {to}')

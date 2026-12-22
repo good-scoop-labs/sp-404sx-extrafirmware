@@ -181,6 +181,10 @@ static int shift(int id) { int r; mock_shift = 1; r = ev(0, id, 1); mock_shift =
 static int shift_up(int id) { return shift(id) << 1 | ev(0, id, 0); }
 static int msgs_stock; static int msg_orig(void *p, unsigned char *m) { msgs_stock++; return 3; }
 static unsigned char msg16[16];
+static int stock_ev, stock_ref;
+static int ev_orig(void *p, struct event *e) { stock_ev++; return 0; }
+static int note_orig(unsigned char *n) { return 0; }
+static int ref_orig(void *p) { stock_ref++; return 0; }
 static int focus(void) { return ad_st.focus ? (int)(ad_st.focus - ad_m) : -1; }
 static void race_clear(int m, int hook) { if (hook == H_EVENT || hook == H_PAD || hook == H_REFRESH) ad_st.focus = 0; }
 static void race_next(int m, int hook) { if (m == 0 && hook == H_TICK) ad_st.focus = &ad_m[1]; }
@@ -402,6 +406,24 @@ int main(int argc, char **argv) {
 
     during = race_event; shift_up(33); mod[0].ret[H_EVENT] = -1; ev(0, 5, 1);
     CHECK(focus() == 1, "  the same during H_EVENT");
+
+    /* ---- through our own page methods and note handlers, as the stubs call them */
+    reset(); addm("A", 0, 33); addm("B", 1, 0); boot(); during = 0; mock_loaded[5] = 1;
+    { struct event e = { 0, 33, 1 }; stock_ev = stock_ref = 0;
+      mute_page_event(&page_, &e, ev_orig); mute_page_refresh(&page_, ref_orig);
+      CHECK(stock_ev == 1 && stock_ref == 1, "the page's event and refresh reach Roland while nothing is open");
+      mock_shift = 1; mute_page_event(&page_, &e, ev_orig); mock_shift = 0;
+      CHECK(focus() == 0 && stock_ev == 1, "SHIFT + RESAMPLE through the page's event opens it");
+      CHECK(mute_page_refresh(&page_, ref_orig) == 7 && stock_ref == 1 && mod[0].calls[H_REFRESH] == 1, "the refresh is the add-on's");
+      i = mock_reqs; mod[0].ret[H_PAD] = 1; chr_request(REQOBJ, K_PANEL, 5, 100);
+      CHECK(mock_reqs == i && mod[0].a[H_PAD] == (K_PANEL << 8 | 5), "a pad through chr_request: taken");
+      chr_tab.b[0].src = 6; chr_tab.b[0].ch = 4; chr_tab.b[0].mode = 2;
+      { unsigned char n[4] = { 62, K_MIDI, 4, 100 }; int k = mod[0].calls[H_PAD]; chr_note(n, note_orig);
+        CHECK(mock_reqs == i && mod[0].calls[H_PAD] == k + 1 && mod[0].a[H_PAD] == (K_MIDI << 8 | 5) && !chr_st.pend, "a MIDI note on a chromatic bank: taken too (its source pad)");
+        mod[0].ret[H_PAD] = 0; chr_note(n, note_orig); CHECK(mock_reqs == i + 1, "  not taken: it plays"); }
+      memset(&chr_tab.b[0], 0, sizeof chr_tab.b[0]);
+      i = mod[0].calls[H_TICK]; chop_st.need = 0; vari_need_load = 0; chop_tick(0, 100);
+      CHECK(mod[0].calls[H_TICK] == i + 1, "chop_tick passes the tick on"); }
 
     for (i = 0; i < MODS; i++) if (mod[i].lockbad) { printf("add-on %d called with the lock wrong\n", i); fails++; }
     reset();

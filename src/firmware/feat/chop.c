@@ -141,6 +141,7 @@ NOINLINE static void mute_show(void) {
 #define EAT_REC  2
 NOINLINE int mute_page_event(void *page, struct event *e, evfn orig) {
     int id = e->id, pad, bit = id == BTN_MARK ? EAT_MARK : id == BTN_REC ? EAT_REC : 0;
+    if (AD_EVENT(page, e)) return 0;
     if (e->type == 0 && (mute_st.eat & bit)) {
         mute_st.eat &= (unsigned char)~bit;
         if (!e->val) return 0;                      /* a new press instead: the release went to another page */

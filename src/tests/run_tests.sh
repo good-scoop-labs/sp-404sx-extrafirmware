@@ -13,9 +13,12 @@ CC=${CC:-gcc}
 SAN="-fsanitize=address,undefined -fno-sanitize-recover=all"
 for t in test_ui test_resampler test_persist test_chroma test_stream test_mute test_pan test_chop test_boot test_poly test_backup test_resmp test_addon; do
   $CC -O1 -w $SAN -I"$FW" -I"$B" -o "$OUT/$t" $t.c -lm
+  # the same test with the add-on host in (ADDON=1 builds), beside it
+  ( $CC -O1 -w $SAN -DADDON -I"$FW" -I"$B" -o "$OUT/$t.ad" $t.c -lm && "$OUT/$t.ad" ) > "$OUT/$t.ad.log" 2>&1 & AD=$!
   printf '%-16s ' "$t"
   "$OUT/$t" > "$OUT/$t.log" || { cat "$OUT/$t.log"; echo "FAILED: $t"; exit 1; }
-  tail -1 "$OUT/$t.log"
+  wait $AD || { cat "$OUT/$t.ad.log"; echo "FAILED: $t with the add-on host"; exit 1; }
+  echo "$(tail -1 "$OUT/$t.log"); with the add-on host: $(tail -1 "$OUT/$t.ad.log")"
 done
 # the settings files, byte for byte and tick for tick, as N1 wrote them (store_expected.txt)
 $CC -O1 -w $SAN -I"$FW" -I"$B" -o "$OUT/test_store" test_store.c -lm

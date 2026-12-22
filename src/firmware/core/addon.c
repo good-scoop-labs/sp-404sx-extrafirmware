@@ -1,24 +1,22 @@
 /* SP-404SX/A EXTRAfirmware: the add-on host (one translation unit: included by extra.c, with -DADDON only; the calls
-   into it come with test build A). docs/ADDONS.md is the specification, sdk/addon.h the interface both sides include. */
+   into it are core/addon.h's). docs/ADDONS.md is the specification, sdk/addon.h the interface both sides include. */
 /* It reads the add-on files of the card's /EXTRA folder once after power-on, puts each into a block of Roland's heap and
    from then on calls its one entry function: every 100 ms, for messages, and, for the one add-on that is open (it has
    the focus), for the play page's events, refresh and pads. Nothing here runs an add-on, or touches the card or the
    heap, before ad_tick has scanned the folder, and that is after the first page was shown (so after Roland's card
    update check) and after our settings were read (chop_tick sets ad_st.done to 1 then). */
-#include "../../../sdk/addon.h"
 
 typedef int (*adfn)(int hook, long a, long b);   /* (long: the size of a pointer here and on the PC of the tests) */
 #ifndef AD_ENTRY
 #define AD_ENTRY(p, off) ((adfn)((char *)(p) + (off)))
 #endif
 #ifndef AD_HOST
-#define AD_HOST 250                              /* the release an add-on is told (v2.50) */
+#define AD_HOST 241                              /* the release an add-on is told (build.py: the version screen's) */
 #endif
 #define AD_MAX    4                              /* add-ons loaded at once */
 #define AD_NAMES  32                             /* files looked at */
 #define AD_NAME   14                             /* a kept name: "/", 8.3 and its 0 */
 #define DIRENT    520                            /* Roland's folder entry: +0 attributes, +8 the name */
-#define AD_NONE   (-2)                           /* ad_focus: no add-on has the focus (its "done" is always -1) */
 
 struct ad { adfn entry; u32 hooks; int button; };
 static struct ad ad_m[AD_MAX] SECT(".adram");    /* heap RAM, garbage at power-on: only the first ad_st.n count */

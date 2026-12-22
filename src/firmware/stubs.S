@@ -728,6 +728,20 @@ kstop_stub:
 .Lc_kstop:      .long chr_kstop
 .Lkstop_orig:   .long 0x0C083F3C
         .global kstop_stub
+#ifdef ADDON
+/* ---- the add-on host: the play page's message method, its vtable slot 0x0C12E068 (Roland's 0x0C0C53B8(page, message)):
+   ad_msg(page, message, orig), UI task. */
+        .section .text.pmsgstub,"ax"
+        .balign 2
+pmsg_stub:
+        mov.l   .Lpmsg_orig,r6
+        mov.l   .Lc_pmsg,r0
+        CALL_R0
+        .balign 4
+.Lc_pmsg:       .long ad_msg
+.Lpmsg_orig:    .long 0x0C0C53B8
+        .global pmsg_stub
+#endif
 
 /* ---- chop mode: Roland's PAD_INFO save (0x0C089DE4) first runs its table check 0x0C089C44 (no arguments), which
    points every pad back at its own entry; its bsr at 0x0C089E1A comes here instead (the dead filename helper, in
