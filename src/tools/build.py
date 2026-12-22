@@ -48,7 +48,7 @@ if not __debug__:                                          # every check below i
     sys.exit('build.py needs its asserts: run it without -O and without PYTHONOPTIMIZE')
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import sp404fw
+import addonmap, sp404fw
 from sha import movl_pc, jmp, nop, long
 
 OFFICIAL_MD5 = '96a4e2622738acd48cbbbfc667ebcfe5'
@@ -582,6 +582,18 @@ HOOKS = (
       'chroma', SMP + '; chromatic tables are 0 until loaded (no POL source: Roland\'s stop as it is)',
       at=((2, '34418001'), (6, '434b')), only=True),
 )
+
+def addon_map():
+    """The map add-ons are checked against (addonmap.py): every area, patch site and RAM block of ours. A site is all
+    the bytes its row may change; vtable slots of the reused test pages' methods and the constants moved into the dead
+    filename helper are ours too."""
+    size = {'literal': 4, 'slot': 4, 'word': 4, 'insn': 2, 'bsr': 2, 'move': 2, 'code': len(DISP_OLD)}
+    digits = [chr(d + (new & 0xFF)) for d, (_, _, new) in zip((7, 0, 1), VERSION_TEXT)]     # ones, tens, hundreds
+    areas = [(n, lo, hi) for n, lo, hi, *_ in AREAS if lo < CHOPRAM] + [('moved literals', HELPER, HELPER_CODE)]
+    sites = [(h['name'], h['kind'], s, size[h['kind']]) for h in HOOKS for s in h['sites']] + \
+            [('test page method', 'slot', s, 4) for s in (DEV_SLOT, *(x for _, _, _, slot, _ in EXTRA for x in slots_of(slot)))]
+    return addonmap.make_map(int(''.join(reversed(digits))), any(h['feature'] == 'addon' for h in HOOKS), areas, sites,
+                             (CHOPRAM, CHOPRAM + CHOPRAM_LEN))
 
 def hook_value(h, syms):
     """What a row writes: its stub's address or a plain value."""
@@ -1580,11 +1592,16 @@ def build(official):
                {x - BASE for n in NEW_USED for x in range(start(n), start(n) + len(extra[n]))} |
                {x - BASE for n in FILL for x in range(*PIECE[n])})
     assert set(diff) <= allowed, [hex(BASE + d) for d in diff if d not in allowed]
+    amap = addon_map()                                    # the add-ons' map names every byte that isn't Roland's any more
+    left = addonmap.covers(amap, [BASE + d for d in diff])
+    assert not left, f'changed bytes the add-on map does not name: {[hex(a) for a in left]}'
+    clash = addonmap.check_registry(amap)
+    assert not clash, 'a registered add-on would break: ' + '; '.join(clash)
     info = dict(extra={n: len(b) for n, b in extra.items()}, dev=len(dev), cave=len(cave), dump=len(dump), diff=len(diff), rewritten=rewritten, seen=sorted(seen),
                 stubs=dict(disp=disp_stub, ev=ev_stub, fill_fwd=fill_fwd, fill_rev=fill_rev, dump_ok=dump_ok),
                 ram=(syms['ram_lo'], syms['ram_hi']), persist=len(persist), wsp=len(wsp), helper=len(helper),
                 vt=(len(vt), vtd - VT, len(vtdata), VT_END - vtd),
-                load_stub=load_stub, tick_stub=tick_stub, free=syms['free'])
+                load_stub=load_stub, tick_stub=tick_stub, free=syms['free'], amap=amap)
     return out, info
 
 if __name__ == '__main__':
@@ -1604,6 +1621,7 @@ if __name__ == '__main__':
     out, info = build(open(a.official, 'rb').read())
     os.makedirs(os.path.dirname(a.o) or '.', exist_ok=True)
     open(a.o, 'wb').write(out)
+    json.dump(info['amap'], open(os.path.join(BUILD, 'addon-map.json'), 'w'), indent=1)
     print(f'wrote {a.o} ({len(out)} bytes, MD5 {hashlib.md5(out).hexdigest()})')
     print(f"free area: {info['cave']} of {CAVE_END - CAVE} B code/data; heap RAM tables {info['ram'][0]:#x}..{info['ram'][1]:#x} "
           f"(cleared at the first tick past the UI guard); "
