@@ -25,7 +25,7 @@ struct event { int type; unsigned char id; s8 val; };
 #define P_MIDICH 2             /* the SP-404SX's MIDI channel (< 0: off); pads 60..119 use the next channel */
 #define R_DIV    ((int  (*)(int a, int b))0x0C0F48AC)
 #define R_SHOWN  ((void (*)(int n))0x0C0CFFF8)
-#define R_SHOWS  ((void (*)(const char *s, int f))0x0C0CFF84)
+#define R_SHOWS  ((void (*)(const char *s, int f))0x0C0CFF84)   /* three characters; f: 1 (0 leaves the display dark) */
 #define R_MSG     ((void (*)(const char *s))0x0C0D0150)               /* play page text, as Roland's P.ON / P.OF  */
 #define STR_DASH ((const char *)0x0C12F3E8)    /* Roland's "---" */
 #define STR_OFF  ((const char *)0x0C12F3EC)    /* Roland's "OFF" */

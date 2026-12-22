@@ -18,7 +18,7 @@ XAD_ADDON("EXAMPLE", 1, EX_BUTTON, XAD_FOCUS | XAD_HOOK(H_TICK));
 /* Three tasks call an add-on, and one can interrupt another: what they share is volatile, and only one side writes each
    word. The page's side asks (asked), the tick answers (answered = the question it has done, show = what it found). */
 static volatile int asked, answered;
-static const char t_wait[] = "...", t_even[] = "EVN", t_odd[] = "ODD", t_err[] = "ERR";
+static const char t_wait[] = "---", t_even[] = "EVN", t_odd[] = "ODD", t_err[] = "ERR";
 static const char *volatile show = t_wait;
 
 static unsigned char entry[520];                     /* one folder entry, as Roland's own reads */
@@ -53,7 +53,7 @@ int addon_main(int hook, long a, long b) {
         return 1;
     }
     case H_REFRESH:
-        R_SHOWS(asked == answered ? show : t_wait, 0);
+        R_SHOWS(asked == answered ? show : t_wait, 1);
         lights(2);
         return 1;
     case H_PAD:

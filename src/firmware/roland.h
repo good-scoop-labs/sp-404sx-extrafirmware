@@ -43,7 +43,7 @@ struct event { int type; unsigned char id; s8 val; };
 #define R_GET    ((int  (*)(int id, int pad))0x0C082B34)
 #define R_DIV    ((int  (*)(int a, int b))0x0C0F48AC)
 #define R_SHOWN  ((void (*)(int n))0x0C0CFFF8)
-#define R_SHOWS  ((void (*)(const char *s, int f))0x0C0CFF84)
+#define R_SHOWS  ((void (*)(const char *s, int f))0x0C0CFF84)   /* three characters; f: 1 (0 leaves the display dark) */
 #endif
 #define P_CURPAD 52
 #define P_ORIG   42

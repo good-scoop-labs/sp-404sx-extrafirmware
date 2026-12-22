@@ -3483,3 +3483,36 @@ Compiled code, data and the new stub, against v2.41 (2,064 B free, 668 B in gaps
   own short read: the read after it fails as well.
 - For test build A: the packer needs a bounded search (phase 0), bkstr filled and tested (owner agreed), a Backup Save and
   Load in the checklist, AD_HOST to the build's release.
+
+## Add-ons: phase 2, test build A (2026-12-22; not run on hardware yet)
+- **Build:** `ADDON=1 python3 src/tools/build.py official/sp404sx_up.bin -o OUT` (SHA-256 ed7a2112c2b33e85...). Without ADDON the
+  build is v2.41 to the byte. same.sh checks both, side by side. The version screen still says 2.41.
+- **DIAG=1 and ADDON=1 don't fit together** (28 B of RAM and too much code): build.py refuses. Owner agreed 2026-12-22.
+- **Placement:** the packer's search doesn't finish with the host in. build.py's HOMES says where each homeless function goes
+  (found offline by annealing over the measured sizes). chr_menu and ad_msg in bkstr (filled, so tested), ad_tick in dumptxt,
+  pan_led in fxtab. **436 B free, the largest piece 60 B**; 636 B in gaps. A function that grows can need a new HOMES table.
+- **What changed in the code** (each function compared with v2.41's, addresses and constants' places aside): only chr_request,
+  chr_note, chop_tick, mute_page_event, mute_page_refresh, each by its call. chop_tick is the same up to its CURPAGE guard. The
+  audio path's bytes are the baseline's.
+- **404Next's emulator** (its main at be53fd9; doesn't model the caches): its flash gate passes on build A line for line as on
+  v2.41, with Roland's update taking the unit back to 1.07. src/tests/emu_addon.py makes the card files and runs nine sessions
+  with add-ons: all pass on build A.
+- It found two things: R_SHOWS's second argument must be 1 (0: a dark display; the proof of concept's example had 0), and
+  SHIFT + SUB PAD is silent on v2.41 already, though phase 0 (d) read it as a note. `ad_req` drops the note anyway; if hardware
+  is silent too, that part (about 40 B) can go.
+- In a chromatic bank H_PAD gets the source pad, not the key.
+
+### Hardware checklist, test build A
+Card files from `python3 src/tests/emu_addon.py OUT`: put the content of one set into a folder EXTRA on the card.
+0. **On v2.41, before flashing:** SHIFT + SUB PAD with a sample on the last pad: silent?
+1. No EXTRA folder: SHIFT + RESAMPLE, SHIFT + SUB PAD and SHIFT + REC as on v2.41; resampling, pads, SUB PAD, MIDI, chromatic
+   (MON and POL), chop, pan and mute menus, effects one by one; **Backup Save and Load**; the chromatic menu (it moved).
+2. **Update back to v2.41 from the card with GOOD in EXTRA, and forward to build A again.** Early, so the way back is known.
+3. An empty EXTRA folder: as 1. Then BROKEN: the unit starts as always; SHIFT + SUB PAD opens the one good file.
+4. GOOD: SHIFT + RESAMPLE opens the example: RESAMPLE and pad 1 blink, the display says Err (no LIBRARY folder), EVN or ODD.
+   Pads are silent. CANCEL closes it; pads, menus and display as always. SHIFT + SUB PAD opens the other one and closes the
+   first. Open and close 50 times.
+5. While it is open: MIDI notes (silent), a running pattern's pads (silent), the card pulled.
+6. SAME: SHIFT + RESAMPLE goes from the first to the second, then closes.
+7. **Ten power cycles with GOOD, opening the example each time** (the caches: only hardware can show this).
+8. SUB PAD held at power-on: no add-on opens, bank protection as it was.

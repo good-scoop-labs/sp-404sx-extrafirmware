@@ -3,7 +3,7 @@
 An add-on is a file on the SD card that adds a function to EXTRAfirmware without a new firmware file. This page is the
 specification, for people who write add-ons. The interface itself is `sdk/addon.h`, which the firmware includes too.
 
-**Status: API 0.1, provisional.** No release has the host yet, and nothing here has run on an SP-404. An add-on built for
+**Status: API 0.1, provisional.** No release has the host yet. It has run in an emulator, not on an SP-404. An add-on built for
 0.x needs one rebuild for 1.0.
 
 ## What makes a good add-on
@@ -75,7 +75,8 @@ One function: `int addon_main(int hook, long a, long b)`.
 - The `hooks` bits decide about `H_TICK` and `H_MSG`. An add-on with a launch button needs all of `XAD_FOCUS`; without a
   button it is never opened.
 - Answer 0 for a hook you don't know: later minors add some. `H_TICK` = 2 and `H_EVENT` = 0 are reserved.
-- `H_PAD` gets every kind of note: panel (6), MIDI (3), pattern (2). You decide which ones you stop. SHIFT + SUB PAD never
+- `H_PAD` gets every kind of note: panel (6), MIDI (3), pattern (2). You decide which ones you stop. In a chromatic bank
+  the pad is the bank's source, whichever key was played. SHIFT + SUB PAD never
   gets there if an add-on has that button.
 - The launch press and its release are the host's: you don't see them. An open mute menu is closed before you open.
 - `H_MSG` is offered to the add-ons in the order they were loaded, until one takes it. Byte 3 is the message's number.
