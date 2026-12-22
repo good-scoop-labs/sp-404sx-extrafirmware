@@ -150,6 +150,7 @@ src/tools/baseline.json       the last build confirmed on hardware: fixed items'
 src/tools/same.sh             restructure check: rebuilds and compares with the recorded hashes ("same" or a list;
                               "unconfirmed" while a build has no confirmed baseline)
 src/tests/                    host tests for the C code and the release tools (run_tests.sh)
+sdk/, addons/registry/        for add-on authors: the interface, the pack tool, an example; the registered add-ons (docs/ADDONS.md)
 official/                     put Roland's sp404sx_up.bin here (gitignored)
 ```
 

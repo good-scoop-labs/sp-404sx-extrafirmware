@@ -3453,3 +3453,33 @@ Compiled code, data and the new stub, against v2.41 (2,064 B free, 668 B in gaps
 - They link only with extra placement: play page UI code and ad_tick into `bkstr` / `dumptxt` (bkstr then has to be
   filled and tested like the other two), chr_used out of fxtab. The exhaustive packer didn't finish in 8 minutes; the
   scratch builds used a bounded random search.
+
+## Add-ons: phase 1, specification, SDK, tools, tests (2026-12-22; firmware file unchanged, nothing run on hardware)
+- **docs/ADDONS.md** is the specification. `sdk/addon.h` is the one interface file: the host includes it too.
+- **core/addon.c** is the host. extra.c includes it with -DADDON only; no build sets it, no function calls into it yet.
+  For test build A: `ad_event` at the head of mute_page_event, `ad_focus(H_REFRESH, ..)` at the head of mute_page_refresh
+  (AD_NONE: go on), `ad_req` in place of R_PLAYREQ in chr_request and chr_note, `ad_msg` from a new stub for slot
+  0x0C12E068, and in chop_tick `ad_st.done |= 1` where it has read CHOP.BIN, `ad_tick(ms)` after that early return.
+- **Size with those calls: 1,628 B compiled + 16 B for the stub = 1,644 B** (section sizes against v2.41, not linked).
+  Phase 0's sketch was 1,608 B; the limit is about 1.6 KB (stop at 1,650). 48 B of heap RAM.
+- Changed against the phase 0 sketch:
+  - The scan keeps 32 names, not 4: four text files in the folder would have kept every add-on out. In the heap block, not
+    on the stack.
+  - A relocation outside the image refuses the file (the sketch passed over it).
+  - The launch press's release is taken (`ad_st.eat`).
+  - H_INIT < 0: the block goes back to the heap (both caches are purged at every load, so a reused block can't be stale).
+  - SHIFT + SUB PAD is only silent on the play page, and gives no H_PAD.
+  - `ad_focus` answers -1 for every "done"; no focus is AD_NONE (-2).
+- **A window that stays:** a task can be interrupted between "is the focus still mine?" and clearing it. If the UI task
+  opened another add-on exactly there, that one would lose the focus at once; its button opens it again. A few
+  instructions wide; closing it needs interrupts off.
+- **build.py** writes build/addon-map.json (addonmap.py), checks that every changed byte of the image lies in one of the
+  map's areas or sites, and stops if a registered add-on's address is ours. `api` is null until a HOOKS row has the feature
+  `addon`.
+- **sdk/roland107.h** is generated (`python3 sdk/gen_roland107.py`); a name is added to the list in that script. A test
+  fails if it is out of date.
+- **Tests:** test_addon.c (host) and test_addon_py.py (tools; with SH_PREFIX also the example: packed, relocated as the
+  linker does it, taken by the host). Each check of the host was taken out in turn and the test failed, except the header's
+  own short read: the read after it fails as well.
+- For test build A: the packer needs a bounded search (phase 0), bkstr filled and tested (owner agreed), a Backup Save and
+  Load in the checklist, AD_HOST to the build's release.
