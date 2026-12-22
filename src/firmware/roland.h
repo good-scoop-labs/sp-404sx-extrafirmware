@@ -186,3 +186,15 @@ struct event { int type; unsigned char id; s8 val; };
 #ifndef R_MEMCPY
 #define R_MEMCPY ((void *(*)(void *d, const void *s, int n))0x0C0F4004)   /* Roland's memcpy */
 #endif
+#ifndef R_MALLOC                  /* Roland's heap, the caches, the key matrix (the add-on host, core/addon.c) */
+#define R_MALLOC ((void *(*)(unsigned n))0x0C0EFF70)                   /* 0: none left; what it returns is 8-byte aligned */
+#define R_FREE   ((void (*)(void *p))0x0C0F0010)
+#define R_OPURGE ((void (*)(unsigned a, unsigned n))0x0C080828)        /* operand cache: write back and invalidate */
+#define R_IPURGE ((void (*)(unsigned a, unsigned n))0x0C080820)        /* instruction cache: invalidate */
+#define R_KEYNOW ((int  (*)(int id))0x0C0AFBB8)                        /* 1 while button `id` is down, from the key matrix
+                                                                          (Roland's power-on checks use it) */
+#endif
+#define BTN_SUB  0                /* SUB PAD as a button of the play page (its note: BTN_SUBNOTE) */
+#define LED_SUB  62
+#define BTN_RSM  33               /* RESAMPLE */
+#define LED_RSM  17

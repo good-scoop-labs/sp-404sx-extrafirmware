@@ -44,6 +44,9 @@
 #include "feat/chop.c"
 #include "feat/poly.c"
 #include "feat/diag.c"
+#ifdef ADDON
+#include "core/addon.c"          /* (not in any build yet: docs/ADDONS.md) */
+#endif
 #include "core/tick.c"
 #include "feat/backup.c"
 #include "feat/resmp.c"
