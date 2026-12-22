@@ -3380,3 +3380,76 @@ same.sh holds A's hash (4f744cbe...) and says "same".
   hash; every host test passes.
 - Docs: version and SHA-256 (README, INSTALL, STATUS, CHANGELOG, the page, the guide, troubleshooting, the issue
   template, DEVELOPMENT); the guide says a pattern's chromatic notes stop with it.
+
+## Add-ons: phase 0, traces and size (2026-12-21; official image read only, nothing run on hardware)
+Brief: docs/ADDON_BUILD_PROMPT.md. "Read" = seen in the code; "open" = not settled.
+
+### For the host
+- a. **malloc 0x0C0EFF70 / free 0x0C0F0010** (read): 8-byte aligned, sizes rounded up to 48 B steps, 0 when it fails,
+  free(0) harmless. Both lock (0x0C0EE7A8 / 0x0C0EE7E0) while 0x0C138F4C is set; its setter 0x0C0EFF68 is loaded only in
+  start-up code (0x0C0E4CB0). Fine from the tick.
+- b. **0x0C080828(addr, len)** (read): operand cache only, write back + invalidate per 16 B line (0xF0800008), run from
+  the uncached mirror. Its twin **0x0C080820** does the instruction cache (0xF0000008); Roland's vector installer
+  0x0C0E6164 calls both. The loader must call both: 828, then 820.
+- c. **Folders** (read): Roland's scan 0x0C0878B8 opens `/ROLAND/IMPORT` (no slash at the end) with mode 1, reads 520 B
+  entries until a read is < 0, skips attribute 0x10; long names at +8; a missing folder is an open < 0. Use `/EXTRA`.
+  Open: a file opened while the folder is open (no Roland code found that does it). The scan collects names first.
+- d. **Buttons** (read): RESAMPLE 33 (LED 17), REC 32 (LED 64), SUB PAD 0 (LED 62). Stock ignores SHIFT for 32 / 33: REC
+  opens page 4, RESAMPLE page 5; their releases do nothing. Id 0 isn't in the page's table. pev_stub sees press and
+  release first. SUB PAD's sound is a separate path (panel note 45 -> chr_note -> chr_request, chr_st.sub set): the
+  play request is dropped there while SHIFT is held and an add-on has the button. Menu to close first on the play page:
+  mute_st.open. Power-on: Roland's checks (0x0C0D18D4.., 0x0C0BFC54..) never ask for id 0. They use 0x0C0AFBB8(id), the
+  key matrix itself: use that for "SUB PAD held", not R_HELD (an event-fed table; open whether it knows a button
+  held since power-on). RESAMPLE and SHIFT held at power-on do have stock meanings.
+- e. **Play requests**: the note loop runs in the sample task. chr_request sees the note handler's requests with their own
+  kind. It doesn't see chr_note's own R_PLAYREQ (chromatic MIDI and pattern notes), nor two Roland callers, 0x0C08B34C
+  (kind 6) and 0x0C0947F4 (kind 0; no caller found). H_PAD therefore sits in one function both of ours call.
+- f. **Tick stack** 4 KB. R_OPEN's own frame is 296 B; header 44 B + names 52 B are small beside it. Estimate, not measured.
+- g. **Leaving the page** (read): every page change goes through 0x0C0BE800 / 0x0C0BE890, which call the old page's leave
+  method (play page: slot 0x0C12E058 -> 0x0C0C5328). The tick's CURPAGE test sees a change that lasts 100 ms, but not
+  while the tick loop is off (o).
+- h. **Message slot 0x0C12E068** (read): 0x0C0C53B8, reached only through the vtable, not in HOOKS yet. It acts on
+  messages 18 / 19 only: an import reply on the play page is ignored.
+- i. **When to scan**: the first tick after the one that read CHOP.BIN (chop_tick returns early on that one).
+- **State**: the play page event and the play request can run before the first tick has cleared the heap RAM. Focus,
+  count and "done" must be in the image (0 there); only the table of add-ons may be in heap RAM.
+
+### For NORM
+- j. **Import** (read): 0x0C095FF4 sets parameter 46 (pointer to the name) and 61 (pad) and posts 34 / 35. The job copies
+  the name when it starts; keep it until the reply. WAV job 0x0C0880FC: delete `.TMP`, rename the pad file to `.TMP`,
+  save the entry in RAM, convert, set the entry, save PAD_INFO, reload the head buffer, delete `.TMP` and the source. A
+  failed conversion puts file and entry back. **A failed PAD_INFO save does not**, and leaves `.TMP` and the source.
+  **A power cut in between leaves the old sample only as `.TMP`**: every use of that name is in the file jobs, none at
+  start-up, and the next job on that pad deletes it.
+- k. **Bit for bit** (read): 16-bit 44.1 kHz takes 0x0C085D1C: bytes swapped on reading (0x0C087000), frames passed on
+  unchanged, swapped back on writing (0x0C087260). No gain, dither or trim seen; frames = data bytes / (2 x channels).
+  To confirm on hardware by comparing files.
+- l. **Pad file** (read): audio from 512, entry +4 and +12 = 512 + bytes, +21 = 1 WAV / 0 AIFF, +22 channels, 16-bit.
+- m. **Setter 0x0C082B98(id, value, pad, 0)** (read): ids 31..44 are posted to the sample task with the pad number, so any
+  pad works. 32 start, 33 end, 36 lo-fi, 38 gate, 39 loop, 40 reverse, 41 level, 42 original BPM, 43 sync, 44 the BPM at
+  +28. 0x0C08F274 is the same call with flag 0. The tick's auto-save 0x0C08A700 saves. The import itself resets only start,
+  end, loop, gate and the two BPMs: level, lo-fi, reverse and sync stay.
+- n. **Card speed: open.** Not in the code; needs a measurement on hardware.
+- o. **Fingerprint** (read): pad_fp reads +4, +21, +22. The job writes them only with the same values when format, length
+  and channels are the same. Roland's import page also stops the tick loop first (0x0C0EF4AC at 0x0C0C1EDC, on again
+  0x0C0EF4BC when it closes). **API point 4 (H_TICK returning 2) isn't needed.** If NORM stops the loop too: no H_TICK, no
+  forced H_CLOSE and no auto-save meanwhile, so its timeout and turning it on again belong in H_REFRESH / H_MSG.
+- A pad file held open by its head buffer: a second open for reading is refused only if the first allows writing
+  (0x0C0DBA44); opening for writing is refused.
+
+### Real size (host in the real functions; scratch builds, never flashed)
+Compiled code, data and the new stub, against v2.41 (2,064 B free, 668 B in gaps):
+
+| Variant | Size | Free after | 
+|---|---|---|
+| name-list scan, own buttons (the brief's) | 1,608 B | 492 B |
+| files opened inside the folder loop, own buttons (needs c) | 1,520 B | 580 B |
+| name-list scan, RESAMPLE only | 1,488 B | 612 B |
+| one fixed file name, own buttons | 1,388 B | 712 B |
+
+- **Owner, 2026-12-21: the ceiling is raised to about 1.6 KB; the brief's version gets built** (name-list scan, own
+  buttons), knowing that envelope, swing, tempo per pattern and MFX buttons don't fit after it without new space.
+- All are above the brief's 1.3 KB ceiling. The largest free piece left is 80..160 B; the gaps (632 B) lie between fixed items.
+- They link only with extra placement: play page UI code and ad_tick into `bkstr` / `dumptxt` (bkstr then has to be
+  filled and tested like the other two), chr_used out of fxtab. The exhaustive packer didn't finish in 8 minutes; the
+  scratch builds used a bounded random search.
