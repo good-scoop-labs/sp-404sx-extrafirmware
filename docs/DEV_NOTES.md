@@ -3699,7 +3699,7 @@ Compiled code, data and the new stub, against v2.41 (2,064 B free, 668 B in gaps
   is silent too, that part (about 40 B) can go.
 - In a chromatic bank H_PAD gets the source pad, not the key.
 
-### Hardware checklist, test build A
+### Hardware checklist, test build A (never flashed; test build B below replaces it)
 Card files from `python3 src/tests/emu_addon.py OUT`: put the content of one set into a folder EXTRA on the card.
 0. **On v2.41, before flashing:** SHIFT + SUB PAD with a sample on the last pad: silent?
 1. No EXTRA folder: SHIFT + RESAMPLE, SHIFT + SUB PAD and SHIFT + REC as on v2.41; resampling, pads, SUB PAD, MIDI, chromatic
@@ -3713,3 +3713,41 @@ Card files from `python3 src/tests/emu_addon.py OUT`: put the content of one set
 6. SAME: SHIFT + RESAMPLE goes from the first to the second, then closes.
 7. **Ten power cycles with GOOD, opening the example each time** (the caches: only hardware can show this).
 8. SUB PAD held at power-on: no add-on opens, bank protection as it was.
+
+## Add-ons: test build B, the host on v2.42 (2026-12-23, branch addon-v242; not run on hardware yet)
+Replaces test build A (on v2.41, never flashed). addon-phase2 with main (v2.42) merged in; the interface is unchanged (0.1).
+
+| build | SHA-256 | MD5 | program bytes changed | free | gaps |
+|---|---|---|---|---|---|
+| B, `ADDON=1` | `691b3fcfcfa381fcf1a5bb012ce7fb38576acd8393a98a8cd17c3d13f45970d2` | 4139aded708ba9cad8fcb51207e17272 | 21,100 | 472 B in 42 pieces (largest 60 / 40 / 32) | 28 B |
+
+- **Without ADDON the build is v2.42 to the byte.** The version screen of B says 2.42 too.
+- **Space:** v2.42 had 1,420 B free and 668 B in gaps before fixed items; the host needs about 1,600 B. HOMES may now name such a
+  gap (`'<item'`), and a placed function that has to move (chr_smpmode, 28 B: without that move it was 4 B short). Found by
+  annealing over the measured sizes. deadclosure.py and deaddata.py list nothing new to reclaim on v2.42.
+  What is left is too scattered for another feature: the next one needs new space.
+- **Owner: SHIFT + SUB PAD is silent on the unit.** `ad_req`'s case for it is gone (40 B); the button still opens an add-on.
+- **Changed code against v2.42** (sections of the object files): chop_tick, chr_note, chr_request, mute_page_event and
+  mute_page_refresh, each by its call. The other functions are the same; 34 moved. New patch site: 0x0C12E068 only. Pinned
+  functions, stubs and the audio path are at the baseline's addresses (build.py checks).
+- **Checks:** all host tests with and without the host; same.sh; 404Next's emulator: its flash gate passes (with Roland's
+  update back to 1.07), and all ten add-on sessions (new: SHIFT + SUB PAD opens the add-on and makes no note).
+  The emulator doesn't model the caches: item 7 below is only shown by hardware.
+
+### Hardware checklist, test build B
+Card files: out/addon-test-B (or `python3 src/tests/emu_addon.py OUT`). Copy a set's EXTRA folder to the top of the card.
+1. No EXTRA folder: SHIFT + RESAMPLE, SUB PAD and REC as on v2.42; resampling, pads, SUB PAD, MIDI, effects one by one,
+   **Backup Save and Load**.
+2. **Update back to v2.42 from the card with GOOD's EXTRA on it, and forward to B again.** Early, so the way back is known.
+3. What moved: the chromatic menu; MON and POL, a stereo source with several notes (no dropouts); the pads' lights in a
+   chromatic bank; HOLD; chop mode on and off; mute, pan and speed menus with their lights.
+4. Patterns: record and play chromatic notes and slices; a one-shot note stops with the pattern; DEL + a held key; the octave
+   on the record page (SHIFT + TIME/BPM, CTRL 3), also in `ErS`; record a pattern while resampling.
+5. An empty EXTRA folder: as 1. BROKEN: the unit starts as always; SHIFT + SUB PAD opens the one good file.
+6. GOOD: SHIFT + RESAMPLE opens the example: RESAMPLE and pad 1 blink, the display says Err (no LIBRARY folder), EVN or ODD.
+   Pads are silent. CANCEL closes it; pads, menus and display as always. SHIFT + SUB PAD opens the other one and closes the
+   first. Open and close 50 times.
+7. **Ten power cycles with GOOD, opening the example each time** (the caches).
+8. While it is open: MIDI notes (silent), a running pattern's pads (silent), the card pulled.
+9. SAME: SHIFT + RESAMPLE goes from the first to the second, then closes.
+10. SUB PAD held at power-on: no add-on opens, bank protection as it was.
