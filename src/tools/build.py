@@ -969,16 +969,20 @@ REQUESTS = {'chr_knob': 'dumptxt',               # (with chr_menu until chr_knob
                              'chr_off'), 'fxtab')}
 # With the host (ADDON=1) the space is too tight for the packer's search: where each function goes that has no place then,
 # found offline and checked like every layout (it must be the linker's, to the byte).
+# '<item': into the gap before that fixed item, which keeps its address. A function named here that has a place gives it up.
+# (recstubs first: at its baseline address, the start of aa5f0.)
 HOMES = {}
 if ADDON:
     REQUESTS.update(chr_menu='bkstr', pan_led='fxtab')
     del REQUESTS['chr_used']                     # (92 B: it stays in chrs)
-    HOMES = {'ad_msg': 'bkstr', 'ad_tick': 'dumptxt', 'ad_load': 'aa5f0', 'st_tick': 'chrd', 'ad_scan': 'chopv', 'ad_launch': 'mutea',
-             'chr_ledwant': 'mutea', 'rsp_ptnev': 'pand', 'ad_event': 'cf568', 'ad_req': 'be258', 'ad_all': 'chrd',
-             'chr_kstop': 'chrb', 'chr_padled': 'be510', 'chr_ledsync': 'bd7c4', 'chr_ledmask': 'polf1', 'chr_ptnmap': 'pand',
-             'chr_vstopk': 'be258', 'ad_focus': 'pand', 'rsp_rsmev': 'be258', 'chr_ledtick': 'bdbc8', 'rsp_ptnmsg': 'bdbc8',
-             'ad_find': 'bdpool', 'rsp_refresh': 'chrx', 'rsp_start': 'polt', 'chop_cpath': 'be404', 'chop_erase': 'mutee',
-             'chr_holdclr': 'cf568', 'rsp_idle': 'polf2', 'rsp_ptnmidi': 'cd3fc', 'kstopstub': 'f11a0'}
+    HOMES = {'recstubs': 'aa5f0', 'ad_msg': 'bkstr', 'ad_tick': 'dumptxt', 'chr_ledwant': 'mutea', 'chr_ledsync': 'bd7c4', 'chr_ledtick': 'be510',
+             'chr_recbank': 'mutee', 'chr_octshow': 'aa5f0', 'ad_load': 'chrd', 'ad_scan': 'chopv', 'ad_focus': 'mutea',
+             'ad_all': 'aa5f0', 'ad_find': '<chr_page', 'ad_launch': 'cf568', 'ad_event': 'be258', 'ad_req': 'chrd',
+             'chr_vstopk': '<.text.polfind', 'chr_ledmask': '<.text.polstubs', 'chr_padled': 'bdbc8', 'chr_ptnera': 'aa5f0',
+             'chr_rec': '<chr_rseek', 'chr_rec_msg': '<.text.fillstub', 'chr_kstop': 'chrb', 'rsp_rsmev': 'mutea',
+             'rsp_ptnev': 'be258', 'rsp_ptnmsg': 'be510', 'rsp_ptnmidi': '<chr_rseek', 'rsp_start': 'be404', 'rsp_idle':
+             'polf2', 'rsp_refresh': 'bdpool', 'chr_ptnmap': 'polf1', 'chop_erase': 'chrx', 'st_tick': 'pand', 'chop_cpath':
+             'polt', 'chr_holdclr': '<chop_repoint', 'chr_smpmode': '<pan_channels'}
 DATA_PIECES = frozenset(n for n, lo, hi, k, _ in NEW if k == 'rodata')
 DATA_SECS = frozenset({'.wsp', '.vtdata', '.chopram (NOLOAD)', *('.' + n for n in CHR_DATA)})   # no code goes in these
 assert all(it in UI_CODE for it, pc in REQUESTS.items() if pc in DATA_PIECES), 'only UI code into a data piece'
@@ -1153,11 +1157,24 @@ def pack(ins):
             assert mov, f'{u}: {over} B too many and nothing it may give up'
             it = next((it for n, it in mov if n >= over), mov[-1][1])
             moves.append((it, size(it), remove(it), None)); homeless.append(it)
-    for it in [x for x in homeless if x in HOMES]:      # the written-down places
-        pc = HOMES[it]
+    for it in HOMES:                                       # the written-down places
+        if it not in homeless:
+            assert it in claim and movable(it), f'HOMES: {it} is not a function that may move'
+            moves.append((it, size(it), remove(it), None)); homeless.append(it)
+    for it, pc in HOMES.items():
+        homeless.remove(it)
+        if pc.startswith('<'):                             # a gap: before the anchor of the item named
+            s = next(s for s in secs if pc[1:] in s[2])
+            k = s[2].index(pc[1:]) - 1
+            assert k >= 0 and _anchor(s[2][k]) is not None and s[0] not in DATA_SECS, f'HOMES: {it}: no gap before {pc[1:]}'
+            s[2].insert(k, it)
+            anch = {}
+            _layout(secs, ins, claim, anchors=anch)
+            assert anch[(s[0], k + 1)] >= 0, f'HOMES: no room for {it} ({size(it)} B) before {pc[1:]}'
+            continue
         assert pc not in DATA_PIECES or it in UI_CODE, f'HOMES: {it} -> {pc}'
         s = [s for s in secs if s[1] == pc and s[0] not in DATA_SECS][-1:] or [('.' + pc, pc, [])]
-        add(s[0], it); homeless.remove(it)
+        add(s[0], it)
         assert free(unit(pc)) >= 0, f'HOMES: no room for {it} ({size(it)} B) in {pc}'
     homeless.sort(key=lambda it: (-size(it), it))
     def dfs(k):

@@ -47,6 +47,9 @@ SESSIONS = {
                 OPEN + shift(RSM) + CLOSED + PLAY1),
     'two buttons': ('GOOD', [], IMPORT + OPEN + shift(SUB) + [('wait', '600ms'), ('expect_blinking', [SUB]), ('expect_dark', RSM)] +
                     [('capture', True)] + shift(SUB) + [('wait', '600ms'), ('expect_silence', True)] + CLOSED + PLAY1),
+    # the last pad has a sample: SHIFT + SUB PAD opens the add-on without playing it (the host has no case for that note)
+    'sub pad makes no note': ('GOOD', [], IMPORT + PLAY1 + [('capture', True)] + shift(SUB) + [('wait', '600ms'), ('expect_blinking', [SUB]),
+                              ('expect_silence', True), ('tap', 'CANCEL')] + CLOSED + PLAY1),
     'same button': ('SAME', [], IMPORT + OPEN + shift(RSM) + shown('Err') + [('expect_blinking', [RSM])] + shift(RSM) + CLOSED),
     'open and close 20 times': ('GOOD', [], IMPORT + (OPEN + [('tap', 'CANCEL')] + shown('120')) * 20 + CLOSED + PLAY1),
     'broken files': ('BROKEN', [], IMPORT + shift(SUB) + shown('Err') + [('expect_blinking', [SUB]), ('tap', 'CANCEL')] + CLOSED + PLAY1),
