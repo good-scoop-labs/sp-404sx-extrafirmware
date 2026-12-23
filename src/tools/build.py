@@ -591,10 +591,11 @@ HOOKS = (
     H('pattern erase: held pad to note', 'literal', {PTNERA_PTR: (PTNERA_LOAD,)}, PTNERA_FN, 'ptnera_stub', 'chroma',
       UI + '; the pattern record page while erasing; chromatic tables are 0 until loaded (Roland\'s note)',
       at=((6, '430b'), (8, '6493')), only=(PTNERA_PTR, 0x0C0F190C)),
+    *(() if DIAG else (                                  # (diagnostics builds: no room for it)
     H('pattern record page event (octave)', 'slot', {REC_SLOT: None}, REC_FN, 'rec_stub', 'chroma',
       UI + '; Roland\'s method unless the bank shown is chromatic', only=True),
     H('pattern record page refresh (octave)', 'slot', {RECREF_SLOT: None}, RECREF_FN, 'recref_stub', 'chroma',
-      UI + '; Roland\'s refresh, then the octave while it is open', only=True),
+      UI + '; Roland\'s refresh, then the octave while it is open', only=True),)),
 )
 
 def hook_value(h, syms):

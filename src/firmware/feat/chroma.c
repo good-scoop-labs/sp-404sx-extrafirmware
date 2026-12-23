@@ -273,7 +273,9 @@ NOINLINE void chr_ptnera(int bank, int idx, unsigned char *ch, unsigned char *no
    once left). SHIFT + TIME/BPM shows the octave of the bank shown, if it is chromatic (TIME/BPM blinks), and CTRL 3 sets
    it, as in the chromatic menu; the page works on underneath, in its normal view. TIME/BPM or a bank that isn't
    chromatic closes it.
-   chr_octshow: draws it while it is open; the bank, or -1 (closed). */
+   chr_octshow: draws it while it is open; the bank, or -1 (closed). Not in diagnostics builds: no room beside the
+   recorder. */
+#if !DIAG
 #define REC_OCT 3                 /* chr_st.menu */
 NOINLINE static int chr_recbank(void) { return chr_keyof(12 * R_GET(P_BANK, -1)); }
 NOINLINE static int chr_octshow(int *page) {
@@ -316,6 +318,7 @@ NOINLINE int chr_rec(int *page, struct event *e, evfn orig) {
     chr_octshow(page);
     return r;
 }
+#endif
 /* The stop of the pads of one kind (sample task command 8; a pattern's stop posts it with kind 2): Roland's
    0x0C083F3C, through its only literal 0x0C088D70 (kstop_stub), stops each such slot's whole pad. A POL source's
    notes are voices of their own, so of a POL source only the voices of that kind stop first (with their key

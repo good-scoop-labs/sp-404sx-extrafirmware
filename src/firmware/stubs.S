@@ -743,6 +743,7 @@ ptnera_stub:
 
 /* ---- the octave on the pattern record page (feat/chroma.c): the page's event and refresh methods, each reached only
    through its vtable slot (0x0C12EF40, 0x0C12EF58); UI task: chr_rec(page, event or 0 at a refresh, orig). */
+#ifndef DIAG                            /* (diagnostics builds: no room for it) */
         .section .text.recstubs,"ax"
         .balign 2
 recref_stub:
@@ -758,6 +759,7 @@ rec_stub:
 .Lrec_orig:     .long 0x0C0C9064
 .Lrecref_orig:  .long 0x0C0C91C4
         .global rec_stub, recref_stub
+#endif
 
 /* ---- chop mode: Roland's PAD_INFO save (0x0C089DE4) first runs its table check 0x0C089C44 (no arguments), which
    points every pad back at its own entry; its bsr at 0x0C089E1A comes here instead (the dead filename helper, in
