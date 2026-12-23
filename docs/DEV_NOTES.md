@@ -3566,3 +3566,14 @@ page's view is kept at 0, so CTRL 2 can't set something not shown.
 
 The fix is 48 B; the menu 492 B in all. Against B: 257 program bytes differ, all inside our areas or at the page's three
 slots. The new check fails without the fix; the whole suite passes.
+
+### Test build C on hardware, review, release v2.42 (2026-12-23)
+"This works!" (owner). Release file = test build C, byte for byte.
+- **Review** of the whole change since v2.41: nothing to fix. Read again: Roland clears HOLD's state of a key at its release
+  (0x0C0F1DA4), so CTRL 3 doesn't stay blocked after a GATE key; EXT SOURCE never reaches the converter.
+- **Emulator** (404Next's, scripted sessions, not in the repository), all pass on C: the octave read 40 times in a row at `REC`
+  and `ErS`, also with a key held and after CTRL 3; TIME/BPM blinking and dark again; erasing one or both of two octaves,
+  `MON`, one octave in `POL`, a normal bank's note; a key held or latched against CTRL 3; a key held across DEL, both ways;
+  changing bank, leaving while open, the chromatic menu afterwards; the octave saved 1.5 s after leaving. Build B fails
+  the first two, as on hardware.
+- baseline.json has the page's three slots and .text.recstubs (0x0C0AA5F0); patch data, same.sh and the docs are on C's hash.
