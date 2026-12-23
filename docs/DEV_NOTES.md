@@ -3381,7 +3381,7 @@ same.sh holds A's hash (4f744cbe...) and says "same".
 - Docs: version and SHA-256 (README, INSTALL, STATUS, CHANGELOG, the page, the guide, troubleshooting, the issue
   template, DEVELOPMENT); the guide says a pattern's chromatic notes stop with it.
 
-## Erasing chromatic notes and slices from a pattern (branch ptnerase off main at 7da413f; test build A waits for the hardware check)
+## Erasing chromatic notes and slices from a pattern (branch ptnerase off main at 7da413f; test build A confirmed on hardware, v2.42)
 Owner's report on v2.41: while recording a pattern, DEL (`ErS`), then a chromatic or chopped bank: the pads don't
 light, and holding one doesn't erase its notes. Base checked on an exported copy of main: same.sh "same", every host
 test passes, free 2,064 B in 44 pieces (largest 468 / 420 / 336 B), gaps 668 B. Read in the official image; nothing
@@ -3498,3 +3498,13 @@ the pad for a full pass, DEL again to go back to recording, CANCEL to save.
 13. CANCEL, power off and on: the erased notes stay gone. `python3 src/tools/ptndump.py PTN00001.BIN` agrees.
 14. Quantize, a pattern chain, a pattern while resampling: one quick pass.
 15. The `DIAG=1` build: 3 and 10 with the pattern looping for a minute; send its DIAG.BIN.
+
+#### v2.42 test build A on hardware (owner, 2026-12-23)
+"I tested and this works for me." No item-by-item results, no DIAG.BIN and no pattern file were given.
+
+## Release v2.42, from test build A (2026-12-23)
+- Release file = test build A with the version text 2.42 (VERSION_TEXT ones digit `add #43`, 0x702B): the unpacked image
+  differs from A only at 0x0C0F1143. SHA-256 `ef90446680532bb2814faaa07496fa833d8c132bdc4e0cabbb4503861eabd3c0`,
+  MD5 `f2efe2b35b3fa3b319cb09d903367585`, 19,539 program bytes changed. baseline.json gains the site 0x0C0B9D24 and
+  .text.ptnerastub (0x0C0BFFA0), and has the new version site.
+- Waits for the owner's look at the version screen, then the merge into main and the tag.

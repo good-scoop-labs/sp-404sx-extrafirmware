@@ -14,7 +14,7 @@ SP-404SX's own updater copies it to flash. EXTRAfirmware adds code to that image
 | Factory test pages | Test mode disabled at boot; methods of CPageTestDevice / Midi / LED reused for varispeed, methods of most other test pages (and the helper block after the CPageTestSw constructor) for chromatic mode, mute groups and pan (runs of a page's methods, and helper functions called only by them); each slot pointed at its page's `return 0` method |
 | CPageSmplEdit (TIME/BPM page) | Event and display hooks; light and refresh mode ranges include the CTRL 3 view |
 | 10 CSmplCharge vtables | `fill()` wrapped: asks Roland's fill for `ratio ×` the frames and resamples them (linear interpolation) |
-| Version text (`0x0C0F1142`, `0x0C0F115A`, `0x0C0F116C`) | Version screen shows `2.41` |
+| Version text (`0x0C0F1142`, `0x0C0F115A`, `0x0C0F116C`) | Version screen shows `2.42` |
 | PAD_INFO load / 100 ms auto-save | Load and save `VARISPD.BIN` and `CHROMA.BIN` (and, through the tick below, `MUTEGRP.BIN` and `PAN.BIN`) alongside Roland's pad settings |
 | Pad copy / exchange worker literals | Varispeed moves with the sample when Roland's copy / exchange succeeds |
 | Play request literal, pad start / release pointers | Chromatic mode: keys (and empty pads) play the source pad at the key's pitch |
@@ -70,7 +70,7 @@ The areas our code takes are `AREAS` there.
 | PAD_INFO save literal 1 | move | `0x0c089e80` | `0xd3ae` | `0xd306` | core | not a hook: Roland's own constant, moved out of the reclaimed dump |
 | PAD_INFO save literal 2 | move | `0x0c089e82` | `0xd4af` | `0xd407` | core | not a hook: Roland's own constant, moved out of the reclaimed dump |
 | test mode gate | insn | `0x0c0d1852` | `6483 6303 2338 890a` | `0xe300` | core | the UI start's gate, after its wait for event 0x8000: a constant instead of a register |
-| version text (ones) | insn | `0x0c0f1142` | `0x7030` | `0x702a` | core | digits of a text: no code of ours runs |
+| version text (ones) | insn | `0x0c0f1142` | `0x7030` | `0x702b` | core | digits of a text: no code of ours runs |
 | version text (tens) | insn | `0x0c0f115a` | `0x7030` | `0x7034` | core | digits of a text: no code of ours runs |
 | version text (hundreds) | insn | `0x0c0f116c` | `0x7030` | `0x7031` | core | digits of a text: no code of ours runs |
 | heap start | word | `0x0c138f50` | `0x0ce33c54` | `0x0ce34c54` | core | read by the allocator's first call; the 4 KB below it are ours and cleared only by the tick past the UI guard |
@@ -176,7 +176,7 @@ python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin
 
 The code is compiled for SH-4 without FPU (`-m4-nofpu -mb -Os`, plus the size flags `SIZE_FLAGS` in build.py for
 everything but the audio path), and every generated instruction is checked
-against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12, v2.20, v2.30, v2.40 and v2.41 with GCC 13.3.0 /
+against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12, v2.20, v2.30, v2.40, v2.41 and v2.42 with GCC 13.3.0 /
 binutils 2.42 built from source on macOS (it rebuilds v2.00 byte-identical); another
 compiler version can produce a different (but equally valid) file, so the release is defined by the patch
 data and its SHA-256, not by rebuilding.

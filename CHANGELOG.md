@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.42
+
+A fix. The version screen shows `2.42`. Output `sp404sx_up.bin` SHA-256
+`ef90446680532bb2814faaa07496fa833d8c132bdc4e0cabbb4503861eabd3c0`.
+
+- **Fixed:** while recording a pattern, DEL (`ErS`) and a held pad now erases a chromatic key's notes or a chop slice's
+  notes (before, only HOLD, which erases everything, removed them). A key erases its pitch at the octave set now.
+  Patterns recorded on v2.40 and v2.41 can be erased too.
+
 ## v2.41
 
 A fix. The version screen shows `2.41`. Output `sp404sx_up.bin` SHA-256

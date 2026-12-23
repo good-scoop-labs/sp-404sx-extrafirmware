@@ -1,6 +1,7 @@
 # Status
 
-What has been confirmed on hardware, and what hasn't yet. Release v2.41 = v2.41 test build A plus the `2.41` version
+What has been confirmed on hardware, and what hasn't yet. Release v2.42 = v2.42 test build A plus the `2.42`
+version screen (one byte; DEL + a held pad erases chromatic notes and slices). Release v2.41 = v2.41 test build A plus the `2.41` version
 screen (one byte; a pattern's chromatic notes stop with the pattern). Release v2.40 = v2.40 test build H, byte for byte (which
 includes polyphonic chromatic mode, Backups, chromatic notes / slices in patterns, patterns while resampling and the
 fixes of test builds C .. H). Release v2.30 = chop test build B (which includes the
@@ -9,6 +10,16 @@ mute groups) plus the `2.20` version screen (two bytes). Release v2.12 = test bu
 version screen (one byte). Release v2.11 = the last fix test build plus the `2.11` version screen. Release v2.10 =
 test build v2.10c (byte-identical).
 Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX and SP-404A run the same firmware, so this applies to both.
+
+## v2.42 (erasing chromatic notes and slices from a pattern)
+
+Confirmed on hardware:
+- Test build A: the owner tested it and it works. The report didn't go through the checklist item by item.
+- On v2.41, before the fix: HOLD in `ErS` erases chromatic notes and slices too; a held pad lights in every kind of bank.
+
+Not checked yet:
+- The release file (test build A plus the version screen `2.42`): its version screen.
+- The `DIAG=1` build of this version, and `ptndump.py` on a real pattern file: no result reported.
 
 ## v2.41 (a pattern's chromatic notes stop with it)
 
@@ -29,7 +40,8 @@ Confirmed on hardware:
   power cycle.
 - Chromatic notes in patterns (test builds A, C): recording and playing keys, chords and MIDI notes; each key lighting
   its own pad live, from MIDI and from patterns. Chop slices in patterns (test build D): playback, silent with chop
-  mode off, a re-chop playing the new slices, older patterns as before, erase / quantize / chains.
+  mode off, a re-chop playing the new slices, older patterns as before, quantize / chains, and erase
+  with HOLD (a held key or slice didn't erase its notes until v2.42).
 - Patterns while resampling (test build B): PATTERN SELECT at `RDY`, the recording starting with the pattern and in
   time, starting / stopping / queuing patterns and playing pads while recording, the ignored buttons, chromatic /
   chop / destination-pad / empty patterns, the time limit, a MIDI stop, the regression, the diagnostics load run.
