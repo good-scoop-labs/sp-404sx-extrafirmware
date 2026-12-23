@@ -76,8 +76,8 @@ One function: `int addon_main(int hook, long a, long b)`.
   button it is never opened.
 - Answer 0 for a hook you don't know: later minors add some. `H_TICK` = 2 and `H_EVENT` = 0 are reserved.
 - `H_PAD` gets every kind of note: panel (6), MIDI (3), pattern (2). You decide which ones you stop. In a chromatic bank
-  the pad is the bank's source, whichever key was played. SHIFT + SUB PAD never
-  gets there if an add-on has that button.
+  the pad is the bank's source, whichever key was played. SHIFT + SUB PAD
+  plays nothing, so it never gets there.
 - The launch press and its release are the host's: you don't see them. An open mute menu is closed before you open.
 - `H_MSG` is offered to the add-ons in the order they were loaded, until one takes it. Byte 3 is the message's number.
 - **The launch button blinks while you are open.** You draw that yourself, in `H_REFRESH`, and turn it off when you close.

@@ -380,14 +380,12 @@ int main(int argc, char **argv) {
     mod[0].ret[H_PAD] = 1;
     CHECK(ad_req(REQOBJ, 6, 5, 90) == 0 && ad_req(REQOBJ, 2, 119, 1) == 0 && mock_reqs == 2 && mod[0].a[H_PAD] == (2 << 8 | 119), "H_PAD > 0: nothing plays, whatever the kind");
     mod[0].ret[H_PAD] = -1; ad_req(REQOBJ, 6, 5, 90); CHECK(mock_reqs == 3 && focus() == -1, "H_PAD < 0: done, and the pad plays");
-    chr_st.sub = 1; mock_shift = 1; ad_req(REQOBJ, 6, 5, 90); CHECK(mock_reqs == 4, "SHIFT + SUB PAD, no add-on has that button: it plays");
+    /* SHIFT + SUB PAD: Roland asks for no note (silent on hardware, owner 2026-12-23), so ad_req has no case for it */
     reset(); addm("A", 0, 33); addm("B", 1, 0); boot(); mock_loaded[5] = 1;
-    chr_st.sub = 1; ad_req(REQOBJ, 6, 5, 90); CHECK(mock_reqs == 1, "SUB PAD without SHIFT plays");
-    mock_shift = 1; ad_req(REQOBJ, 6, 5, 90); CHECK(mock_reqs == 1, "SHIFT + SUB PAD, an add-on has that button: no note");
-    shift_up(0); mod[1].ret[H_PAD] = 0; i = mod[1].calls[H_PAD]; mock_shift = 1; ad_req(REQOBJ, 6, 5, 90);
-    CHECK(mock_reqs == 1 && mod[1].calls[H_PAD] == i, "  nor an H_PAD for it");
-    mock_page[0] = VT_EDIT; ad_req(REQOBJ, 6, 5, 90); CHECK(mock_reqs == 2, "  on another page it plays");
-    mock_page[0] = VT_PLAY; chr_st.sub = 0; ad_req(REQOBJ, 6, 5, 90); CHECK(mock_reqs == 3, "SHIFT + a pad plays"); mock_shift = 0;
+    chr_st.sub = 1; mock_shift = 1; ad_req(REQOBJ, 6, 5, 90); CHECK(mock_reqs == 1, "a request is never dropped for SHIFT or SUB PAD");
+    mock_shift = 0; chr_st.sub = 0; shift_up(0); mod[1].ret[H_PAD] = 1; mock_shift = 1; chr_st.sub = 1;
+    CHECK(focus() == 1 && ad_req(REQOBJ, 6, 5, 90) == 0 && mod[1].calls[H_PAD] == 1 && mock_reqs == 1, "  focused: H_PAD decides, as for any note");
+    mock_shift = 0; chr_st.sub = 0;
 
     /* ---- messages */
     reset(); addm("A", 0, 33); addm("B", 1, 32); addm("C", 2, 0); boot(); msgs_stock = 0;

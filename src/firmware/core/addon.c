@@ -157,11 +157,9 @@ NOINLINE static void ad_tick(int ms) {
     ad_all(H_TICK, ms, 0);
 }
 
-/* Every play request (sample task): the open add-on first. SHIFT + SUB PAD on the play page is a launch button's press
-   if an add-on named it: no note. */
+/* Every play request (sample task): the open add-on first. (SHIFT + SUB PAD asks for none: silent on hardware.) */
 NOINLINE static int ad_req(void *q, int kind, int pad, int vel) {
     int r;
-    if (chr_st.sub && ad_find(ad_m, BTN_SUB) && R_HELD(BTN_SHIFT) && *(u32 *)CURPAGE == VT_PLAY) return 0;
     r = ad_focus(H_PAD, kind << 8 | pad, vel);
     return r > 0 ? 0 : R_PLAYREQ(q, kind, pad, vel);
 }
