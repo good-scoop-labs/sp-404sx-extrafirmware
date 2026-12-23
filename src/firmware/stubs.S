@@ -742,7 +742,8 @@ ptnera_stub:
         .global ptnera_stub
 
 /* ---- the octave on the pattern record page (feat/chroma.c): the page's event and refresh methods, each reached only
-   through its vtable slot (0x0C12EF40, 0x0C12EF58); UI task: chr_rec(page, event or 0 at a refresh, orig). */
+   through its vtable slot (0x0C12EF40, 0x0C12EF58); UI task: chr_rec(page, event or 0 at a refresh, orig). Its
+   message method (0x0C12EF50): chr_rec_msg(page, message, orig). */
 #ifndef DIAG                            /* (diagnostics builds: no room for it) */
         .section .text.recstubs,"ax"
         .balign 2
@@ -753,12 +754,16 @@ recref_stub:
 rec_stub:
         mov.l   .Lrec_orig,r6
 8:      mov.l   .Lc_rec,r0
-        CALL_R0
+9:      CALL_R0
+recmsg_stub:
+        ENTRY   .Lrecmsg_orig, r6, .Lc_recmsg, 9b
         .balign 4
+.Lc_recmsg:     .long chr_rec_msg
+.Lrecmsg_orig:  .long 0x0C0C90E0
 .Lc_rec:        .long chr_rec
 .Lrec_orig:     .long 0x0C0C9064
 .Lrecref_orig:  .long 0x0C0C91C4
-        .global rec_stub, recref_stub
+        .global rec_stub, recref_stub, recmsg_stub
 #endif
 
 /* ---- chop mode: Roland's PAD_INFO save (0x0C089DE4) first runs its table check 0x0C089C44 (no arguments), which

@@ -318,6 +318,12 @@ NOINLINE int chr_rec(int *page, struct event *e, evfn orig) {
     chr_octshow(page);
     return r;
 }
+/* The page's messages (recmsg_stub): 5, sent at each step of the sequencer, only draws the page (the step's number), so
+   it is left out while the octave is shown; the refresh keeps the page's lights. */
+typedef int (*recmsgfn)(void *page, int msg);
+NOINLINE int chr_rec_msg(int *page, int msg, recmsgfn orig) {
+    return msg == 5 && chr_st.menu == REC_OCT ? 0 : orig(page, msg);
+}
 #endif
 /* The stop of the pads of one kind (sample task command 8; a pattern's stop posts it with kind 2): Roland's
    0x0C083F3C, through its only literal 0x0C088D70 (kstop_stub), stops each such slot's whole pad. A POL source's

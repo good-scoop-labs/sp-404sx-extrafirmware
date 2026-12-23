@@ -124,6 +124,7 @@ The areas our code takes are `AREAS` there.
 | pattern erase: held pad to note | literal | `0x0c0b9d24` | `0x0c0f1658` | `ptnera_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000); the pattern record page while erasing; chromatic tables are 0 until loaded (Roland's note) |
 | pattern record page event (octave) | slot | `0x0c12ef40` | `0x0c0c9064` | `rec_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000); Roland's method unless the bank shown is chromatic |
 | pattern record page refresh (octave) | slot | `0x0c12ef58` | `0x0c0c91c4` | `recref_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000); Roland's refresh, then the octave while it is open |
+| pattern record page message (octave) | slot | `0x0c12ef50` | `0x0c0c90e0` | `recmsg_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000); Roland's method, but not its redraw at a step while the octave is open |
 <!-- patch sites: end -->
 
 ## Layout

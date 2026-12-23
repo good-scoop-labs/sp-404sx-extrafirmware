@@ -360,9 +360,10 @@ KSTOP_PTR, KSTOP_FN, KSTOP_LOAD = 0x0C088D70, 0x0C083F3C, 0x0C088D4A
 # the sequencer 0x0C0B9B08 turns a held pad into a channel and note with 0x0C0F1658 through its own literal (the panel's
 # pad press 0x0C0F1738 has another, 0x0C0F190C, left alone)
 PTNERA_PTR, PTNERA_FN, PTNERA_LOAD = 0x0C0B9D24, 0x0C0F1658, 0x0C0B9B9E
-# The octave on the pattern record page: its event and refresh methods, each reached only through its vtable slot
+# The octave on the pattern record page: its event, refresh and message methods, each reached only through its vtable slot
 REC_SLOT, REC_FN = 0x0C12EF40, 0x0C0C9064
 RECREF_SLOT, RECREF_FN = 0x0C12EF58, 0x0C0C91C4
+RECMSG_SLOT, RECMSG_FN = 0x0C12EF50, 0x0C0C90E0
 # Patterns while resampling (DEV_NOTES): the resampling page's event method and three of the pattern page's methods
 # (event, MIDI start / stop, message), each reached only through its vtable slot; Roland's "sampler idle" check
 # 0x0C08FD50, asked by the UI's pattern start 0x0C0B9AC0 (its own literal) and by the MIDI sync start / continue
@@ -595,7 +596,9 @@ HOOKS = (
     H('pattern record page event (octave)', 'slot', {REC_SLOT: None}, REC_FN, 'rec_stub', 'chroma',
       UI + '; Roland\'s method unless the bank shown is chromatic', only=True),
     H('pattern record page refresh (octave)', 'slot', {RECREF_SLOT: None}, RECREF_FN, 'recref_stub', 'chroma',
-      UI + '; Roland\'s refresh, then the octave while it is open', only=True),)),
+      UI + '; Roland\'s refresh, then the octave while it is open', only=True),
+    H('pattern record page message (octave)', 'slot', {RECMSG_SLOT: None}, RECMSG_FN, 'recmsg_stub', 'chroma',
+      UI + '; Roland\'s method, but not its redraw at a step while the octave is open', only=True),)),
 )
 
 def hook_value(h, syms):

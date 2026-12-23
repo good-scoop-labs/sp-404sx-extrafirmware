@@ -131,6 +131,8 @@ static int rpe(int t,int id,int v){ struct event e={t,(unsigned char)id,(s8)v}; 
 static int rpr(void){ return chr_rec(rp,0,rp_draw); }
 static int rp_on(const char *s){ return !strcmp(shbuf,s) && mock_led[LED_BPM]==2; }
 static int rp_off(void){ return !strcmp(shbuf,"REC") && mock_led[LED_BPM]!=2; }
+static int rp_msgs; static int rp_msg(void *p, int m){ rp_msgs++; if(m==5) rp_draw(p,0); return 6; }   /* its message method: 5, a step of the sequencer */
+static int rpm(int m){ rp_msgs=0; return chr_rec_msg(rp,m,rp_msg); }
 static void rec_octave_tests(void){
   static const char *txt[5]={"o-2","o-1","o 0","o 1","o 2"};
   struct cbank c2=chr_tab.b[2], c3=chr_tab.b[3]; int i,k,v,o,bad,sb=mock_bank;
@@ -138,6 +140,9 @@ static void rec_octave_tests(void){
   for(bad=0,i=1;i<=4;i++){ rp[11]=i; rp[10]=4; mock_shift=1; rpe(0,40,1); if(rp_ev||!rp_on("o 0")||rp[10]) bad++; mock_shift=0; rpe(0,40,0); rpr(); if(!rp_on("o 0")) bad++;
     rpe(0,40,1); if(rp_ev) bad++; rpr(); if(!rp_off()||rp[10]) bad++; }
   CHECK(!bad, "record page: SHIFT + TIME/BPM shows the octave (waiting, REC, ErS, REH), TIME/BPM blinks; it stays through the redraws; TIME/BPM closes it, the light goes out");
+  for(bad=0,i=1;i<=4;i++){ rp[11]=i; mock_shift=1; rpe(0,40,1); mock_shift=0; for(k=0;k<8;k++){ rpm(k); if(rp_msgs!=(k!=5)||!rp_on("o 0")) bad++; }
+    rpe(0,40,1); for(k=0;k<8;k++) if(rpm(k)!=6||rp_msgs!=1) bad++; if(!rp_off()) bad++; }
+  CHECK(!bad, "  the sequencer's steps don't draw over it (each state); every other message, and all once it is closed, are Roland's");
   rpe(0,40,1); CHECK(rp_ev==1 && rp[10]==4, "  closed: TIME/BPM is Roland's tempo view"); rp[10]=0;
   rp[11]=2; mock_shift=1; rpe(0,40,1); rpe(0,40,1); mock_shift=0; CHECK(rp_on("o 0"), "  SHIFT + TIME/BPM again: it stays");
   for(bad=0,v=0;v<128;v++){ rpe(1,2,v); o=(v*5)>>7; if(rp_ev||chr_tab.b[2].mode!=(8|o)||!rp_on(txt[o])) bad++; }
