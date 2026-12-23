@@ -122,6 +122,8 @@ The areas our code takes are `AREAS` there.
 | EXT SOURCE: refused while resampling | literal | `0x0c0f1abc` | `0x0c08fd60` | `extok_stub` | resmp | task not traced; a constant answer (0): no RAM read, nothing of ours called |
 | stop the pads of one kind (a pattern's stop) | literal | `0x0c088d70` | `0x0c083f3c` | `kstop_stub` | chroma | sample task: waits for the start task's event 0x8000, after the update check; chromatic tables are 0 until loaded (no POL source: Roland's stop as it is) |
 | pattern erase: held pad to note | literal | `0x0c0b9d24` | `0x0c0f1658` | `ptnera_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000); the pattern record page while erasing; chromatic tables are 0 until loaded (Roland's note) |
+| pattern record page event (octave) | slot | `0x0c12ef40` | `0x0c0c9064` | `rec_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000); Roland's method unless the bank shown is chromatic |
+| pattern record page refresh (octave) | slot | `0x0c12ef58` | `0x0c0c91c4` | `recref_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000); Roland's refresh, then the octave while it is open |
 <!-- patch sites: end -->
 
 ## Layout

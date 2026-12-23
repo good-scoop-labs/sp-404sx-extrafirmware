@@ -122,6 +122,55 @@ static void erase_tests(void){
   CHECK(mock_relpad==26, "a sounding note that is erased: its note off releases the source"); padinfo[26*32+19]=0;
   chr_tab.b[2]=c2; chr_tab.b[3]=c3; mock_page[0]=VT_PLAY; er_clear();
 }
+/* ---- the octave on the pattern record page: SHIFT + TIME/BPM, CTRL 3. Roland's page: [10] its view, [11] its state (1
+   waiting, 2 recording, 3 ErS, 4 rehearsal; 0 before a pad is chosen, and once left); its redraw shows REC and turns the light off */
+static int rp[12], rp_ev, rp_leave; static struct event rp_last;
+static int rp_draw(void *p){ strcpy(shbuf,"REC"); mock_led[LED_BPM]=((int*)p)[10]==4; return 7; }
+static int rp_orig(void *p, struct event *e){ rp_ev++; rp_last=*e; if(e->type==0&&e->id==40&&e->val) rp[10]=rp[10]==4?0:4; if(rp_leave) rp[11]=0; return 9; }
+static int rpe(int t,int id,int v){ struct event e={t,(unsigned char)id,(s8)v}; rp_ev=0; return chr_rec_event(rp,&e,rp_orig); }
+static int rpr(void){ return chr_rec_refresh(rp,rp_draw); }
+static int rp_on(const char *s){ return !strcmp(shbuf,s) && mock_led[LED_BPM]==2; }
+static int rp_off(void){ return !strcmp(shbuf,"REC") && mock_led[LED_BPM]!=2; }
+static void rec_octave_tests(void){
+  static const char *txt[5]={"o-2","o-1","o 0","o 1","o 2"};
+  struct cbank c2=chr_tab.b[2], c3=chr_tab.b[3]; int i,k,v,o,bad,sb=mock_bank;
+  mock_page[0]=VT_PTNREC; mock_bank=2; ch_bank(2,26,8|2); ch_bank(3,40,1); chr_st.menu=0; memset(rp,0,sizeof rp); memset(mock_holdst,0,sizeof mock_holdst); mock_shift=0; mock_pads=0;
+  for(bad=0,i=1;i<=4;i++){ rp[11]=i; rp[10]=4; mock_shift=1; rpe(0,40,1); if(rp_ev||!rp_on("o 0")||rp[10]) bad++; mock_shift=0; rpe(0,40,0); rpr(); if(!rp_on("o 0")) bad++;
+    rpe(0,40,1); if(rp_ev) bad++; rpr(); if(!rp_off()||rp[10]) bad++; }
+  CHECK(!bad, "record page: SHIFT + TIME/BPM shows the octave (waiting, REC, ErS, REH), TIME/BPM blinks; it stays through the redraws; TIME/BPM closes it, the light goes out");
+  rpe(0,40,1); CHECK(rp_ev==1 && rp[10]==4, "  closed: TIME/BPM is Roland's tempo view"); rp[10]=0;
+  rp[11]=2; mock_shift=1; rpe(0,40,1); rpe(0,40,1); mock_shift=0; CHECK(rp_on("o 0"), "  SHIFT + TIME/BPM again: it stays");
+  for(bad=0,v=0;v<128;v++){ rpe(1,2,v); o=(v*5)>>7; if(rp_ev||chr_tab.b[2].mode!=(8|o)||!rp_on(txt[o])) bad++; }
+  CHECK(!bad && chr_tab.b[2].src==27 && chr_tab.b[2].ch==5, "CTRL 3 over all 128 positions: -2..+2, shown; POL, source and channel stay; Roland doesn't get it");
+  rpe(1,1,0); CHECK(rp_ev==1 && chr_tab.b[2].src==27 && chr_tab.b[2].mode==(8|4), "CTRL 2 is Roland's: the bank stays on");
+  rpe(1,2,60); 
+  for(bad=0,k=0;k<12;k++){ mock_pads=1u<<k; rpe(1,2,127); if(rp_ev||(chr_tab.b[2].mode&7)!=2||!rp_on("o 0")) bad++; mock_pads=0; mock_holdst[24+k]=3; rpe(1,2,127); if((chr_tab.b[2].mode&7)!=2) bad++; mock_holdst[24+k]=0; }
+  CHECK(!bad, "a key held or latched (each of the 12): the octave stays");
+  mock_holdst[36]=3; rpe(1,2,127); CHECK((chr_tab.b[2].mode&7)==4, "  a pad latched in another bank: no matter"); mock_holdst[36]=0; rpe(1,2,60);
+  /* the pads' events are Roland's; recording and erasing follow */
+  rpe(0,5,1); CHECK(rp_ev==1 && rp_last.id==5 && rp_on("o 0"), "a pad: Roland's, the octave stays shown");
+  er_clear(); er_rec(2,4); rpe(1,2,127); er_rec(2,4); CHECK(er_tr[0].note==64 && er_tr[1].note==88, "recorded before and after a change: each at its octave");
+  er_erase(2,4); CHECK(er_tr[0].there && !er_tr[1].there, "erasing: the octave set now"); rpe(1,2,60); er_erase(2,4); CHECK(!er_tr[0].there, "  changed back: the other one");
+  /* the bank shown */
+  mock_bank=3; rpr(); CHECK(rp_on("o-1"), "bank D (chromatic): its octave"); rpe(1,2,127); CHECK((chr_tab.b[3].mode&7)==4 && (chr_tab.b[2].mode&7)==2, "  CTRL 3 sets bank D's, not C's");
+  mock_bank=0; rpr(); CHECK(rp_off(), "a normal bank: it closes"); mock_bank=2; rpr(); CHECK(rp_off(), "  and stays closed back in bank C");
+  /* other views of the page close it; leaving it too */
+  { static const int id[3]={23,24,39}; for(bad=0,i=0;i<3;i++){ mock_shift=1; rpe(0,40,1); mock_shift=0; rpe(0,id[i],1); rpr(); if(rp_ev!=1||!rp_off()) bad++; } CHECK(!bad, "the page's other views (buttons 23, 24, START/END/LEVEL): it closes, Roland gets the button"); }
+  mock_shift=1; rpe(0,40,1); mock_shift=0; strcpy(shbuf,"PLY"); mock_led[LED_BPM]=0; rp_leave=1; rpe(0,34,1); rp_leave=0;
+  CHECK(rp_ev==1 && rp_last.id==34 && !strcmp(shbuf,"PLY") && !mock_led[LED_BPM], "CANCEL: Roland's; nothing drawn over the page it goes to");
+  rpr(); rp[11]=1; rpr(); CHECK(rp_off(), "  back on the record page: closed");
+  /* DEL with a pad held to erase */
+  mock_erarels=0; rp[11]=3; rpe(0,31,1); CHECK(mock_erarels==1 && mock_erarel_bank==2 && rp_ev==1, "DEL in ErS, a chromatic bank: the pads held are let go first");
+  rp[11]=2; rpe(0,31,1); rp[11]=3; rpe(0,31,0); mock_bank=0; rpe(0,31,1); CHECK(mock_erarels==1, "  not at REC, at its release, or in a normal bank");
+  /* the settings file waits */
+  mock_bank=2; rp[11]=2; chr_st.dirty=900; rpr(); CHECK(chr_st.dirty==1, "a change waits for its save until the page is left"); chr_st.dirty=0; rpr(); CHECK(chr_st.dirty==0, "  nothing to save: nothing");
+  /* no chromatic bank, or none shown: Roland's page as it is */
+  for(bad=0,i=0;i<2;i++){ mock_bank=i?2:0; if(i) chr_tab.b[2].src=chr_tab.b[3].src=0;
+    for(mock_shift=0;mock_shift<2;mock_shift++) for(rp[11]=0;rp[11]<5;rp[11]++) for(k=0;k<128;k++) for(v=0;v<2;v++){ int s=rp[11]; rp[10]=0; if(rpe(v,k,1)!=9||rp_ev!=1||rp_last.id!=k||rp[11]!=s||rpr()!=7||!rp_off()||mock_erarels!=1) bad++; } }
+  CHECK(!bad, "a normal bank, and no chromatic bank at all: every button and knob, with and without SHIFT, is Roland's");
+  mock_bank=2; chr_tab.b[2]=c2; rp[11]=0; mock_shift=1; rpe(0,40,1); mock_shift=0; CHECK(rp_ev==1, "before a pattern's pad is chosen: Roland's");
+  chr_tab.b[2]=c2; chr_tab.b[3]=c3; mock_bank=sb; mock_page[0]=VT_PLAY; chr_st.menu=0; chr_st.dirty=0; memset(mock_led,0,sizeof mock_led); er_clear();
+}
 int main(){
   chr_st.ram = 1;                                /* (the first tick past the UI guard has run: pads play; test_boot covers before) */
   setfp(26,40000); setfp(30,50000); setfp(13,60000); setfp(70,30000);     /* C3, C7, B2, F11 have samples */
@@ -414,5 +463,6 @@ int main(){
   mock_midich=0; chr_tab.b[2].ch=5;
   mock_page[0]=VT_PLAY;
   erase_tests();
+  rec_octave_tests();
   printf(fails?"%d FAILED\n":"all ok\n",fails); return fails!=0;
 }

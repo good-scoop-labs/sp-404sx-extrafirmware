@@ -269,6 +269,58 @@ NOINLINE void chr_ptnera(int bank, int idx, unsigned char *ch, unsigned char *no
         *note = (unsigned char)(idx + 12 * ((chr_tab.b[bank].mode & 7) - 2) + 60);
     } else if (chop_slot(pad) >= 0) *ch += 12;
 }
+/* The pattern record page (rec_stub, recref_stub; UI task; its fields: [10] the view, [11] the state, 0 before a pattern's
+   pad is chosen and once left, 3 while erasing). SHIFT + TIME/BPM shows the octave of the bank shown, if it is chromatic
+   (TIME/BPM blinks), and CTRL 3 sets it, as in the chromatic menu; the page works on underneath. TIME/BPM, another view
+   of the page or another kind of bank closes it. While a key is held or latched the octave stays: its release has to give
+   the note its press gave, in the recording and in the list of notes to erase.
+   chr_octbank: the bank whose octave is showing, else -1. */
+#define REC_OCT 3                 /* chr_st.menu */
+NOINLINE static int chr_octbank(const int *page) {
+    int b = R_GET(P_BANK, -1);
+    if (chr_st.menu != REC_OCT || !page[11] || (unsigned)b >= 10 || !KEYS(b)) return chr_st.menu = 0, -1;
+    chr_st.mb = (unsigned char)b;
+    chr_st.mk = 2;
+    return b;
+}
+NOINLINE static int chr_octshow(const int *page) {
+    int b = chr_octbank(page);
+    if (b >= 0) { chr_show(); R_LED(LED_BPM, 2); }
+    return b;
+}
+typedef int (*evfn)(void *page, struct event *e);
+typedef int (*pgfn)(void *page);
+NOINLINE int chr_rec_event(int *page, struct event *e, evfn orig) {
+    int id = e->id, b, k, r;
+    if (e->type == 0 && e->val) {
+        k = R_HELD(BTN_SHIFT);
+        if (id == BTN_BPM && (k || chr_st.menu)) {
+            chr_st.menu = k ? REC_OCT : 0;
+            if (!k) return 1;
+            if (chr_octshow(page) >= 0) { page[10] = 0; return 1; }
+        }
+        if (id == 23 || id == 24 || id == BTN_SEL) chr_st.menu = 0;      /* the page's other views */
+        /* DEL with pads held to erase: Roland's sequencer would go on counting them as held. In a chromatic bank, whose
+           octave may change before they are pressed again, they are let go first, as at a change of bank. */
+        b = R_GET(P_BANK, -1);
+        if (id == BTN_DEL && page[11] == 3 && (unsigned)b < 10 && KEYS(b)) R_ERAREL(page, b);
+    } else if (e->type == 1 && id == 2 && (b = chr_octbank(page)) >= 0) {
+        for (k = 0; k < 12; k++) if (R_HELD(k + 1) || HOLDST[12 * b + k]) return 1;
+        chr_knob(2, e->val);
+        chr_octshow(page);
+        return 1;
+    }
+    r = orig(page, e);
+    chr_octshow(page);
+    return r;
+}
+/* Its refresh, every 100 ms. A changed setting is saved about 1 s after the page is left, not while recording. */
+NOINLINE int chr_rec_refresh(int *page, pgfn orig) {
+    int r = orig(page);
+    if (chr_st.dirty > 0) chr_st.dirty = 1;
+    chr_octshow(page);
+    return r;
+}
 /* The stop of the pads of one kind (sample task command 8; a pattern's stop posts it with kind 2): Roland's
    0x0C083F3C, through its only literal 0x0C088D70 (kstop_stub), stops each such slot's whole pad. A POL source's
    notes are voices of their own, so of a POL source only the voices of that kind stop first (with their key
@@ -286,7 +338,6 @@ NOINLINE void chr_kstop(int kind, kstopfn orig) {
 /* Play page event hook (after the mute group menu's, mute_page_event): SHIFT + TIME/BPM / SHIFT + START/END/LEVEL ask
    the TIME/BPM page that Roland is about to open for the chromatic (1) / pan (2) menu; any other press: neither. A
    bank button (25..30, Roland's button -> LED table) asks for the new bank's C.ON / X.ON on the next refresh. */
-typedef int (*evfn)(void *page, struct event *e);
 NOINLINE int chr_page_event(void *page, struct event *e, evfn orig) {
     if (e->type == 0 && e->val) {
         chr_st.want = !R_HELD(BTN_SHIFT) || FWDMODE ? 0 : e->id == BTN_BPM ? 1 : e->id == BTN_SEL ? 2 : 0;
@@ -297,7 +348,6 @@ NOINLINE int chr_page_event(void *page, struct event *e, evfn orig) {
 /* Play page enter and refresh hooks (UI task): C.ON when the bank shown is chromatic, drawn on the first refresh
    after entering the page and after each chromatic note; Roland's own texts still appear in between. X.ON the same
    way when the bank is chopped and not chromatic (chop.c; chop_shut asks for it after each pad of the bank). */
-typedef int (*pgfn)(void *page);
 NOINLINE int chr_page_enter(void *page, pgfn orig) {
     int r;
     if (chr_st.rsp) {                               /* resampling with patterns ends: pattern mode off as resampling

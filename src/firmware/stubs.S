@@ -741,6 +741,24 @@ ptnera_stub:
 .Lc_ptnera:     .long chr_ptnera
         .global ptnera_stub
 
+/* ---- the octave on the pattern record page (feat/chroma.c): the page's event and refresh methods, each reached only
+   through its vtable slot (0x0C12EF40, 0x0C12EF58); UI task: chr_rec_event(page, event, orig), chr_rec_refresh(page,
+   orig). */
+        .section .text.recstubs,"ax"
+        .balign 2
+rec_stub:
+        ENTRY   .Lrec_orig, r6, .Lc_rec, 9f
+recref_stub:
+        mov.l   .Lrecref_orig,r5
+        mov.l   .Lc_recref,r0
+9:      CALL_R0
+        .balign 4
+.Lc_rec:        .long chr_rec_event
+.Lrec_orig:     .long 0x0C0C9064
+.Lc_recref:     .long chr_rec_refresh
+.Lrecref_orig:  .long 0x0C0C91C4
+        .global rec_stub, recref_stub
+
 /* ---- chop mode: Roland's PAD_INFO save (0x0C089DE4) first runs its table check 0x0C089C44 (no arguments), which
    points every pad back at its own entry; its bsr at 0x0C089E1A comes here instead (the dead filename helper, in
    bsr range): the check, then chop_repoint() puts the slices' pads back on their entries. */
