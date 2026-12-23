@@ -77,10 +77,12 @@ struct event { int type; unsigned char id; s8 val; };
 #define R_WRITE  ((int  (*)(int, const void *, int))0x0C0D2B30)
 #define R_SEEK    ((int  (*)(int fd, int off, int a, int whence))0x0C0D2DD4)
 #define R_CLOSE  ((void (*)(int))0x0C0D2B8C)
+#define R_PADFILE ((void (*)(char *buf, int pad))0x0C0953FC)          /* the pad's file, path and all, .WAV or .AIF by its entry (48 B do) */
 
-/* ---- Memory */
+/* ---- Memory, time */
 #define R_MALLOC ((void *(*)(unsigned n))0x0C0EFF70)                   /* 0: none left; what it returns is 8-byte aligned */
 #define R_FREE   ((void (*)(void *p))0x0C0F0010)
 #define R_MEMCPY ((void *(*)(void *d, const void *s, int n))0x0C0F4004)   /* Roland's memcpy */
+#define R_CLOCK  (*(const volatile u32 *)0x0C1389E8)                  /* 24 more every ms (timer interrupt 0x0C0B244C); runs once the play page is up */
 
 #endif

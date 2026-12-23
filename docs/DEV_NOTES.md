@@ -3760,3 +3760,15 @@ Card files: out/addon-test-B (or `python3 src/tests/emu_addon.py OUT`). Copy a s
   POL, banks, HOLD, menus afterwards, the octave saved over a power cycle): 19 pass on B as on v2.42. Six others fail alike on
   both: early drafts of those sessions with wrong expectations, replaced before v2.42's release.
 - same.sh now expects B's hash with ADDON=1. The new site 0x0C12E068 goes into baseline.json when the host is in the default build.
+
+## NORM: part 1, the speed test (2026-12-23, branch addon-norm; no firmware change)
+- **A clock (phase 0 "n" and the recorder's "no timer" are answered):** the word 0x0C1389E8 goes up by 24 every ms, in the
+  timer interrupt 0x0C0B244C (MTU2 channel 2; start-up 0x0C0B2570, about 3.2 s after power-on). Plain RAM, reading it has no side
+  effect. Found through 404Next's docs/hardware/core.md, read in the image. R_CLOCK in the SDK.
+- **A pad's file name:** 0x0C0953FC(buf, pad), .WAV or .AIF by the entry's +21. R_PADFILE in the SDK.
+- R_LOCK is a semaphore (0x0C0EB0A0), it masks no interrupt: the clock runs on during a read.
+- **addons/speed/speed.c -> SPEED.BIN:** reads the last pad's file, 48 pieces each of 4, 8, 16 and 32 KB, up to 40 ms a tick. Shows
+  P 4, the average time of a piece in tenths of a ms, H + the longest in ms, then P 8 ...; reads only.
+- Emulator, build B: long, short and no sample; CANCEL while reading and opening again; the card pulled; a sample sounding
+  meanwhile plays exactly. **Its card has no delays** (4 KB: 0.0 ms), so the numbers can only come from the unit.
+- 404Next's emulator measures a 10 s sample as about 5.8 s, on stock 1.07 as on ours: use sounds of 4 s or less there.

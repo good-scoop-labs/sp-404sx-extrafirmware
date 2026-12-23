@@ -3,7 +3,7 @@ command; not part of this repository). Needs the SH toolchain on PATH.
 
 usage: python3 src/tests/emu_addon.py OUT                          # only make the files, for the hardware checklist
        python3 src/tests/emu_addon.py OUT --emu EMULATOR FIRMWARE  # and run the sessions on an ADDON=1 build
-OUT gets GOOD/ (EXAMPLE.BIN: SHIFT + RESAMPLE, EXSUB.BIN: SHIFT + SUB PAD), SAME/ (two with RESAMPLE) and BROKEN/ (files
+OUT gets GOOD/ (EXAMPLE.BIN: SHIFT + RESAMPLE, EXSUB.BIN: SHIFT + SUB PAD), SAME/ (two with RESAMPLE), SPEED/ (addons/speed) and BROKEN/ (files
 the host must pass over, and one good one): each the content of a card's /EXTRA folder."""
 import argparse, concurrent.futures, json, os, shutil, struct, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,7 +23,9 @@ def files():
     ex = os.path.join(ROOT, 'sdk', 'example', 'example.c')
     rsm, sub = ap.pack([ex], m)[0], ap.pack([ex], m, ('EX_BUTTON=0',))[0]
     bit = bytearray(rsm); bit[100] ^= 1
-    return {'GOOD': {'EXAMPLE.BIN': rsm, 'EXSUB.BIN': sub},
+    speed = ap.pack([os.path.join(ROOT, 'addons', 'speed', 'speed.c')], m)[0]
+    return {'SPEED': {'SPEED.BIN': speed},
+            'GOOD': {'EXAMPLE.BIN': rsm, 'EXSUB.BIN': sub},
             'SAME': {'EXAMPLE.BIN': rsm, 'EXAMPLE2.BIN': rsm},
             'BROKEN': {'BADSUM.BIN': bytes(bit), 'SHORT.BIN': rsm[:-100], 'MAJOR.BIN': summed(rsm[:12] + b'\x09' + rsm[13:]),
                        'MINOR.BIN': summed(rsm[:13] + b'\x09' + rsm[14:]), 'HEADER.BIN': rsm[:20], 'EMPTY.BIN': b'',
@@ -57,6 +59,8 @@ SESSIONS = {
     'no folder': (None, [], IMPORT + PLAY1 + [('capture', True)] + shift(SUB) + [('wait', '600ms'), ('expect_silence', True), ('expect_dark', [RSM, SUB])]),
     'card pulled while open': ('GOOD', [], OPEN + [('remove_card', True), ('wait', '1s'), ('tap', 'CANCEL'), ('wait', '1s'),
                                ('insert_card', 'removed'), ('power_cycle', True)] + READY + OPEN),
+    'speed test': ('SPEED', [], IMPORT + PLAY1 + shift(RSM) + shown('P 4', '40s') + [('expect_steady', RSM)] + shown('P 8', '8s') +
+                   shown('P16', '8s') + shown('P32', '8s') + [('tap', 'CANCEL')] + CLOSED + PLAY1),
     'power cycles': ('GOOD', [], (OPEN + [('power_cycle', True)] + READY) * 5 + OPEN),
 }
 

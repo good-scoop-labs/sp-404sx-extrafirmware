@@ -17,8 +17,8 @@ GROUPS = (
     ('Pads and voices (K_...: the kinds H_PAD gets)', '''K_PTN K_MIDI K_PANEL MAXV R_PLAYREQ REQOBJ R_PLAYING R_STOPPAD R_VFREE
       R_VFREE2 R_PMASK PADPTR PADINFO'''),
     ('The card: in H_TICK only, between R_LOCK(14) and R_UNLOCK(14)', '''R_LOCK R_UNLOCK R_CARDOK R_OPEN R_CREATE R_READ R_WRITE
-      R_SEEK R_CLOSE'''),
-    ('Memory', 'R_MALLOC R_FREE R_MEMCPY'),
+      R_SEEK R_CLOSE R_PADFILE'''),
+    ('Memory, time', 'R_MALLOC R_FREE R_MEMCPY R_CLOCK'),
 )
 
 def defines(text):

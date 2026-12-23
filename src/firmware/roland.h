@@ -188,6 +188,9 @@ struct event { int type; unsigned char id; s8 val; };
 #define R_CARDOK ((int  (*)(void))0x0C0EF484)
 #define PADINFO  ((const unsigned char *)0x0C179344)
 #endif
+/* For add-ons (sdk/roland107.h); the firmware itself uses neither. */
+#define R_PADFILE ((void (*)(char *buf, int pad))0x0C0953FC)          /* the pad's file, path and all, .WAV or .AIF by its entry (48 B do) */
+#define R_CLOCK  (*(const volatile u32 *)0x0C1389E8)                  /* 24 more every ms (timer interrupt 0x0C0B244C); runs once the play page is up */
 #ifndef R_MEMCPY
 #define R_MEMCPY ((void *(*)(void *d, const void *s, int n))0x0C0F4004)   /* Roland's memcpy */
 #endif
