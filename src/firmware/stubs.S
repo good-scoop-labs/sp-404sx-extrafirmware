@@ -729,6 +729,43 @@ kstop_stub:
 .Lkstop_orig:   .long 0x0C083F3C
         .global kstop_stub
 
+/* ---- erasing a pattern's notes (feat/chroma.c): the record page (UI task) turns a held pad into the channel and note
+   to erase through its own literal to Roland's 0x0C0F1658(bank, pad 0..11, &channel, &note); chr_ptnera calls that
+   itself (all four argument registers are taken). */
+        .section .text.ptnerastub,"ax"
+        .balign 2
+ptnera_stub:
+        mov.l   .Lc_ptnera,r0
+        CALL_R0
+        .balign 4
+.Lc_ptnera:     .long chr_ptnera
+        .global ptnera_stub
+
+/* ---- the octave on the pattern record page (feat/chroma.c): the page's event and refresh methods, each reached only
+   through its vtable slot (0x0C12EF40, 0x0C12EF58); UI task: chr_rec(page, event or 0 at a refresh, orig). Its
+   message method (0x0C12EF50): chr_rec_msg(page, message, orig). */
+#ifndef DIAG                            /* (diagnostics builds: no room for it) */
+        .section .text.recstubs,"ax"
+        .balign 2
+recref_stub:
+        mov.l   .Lrecref_orig,r6
+        bra     8f
+        mov     #0,r5
+rec_stub:
+        mov.l   .Lrec_orig,r6
+8:      mov.l   .Lc_rec,r0
+9:      CALL_R0
+recmsg_stub:
+        ENTRY   .Lrecmsg_orig, r6, .Lc_recmsg, 9b
+        .balign 4
+.Lc_recmsg:     .long chr_rec_msg
+.Lrecmsg_orig:  .long 0x0C0C90E0
+.Lc_rec:        .long chr_rec
+.Lrec_orig:     .long 0x0C0C9064
+.Lrecref_orig:  .long 0x0C0C91C4
+        .global rec_stub, recref_stub, recmsg_stub
+#endif
+
 /* ---- chop mode: Roland's PAD_INFO save (0x0C089DE4) first runs its table check 0x0C089C44 (no arguments), which
    points every pad back at its own entry; its bsr at 0x0C089E1A comes here instead (the dead filename helper, in
    bsr range): the check, then chop_repoint() puts the slices' pads back on their entries. */

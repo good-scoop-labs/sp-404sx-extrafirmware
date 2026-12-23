@@ -19,7 +19,7 @@ Patches on top of stock 1.07 (addresses in the unpacked image, loaded at 0x0C080
   * CPageSmplEdit (TIME/BPM page): event vtable slot 0x0C12F414 -> ev_stub; 12-byte trampoline at 0x0C0CB5D4 ->
     disp_stub; light (0x0C0CBF0C) and refresh (0x0C0CC0E6) mode ranges extended to the CTRL 3 view
   * fill() slot of all 10 CSmplCharge vtables -> fill_fwd / fill_rev (wrapping Roland's 0x0C0914B8 / 0x0C0921FC)
-  * version screen text 1.07 -> 2.41 (0x0C0F1142, 0x0C0F115A, 0x0C0F116C)
+  * version screen text 1.07 -> 2.42 (0x0C0F1142, 0x0C0F115A, 0x0C0F116C)
   * PAD_INFO load pointer 0x0C093D78 and 100 ms auto-save pointer 0x0C0EF4E8 -> load_stub / tick_stub
   * chromatic mode: the note handler's play request literal 0x0C08948C -> req_stub, pad start pointer 0x0C093F44
     and pad release pointer 0x0C093F38 -> play_stub / rel_stub,
@@ -95,9 +95,9 @@ LED_RANGE, LED_RANGE_OLD, LED_RANGE_NEW = 0x0C0CBF0C, bytes.fromhex('e406 3346 8
 REFRESH_RANGE, REFRESH_OLD, REFRESH_NEW = 0x0C0CC0E6, bytes.fromhex('e402 73fb 3346 890e'), 0xE403
 # Version screen (hold MARK at power-on): Roland's text routine 0x0C0F112C turns the version number 107 into
 # digits by adding '0'. The number itself (0x0C0F1128, also read by the removed test pages) stays 107; only
-# the text changes: last digit 7 + 0x2A = '1', middle digit 0 + 0x34 = '4', first digit 1 + 0x31 = '2': 2.41.
+# the text changes: last digit 7 + 0x2B = '2', middle digit 0 + 0x34 = '4', first digit 1 + 0x31 = '2': 2.42.
 # (src/tools/make_patch_data.py reads the release back from these three instructions.)
-VERSION_TEXT = ((0x0C0F1142, 0x7030, 0x702A),   # add #48,r0 -> add #42,r0 (ones digit: '7' -> '1')
+VERSION_TEXT = ((0x0C0F1142, 0x7030, 0x702B),   # add #48,r0 -> add #43,r0 (ones digit: '7' -> '2')
                 (0x0C0F115A, 0x7030, 0x7034),   # add #48,r0 -> add #52,r0 (tens digit: '0' -> '4')
                 (0x0C0F116C, 0x7030, 0x7031))   # add #48,r0 -> add #49,r0 (hundreds digit: '1' -> '2')
 # More test page methods with no literal pool used from outside, no branch in, one vtable pointer:
@@ -356,6 +356,14 @@ EXTOK_PTR, EXTOK_FN, EXTOK_LOAD = 0x0C0F1ABC, 0x0C08FD60, 0x0C0F1996
 # A pattern's stop (v2.41): the sequencer posts command 8 (kind 2) to the sample task (0x0C08FE04), whose handler
 # 0x0C088D40 calls Roland's stop of the pads of one kind 0x0C083F3C through its own literal, loaded at 0x0C088D4A only
 KSTOP_PTR, KSTOP_FN, KSTOP_LOAD = 0x0C088D70, 0x0C083F3C, 0x0C088D4A
+# Erasing a pattern's notes (DEV_NOTES "Erasing chromatic notes and slices from a pattern"): the record page's command to
+# the sequencer 0x0C0B9B08 turns a held pad into a channel and note with 0x0C0F1658 through its own literal (the panel's
+# pad press 0x0C0F1738 has another, 0x0C0F190C, left alone)
+PTNERA_PTR, PTNERA_FN, PTNERA_LOAD = 0x0C0B9D24, 0x0C0F1658, 0x0C0B9B9E
+# The octave on the pattern record page: its event, refresh and message methods, each reached only through its vtable slot
+REC_SLOT, REC_FN = 0x0C12EF40, 0x0C0C9064
+RECREF_SLOT, RECREF_FN = 0x0C12EF58, 0x0C0C91C4
+RECMSG_SLOT, RECMSG_FN = 0x0C12EF50, 0x0C0C90E0
 # Patterns while resampling (DEV_NOTES): the resampling page's event method and three of the pattern page's methods
 # (event, MIDI start / stop, message), each reached only through its vtable slot; Roland's "sampler idle" check
 # 0x0C08FD50, asked by the UI's pattern start 0x0C0B9AC0 (its own literal) and by the MIDI sync start / continue
@@ -581,6 +589,16 @@ HOOKS = (
     H('stop the pads of one kind (a pattern\'s stop)', 'literal', {KSTOP_PTR: (KSTOP_LOAD,)}, KSTOP_FN, 'kstop_stub',
       'chroma', SMP + '; chromatic tables are 0 until loaded (no POL source: Roland\'s stop as it is)',
       at=((2, '34418001'), (6, '434b')), only=True),
+    H('pattern erase: held pad to note', 'literal', {PTNERA_PTR: (PTNERA_LOAD,)}, PTNERA_FN, 'ptnera_stub', 'chroma',
+      UI + '; the pattern record page while erasing; chromatic tables are 0 until loaded (Roland\'s note)',
+      at=((6, '430b'), (8, '6493')), only=(PTNERA_PTR, 0x0C0F190C)),
+    *(() if DIAG else (                                  # (diagnostics builds: no room for it)
+    H('pattern record page event (octave)', 'slot', {REC_SLOT: None}, REC_FN, 'rec_stub', 'chroma',
+      UI + '; Roland\'s method unless the bank shown is chromatic', only=True),
+    H('pattern record page refresh (octave)', 'slot', {RECREF_SLOT: None}, RECREF_FN, 'recref_stub', 'chroma',
+      UI + '; Roland\'s refresh, then the octave while it is open', only=True),
+    H('pattern record page message (octave)', 'slot', {RECMSG_SLOT: None}, RECMSG_FN, 'recmsg_stub', 'chroma',
+      UI + '; Roland\'s method, but not its redraw at a step while the octave is open', only=True),)),
 )
 
 def hook_value(h, syms):
@@ -889,6 +907,8 @@ PLACEMENT = (
                    'chr_page_enter', 'mute_close', 'chr_holdclr', 'chr_fillbrk', '.text.fillstub', 'chop_knob')),
     ('.vtdata', 'vt', ('vtdata_start = .;', '.rodata.chop', A4, '.chopdata', A4, 'vtdata_end = .;')),
     ('.chrk', 'chrk', ('.chrdata',)),
+    ('.f11a0', 'f11a0', ('.text.kstopstub',)),           # (stubs confirmed on hardware: they stay there)
+    ('.bffa0', 'bffa0', ('.text.ptnerastub',)),
     # all cleared by the first tick past the UI guard (ram_lo .. ram_hi): chop mode's slots, speeds, resampler state,
     # pan, pan glide
     ('.chopram (NOLOAD)', 'chopram', ('ram_lo = .;', '.chopram', A4, '.vbss', A4, '.pandata', A4, '.panram', A4,

@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.42
+
+A fix and an addition. The version screen shows `2.42`. Output `sp404sx_up.bin` SHA-256
+`7f3eb2654bf3ea71e5e5081152444d942b8ae93dda80b79b33b3cb689a3c7f49`.
+
+- **Fixed:** while recording a pattern, DEL (`ErS`) and a held pad now erases a chromatic key's notes or a chop slice's
+  notes (before, only HOLD, which erases everything, removed them). A key erases its pitch at the octave set now.
+  Patterns recorded on v2.40 and v2.41 can be erased too.
+- **The octave while recording a pattern:** on the pattern record page, with a chromatic bank shown, SHIFT + TIME/BPM
+  shows its octave (TIME/BPM blinks) and CTRL 3 changes it, for recording and for erasing. TIME/BPM closes it.
+
 ## v2.41
 
 A fix. The version screen shows `2.41`. Output `sp404sx_up.bin` SHA-256
