@@ -907,6 +907,8 @@ PLACEMENT = (
                    'chr_page_enter', 'mute_close', 'chr_holdclr', 'chr_fillbrk', '.text.fillstub', 'chop_knob')),
     ('.vtdata', 'vt', ('vtdata_start = .;', '.rodata.chop', A4, '.chopdata', A4, 'vtdata_end = .;')),
     ('.chrk', 'chrk', ('.chrdata',)),
+    ('.f11a0', 'f11a0', ('.text.kstopstub',)),           # (stubs confirmed on hardware: they stay there)
+    ('.bffa0', 'bffa0', ('.text.ptnerastub',)),
     # all cleared by the first tick past the UI guard (ram_lo .. ram_hi): chop mode's slots, speeds, resampler state,
     # pan, pan glide
     ('.chopram (NOLOAD)', 'chopram', ('ram_lo = .;', '.chopram', A4, '.vbss', A4, '.pandata', A4, '.panram', A4,
