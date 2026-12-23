@@ -275,6 +275,7 @@ NOINLINE void chr_ptnera(int bank, int idx, unsigned char *ch, unsigned char *no
    chromatic closes it.
    chr_octshow: draws it while it is open; the bank, or -1 (closed). Not in diagnostics builds: no room beside the
    recorder. */
+typedef int (*evfn)(void *page, struct event *e);
 #if !DIAG
 #define REC_OCT 3                 /* chr_st.menu */
 NOINLINE static int chr_recbank(void) { return chr_keyof(12 * R_GET(P_BANK, -1)); }
@@ -295,7 +296,6 @@ NOINLINE static int chr_octshow(int *page) {
    - DEL with pads held to erase: Roland's sequencer goes on counting them as held. In a chromatic bank, whose octave may
      change before they are pressed again, they are let go first, as at a change of bank (none held: nothing).
    - A changed setting is saved about 1 s after the page is left, not while recording. */
-typedef int (*evfn)(void *page, struct event *e);
 NOINLINE int chr_rec(int *page, struct event *e, evfn orig) {
     int b, k, r;
     if (!e) {
