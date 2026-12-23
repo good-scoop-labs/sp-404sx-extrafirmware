@@ -124,11 +124,11 @@ static void erase_tests(void){
 }
 /* ---- the octave on the pattern record page: SHIFT + TIME/BPM, CTRL 3. Roland's page: [10] its view, [11] its state (1
    waiting, 2 recording, 3 ErS, 4 rehearsal; 0 before a pad is chosen, and once left); its redraw shows REC and turns the light off */
-static int rp[12], rp_ev, rp_leave; static struct event rp_last;
-static int rp_draw(void *p){ strcpy(shbuf,"REC"); mock_led[LED_BPM]=((int*)p)[10]==4; return 7; }
-static int rp_orig(void *p, struct event *e){ rp_ev++; rp_last=*e; if(e->type==0&&e->id==40&&e->val) rp[10]=rp[10]==4?0:4; if(rp_leave) rp[11]=0; return 9; }
-static int rpe(int t,int id,int v){ struct event e={t,(unsigned char)id,(s8)v}; rp_ev=0; return chr_rec_event(rp,&e,rp_orig); }
-static int rpr(void){ return chr_rec_refresh(rp,rp_draw); }
+static int rp[12], rp_ev, rp_leave, rp_view; static struct event rp_last;
+static int rp_draw(void *p, struct event *e){ strcpy(shbuf,"REC"); mock_led[LED_BPM]=((int*)p)[10]==4; return 7; }
+static int rp_orig(void *p, struct event *e){ rp_ev++; rp_last=*e; if(e->type==0&&e->id==40&&e->val) rp[10]=rp[10]==4?0:4; if(rp_view) rp[10]=3; if(rp_leave) rp[11]=0; return 9; }
+static int rpe(int t,int id,int v){ struct event e={t,(unsigned char)id,(s8)v}; rp_ev=0; return chr_rec(rp,&e,rp_orig); }
+static int rpr(void){ return chr_rec(rp,0,rp_draw); }
 static int rp_on(const char *s){ return !strcmp(shbuf,s) && mock_led[LED_BPM]==2; }
 static int rp_off(void){ return !strcmp(shbuf,"REC") && mock_led[LED_BPM]!=2; }
 static void rec_octave_tests(void){
@@ -154,14 +154,14 @@ static void rec_octave_tests(void){
   /* the bank shown */
   mock_bank=3; rpr(); CHECK(rp_on("o-1"), "bank D (chromatic): its octave"); rpe(1,2,127); CHECK((chr_tab.b[3].mode&7)==4 && (chr_tab.b[2].mode&7)==2, "  CTRL 3 sets bank D's, not C's");
   mock_bank=0; rpr(); CHECK(rp_off(), "a normal bank: it closes"); mock_bank=2; rpr(); CHECK(rp_off(), "  and stays closed back in bank C");
-  /* other views of the page close it; leaving it too */
-  { static const int id[3]={23,24,39}; for(bad=0,i=0;i<3;i++){ mock_shift=1; rpe(0,40,1); mock_shift=0; rpe(0,id[i],1); rpr(); if(rp_ev!=1||!rp_off()) bad++; } CHECK(!bad, "the page's other views (buttons 23, 24, START/END/LEVEL): it closes, Roland gets the button"); }
+  /* other views of the page don't open under it; leaving the page closes it */
+  { static const int id[3]={23,24,39}; for(bad=0,i=0;i<3;i++){ mock_shift=1; rpe(0,40,1); mock_shift=0; rp_view=1; rpe(0,id[i],1); rp_view=0; if(rp_ev!=1||rp[10]||!rp_on("o 0")) bad++; } CHECK(!bad, "the page's other views (buttons 23, 24, START/END/LEVEL) don't open under it: no knob sets something not shown"); }
   mock_shift=1; rpe(0,40,1); mock_shift=0; strcpy(shbuf,"PLY"); mock_led[LED_BPM]=0; rp_leave=1; rpe(0,34,1); rp_leave=0;
   CHECK(rp_ev==1 && rp_last.id==34 && !strcmp(shbuf,"PLY") && !mock_led[LED_BPM], "CANCEL: Roland's; nothing drawn over the page it goes to");
   rpr(); rp[11]=1; rpr(); CHECK(rp_off(), "  back on the record page: closed");
   /* DEL with a pad held to erase */
   mock_erarels=0; rp[11]=3; rpe(0,31,1); CHECK(mock_erarels==1 && mock_erarel_bank==2 && rp_ev==1, "DEL in ErS, a chromatic bank: the pads held are let go first");
-  rp[11]=2; rpe(0,31,1); rp[11]=3; rpe(0,31,0); mock_bank=0; rpe(0,31,1); CHECK(mock_erarels==1, "  not at REC, at its release, or in a normal bank");
+  rpe(0,31,0); mock_bank=0; rpe(0,31,1); CHECK(mock_erarels==1, "  not at DEL's release, or in a normal bank");
   /* the settings file waits */
   mock_bank=2; rp[11]=2; chr_st.dirty=900; rpr(); CHECK(chr_st.dirty==1, "a change waits for its save until the page is left"); chr_st.dirty=0; rpr(); CHECK(chr_st.dirty==0, "  nothing to save: nothing");
   /* no chromatic bank, or none shown: Roland's page as it is */

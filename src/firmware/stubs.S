@@ -742,20 +742,20 @@ ptnera_stub:
         .global ptnera_stub
 
 /* ---- the octave on the pattern record page (feat/chroma.c): the page's event and refresh methods, each reached only
-   through its vtable slot (0x0C12EF40, 0x0C12EF58); UI task: chr_rec_event(page, event, orig), chr_rec_refresh(page,
-   orig). */
+   through its vtable slot (0x0C12EF40, 0x0C12EF58); UI task: chr_rec(page, event or 0 at a refresh, orig). */
         .section .text.recstubs,"ax"
         .balign 2
-rec_stub:
-        ENTRY   .Lrec_orig, r6, .Lc_rec, 9f
 recref_stub:
-        mov.l   .Lrecref_orig,r5
-        mov.l   .Lc_recref,r0
-9:      CALL_R0
+        mov.l   .Lrecref_orig,r6
+        bra     8f
+        mov     #0,r5
+rec_stub:
+        mov.l   .Lrec_orig,r6
+8:      mov.l   .Lc_rec,r0
+        CALL_R0
         .balign 4
-.Lc_rec:        .long chr_rec_event
+.Lc_rec:        .long chr_rec
 .Lrec_orig:     .long 0x0C0C9064
-.Lc_recref:     .long chr_rec_refresh
 .Lrecref_orig:  .long 0x0C0C91C4
         .global rec_stub, recref_stub
 
