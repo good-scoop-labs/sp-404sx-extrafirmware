@@ -3381,7 +3381,7 @@ same.sh holds A's hash (4f744cbe...) and says "same".
 - Docs: version and SHA-256 (README, INSTALL, STATUS, CHANGELOG, the page, the guide, troubleshooting, the issue
   template, DEVELOPMENT); the guide says a pattern's chromatic notes stop with it.
 
-## Erasing chromatic notes and slices from a pattern (branch ptnerase off main at 7da413f; step 0: investigation, no code change)
+## Erasing chromatic notes and slices from a pattern (branch ptnerase off main at 7da413f; test build A waits for the hardware check)
 Owner's report on v2.41: while recording a pattern, DEL (`ErS`), then a chromatic or chopped bank: the pads don't
 light, and holding one doesn't erase its notes. Base checked on an exported copy of main: same.sh "same", every host
 test passes, free 2,064 B in 44 pieces (largest 468 / 420 / 336 B), gaps 668 B. Read in the official image; nothing
@@ -3411,12 +3411,12 @@ d. **The removal.** In that state every event of the pass is played (0x0C0B2FB8)
    today. So a sounding note that is erased ends as it would have without the erase (GATE on: at its note off; GATE
    off: at its end). Not run in an emulator or on hardware.
 e. **HOLD** (button 14): 0x0C0B9B08(2) sets 0x0C13B296 to 2 = everything: ours too, silent ones included. Release (3):
-   back to the list.
+   back to the list. Confirmed on hardware (v2.41, 2026-12-23): HOLD in `ErS` erases chromatic notes and slices too.
 f. **The lights.** In page state 3 the page draws only the pads being held, from its own flags (0x0C0C8424 ->
    0x0C0D1284), at each press and release and every 100 ms: no sample, no note and no bank is asked. The playing pads'
-   mask (ledmask_stub) isn't used by this page at all. **Not settled:** by this, a held key or slice pad lights on
-   v2.41, which the report says it doesn't. No hook of ours is on this page's events, and Roland's light switch
-   (0x0C0BDCCC, through our padled_stub) acts on the play and resampling pages only. Needs the owner's look on hardware.
+   mask (ledmask_stub) isn't used by this page at all. No hook of ours is on this page's events, and Roland's light switch
+   (0x0C0BDCCC, through our padled_stub) acts on the play and resampling pages only. So a held key or slice pad should
+   light on v2.41 already; the owner looked again (2026-12-23): it does, in every kind of bank. No light fix needed.
 g. **MIDI while erasing** erases nothing on stock: the list is filled by command 25 only, posted by the page only; and
    it isn't recorded (0x0C13B280 is 2).
 h. **Bank change** with a pad held (buttons 15..19): 0x0C0C82D4 first releases every held pad with the *old* bank: fine
@@ -3440,7 +3440,8 @@ without a chromatic / chopped bank. No RAM, the sequencer's code untouched. Size
 compile, the stub about 30 B: **about 150 B**. The defaults that don't fit it:
 - **Plain pad notes under a key or slice** can't be erased with it: the list has one channel. With this fix they stop
   being erasable while the mode is on (on v2.41 they are, c). They still go with HOLD, or with the mode off for the
-  bank. Doing both means replacing Roland's match 0x0C0B8ADC for everybody: more risk, not recommended.
+  bank. Doing both means replacing Roland's match 0x0C0B8ADC for everybody: more risk, not recommended. The owner
+  agreed to leave them out (2026-12-23).
 - **A slice pad and a pad above the last slice held together:** the last one pressed gives the channel for both. (On
   stock, EXT SOURCE held with a pad of banks F..J has the same flaw.)
 - The octave can't change on the record page today, so a release always finds its press.
@@ -3450,4 +3451,50 @@ possible, a separate piece of work: the page's event slot 0x0C12EF40 (a new site
 (its own tempo view, SHIFT not looked at). Roland's temporary text (0x0C0D0150) stays 1.6 s, the page's 100 ms redraw
 waits for it: the menu's texts could use it. The page also uses the knobs, so CTRL 3 must be taken only while the menu
 is open. An octave change while a key is held in `ErS` must be refused, or the release misses its press (c). Size: not
-measured.
+measured. The owner agreed: its own build, after this one.
+
+### Step 1: test build A (2026-12-23, code at a548514)
+As designed: `chr_ptnera` (feat/chroma.c, 124 B) through `ptnera_stub` (28 B) at the literal 0x0C0B9D24: **152 B**, no
+RAM. The panel's own literal to the same converter (0x0C0F190C) still points at Roland's. EXT SOURCE (pad 12) never
+gets there: 0x0C0B9B08 handles it before the conversion; it ignores the converter's return value.
+
+| build | SHA-256 | MD5 | file | program bytes changed | free | gaps |
+|---|---|---|---|---|---|---|
+| A | `85e3425202b4af8b2d30180355bfaebddb08b4661c05d27897c8a716187951a2` | a41ff095b4323666d64f9bed07b07ec0 | 482,960 B | 19,539 | 1,912 B in 43 pieces (largest 468 / 420 / 336) | 668 B |
+| A, `DIAG=1` | `742fb3cfbc6c1853877ba3d5bc0476ef3567b901e934fed690a1f1ee2f00307d` | 6138944f6458d71cb15d078ba07c7745 | 483,712 B | 20,946 | 668 B in 24 pieces | 0 |
+
+- **Against v2.41:** 625 program bytes differ: 3 at the new site, the rest inside our areas (the packer moved a few small
+  functions between chrl_m, be258, bffa0, polf2, and the pointers to them follow). None elsewhere. The version screen
+  still says 2.41.
+- **Host tests:** the new checks (test_chroma.c, test_chop.c, with mock_erase.h: the held list, the match, HOLD and a
+  pass as traced above) gave 9 and 6 failures with v2.41's behaviour, none with the fix. The whole suite passes, the
+  earlier tests unchanged. mock_erase.h is our reading of Roland's code, not the hardware.
+- `same.sh` says "differ" with A's hash until the owner confirms A: expected.
+- `src/tools/ptndump.py` lists a pattern file's notes. Tried on made-up data only.
+- The site table in DEVELOPMENT.md still had the version text's v2.40 value; regenerating it corrected that row.
+- Two builds at once must not share a checkout: both write `build/` (a false link error here). Use a clone each.
+
+### Step 2: hardware checklist for test build A
+On copies of patterns you care about. The version screen still says 2.41. "Erase" = while recording, DEL (`ErS`), hold
+the pad for a full pass, DEL again to go back to recording, CANCEL to save.
+1. **Normal bank:** erase with a pad, with two pads, with HOLD; CANCEL: all as on v2.41.
+2. **`MON`:** record a melody, erase one key: only that key's notes go. The held pad lights, as in 1.
+3. **`POL`:** record chords, erase one note of the chord; then hold two keys at once: both go, the rest stays. Hold the
+   source's own pad: only its own pitch goes.
+4. Hold a key for part of a pass: only the notes passing by while it is held go.
+5. Notes from two octaves (record, CANCEL, change the octave in the chromatic menu, record more): only the octave set
+   now is erased. CANCEL, change the octave back, record again, erase the rest.
+6. MIDI notes on the bank's channel, inside and outside the 12 keys: a key takes the MIDI notes at its pitch; HOLD takes
+   the rest.
+7. **Slices:** as 2, in a bank of A..E and one of F..J. Re-chop to fewer slices and try a pad above the last one: it
+   erases plain notes only.
+8. A pattern recorded on v2.41: its chromatic notes and slices can be erased. One from before v2.40 whose bank is
+   chromatic now: its plain pad notes stay (agreed), and go with HOLD or with the mode off.
+9. Turn chromatic or chop mode off: the pads erase their plain notes. Turn it on again: its own notes are still there.
+10. Erase a long note while it sounds (GATE on, GATE off, a loop source): nothing sounds on longer than without erasing.
+11. Hold a key and change bank: nothing stays held. Hold a key, press DEL, let go, DEL again: that key may still erase
+    until it is pressed and released once in `ErS`. That is Roland's behaviour (h): compare with a normal pad.
+12. After DEL again: keys and slices record and play back as before.
+13. CANCEL, power off and on: the erased notes stay gone. `python3 src/tools/ptndump.py PTN00001.BIN` agrees.
+14. Quantize, a pattern chain, a pattern while resampling: one quick pass.
+15. The `DIAG=1` build: 3 and 10 with the pattern looping for a minute; send its DIAG.BIN.

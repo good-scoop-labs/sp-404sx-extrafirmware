@@ -147,6 +147,7 @@ src/tools/sh.py, deadcode.py  research tools (disassembly, unreferenced-code fin
 src/tools/deadclosure.py      research: Roland code left with no reference by our areas, transitively (on a built file)
 src/tools/deaddata.py         research: read-only data that only reclaimed code pointed to (on the official file)
 src/tools/diag.py             decodes DIAG.BIN, the diagnostics build's recorder file
+src/tools/ptndump.py          lists the notes of a pattern file (PTNnnnnn.BIN), chromatic notes and slices included
 src/tools/baseline.json       the last build confirmed on hardware: fixed items' addresses, patch sites, audio bytes
 src/tools/same.sh             restructure check: rebuilds and compares with the recorded hashes ("same" or a list;
                               "unconfirmed" while a build has no confirmed baseline)
