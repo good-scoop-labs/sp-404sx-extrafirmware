@@ -257,6 +257,18 @@ NOINLINE int chr_ptnmap(int ch, int note, mapfn orig) {
     if ((unsigned)(ch - 12) < 2) r = orig(ch - 12, note);
     return r;
 }
+/* Erasing (DEL + a held pad while recording): the record page turns the pad into the channel and note to erase
+   through its own literal to Roland's 0x0C0F1658 (ptnera_stub). A key or slice asks for the note it would record
+   (chr_ptnrec), any other pad for Roland's. The sequencer keeps one channel for all pads held, so a key's plain pad
+   notes (an old pattern's) can't go with it: HOLD, or the mode off, erases those. UI task. */
+NOINLINE void chr_ptnera(int bank, int idx, unsigned char *ch, unsigned char *note) {
+    int pad = 12 * bank + idx;
+    R_PADNOTE(bank, idx, ch, note);
+    if (chr_keyof(pad) >= 0) {
+        *ch = (unsigned char)(2 + bank);
+        *note = (unsigned char)(idx + 12 * ((chr_tab.b[bank].mode & 7) - 2) + 60);
+    } else if (chop_slot(pad) >= 0) *ch += 12;
+}
 /* The stop of the pads of one kind (sample task command 8; a pattern's stop posts it with kind 2): Roland's
    0x0C083F3C, through its only literal 0x0C088D70 (kstop_stub), stops each such slot's whole pad. A POL source's
    notes are voices of their own, so of a POL source only the voices of that kind stop first (with their key

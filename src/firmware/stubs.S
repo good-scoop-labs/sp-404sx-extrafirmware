@@ -729,6 +729,18 @@ kstop_stub:
 .Lkstop_orig:   .long 0x0C083F3C
         .global kstop_stub
 
+/* ---- erasing a pattern's notes (feat/chroma.c): the record page (UI task) turns a held pad into the channel and note
+   to erase through its own literal to Roland's 0x0C0F1658(bank, pad 0..11, &channel, &note); chr_ptnera calls that
+   itself (all four argument registers are taken). */
+        .section .text.ptnerastub,"ax"
+        .balign 2
+ptnera_stub:
+        mov.l   .Lc_ptnera,r0
+        CALL_R0
+        .balign 4
+.Lc_ptnera:     .long chr_ptnera
+        .global ptnera_stub
+
 /* ---- chop mode: Roland's PAD_INFO save (0x0C089DE4) first runs its table check 0x0C089C44 (no arguments), which
    points every pad back at its own entry; its bsr at 0x0C089E1A comes here instead (the dead filename helper, in
    bsr range): the check, then chop_repoint() puts the slices' pads back on their entries. */

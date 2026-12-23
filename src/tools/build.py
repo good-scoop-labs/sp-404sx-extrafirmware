@@ -356,6 +356,10 @@ EXTOK_PTR, EXTOK_FN, EXTOK_LOAD = 0x0C0F1ABC, 0x0C08FD60, 0x0C0F1996
 # A pattern's stop (v2.41): the sequencer posts command 8 (kind 2) to the sample task (0x0C08FE04), whose handler
 # 0x0C088D40 calls Roland's stop of the pads of one kind 0x0C083F3C through its own literal, loaded at 0x0C088D4A only
 KSTOP_PTR, KSTOP_FN, KSTOP_LOAD = 0x0C088D70, 0x0C083F3C, 0x0C088D4A
+# Erasing a pattern's notes (DEV_NOTES "Erasing chromatic notes and slices from a pattern"): the record page's command to
+# the sequencer 0x0C0B9B08 turns a held pad into a channel and note with 0x0C0F1658 through its own literal (the panel's
+# pad press 0x0C0F1738 has another, 0x0C0F190C, left alone)
+PTNERA_PTR, PTNERA_FN, PTNERA_LOAD = 0x0C0B9D24, 0x0C0F1658, 0x0C0B9B9E
 # Patterns while resampling (DEV_NOTES): the resampling page's event method and three of the pattern page's methods
 # (event, MIDI start / stop, message), each reached only through its vtable slot; Roland's "sampler idle" check
 # 0x0C08FD50, asked by the UI's pattern start 0x0C0B9AC0 (its own literal) and by the MIDI sync start / continue
@@ -581,6 +585,9 @@ HOOKS = (
     H('stop the pads of one kind (a pattern\'s stop)', 'literal', {KSTOP_PTR: (KSTOP_LOAD,)}, KSTOP_FN, 'kstop_stub',
       'chroma', SMP + '; chromatic tables are 0 until loaded (no POL source: Roland\'s stop as it is)',
       at=((2, '34418001'), (6, '434b')), only=True),
+    H('pattern erase: held pad to note', 'literal', {PTNERA_PTR: (PTNERA_LOAD,)}, PTNERA_FN, 'ptnera_stub', 'chroma',
+      UI + '; the pattern record page while erasing; chromatic tables are 0 until loaded (Roland\'s note)',
+      at=((6, '430b'), (8, '6493')), only=(PTNERA_PTR, 0x0C0F190C)),
 )
 
 def hook_value(h, syms):

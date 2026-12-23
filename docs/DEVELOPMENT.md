@@ -70,7 +70,7 @@ The areas our code takes are `AREAS` there.
 | PAD_INFO save literal 1 | move | `0x0c089e80` | `0xd3ae` | `0xd306` | core | not a hook: Roland's own constant, moved out of the reclaimed dump |
 | PAD_INFO save literal 2 | move | `0x0c089e82` | `0xd4af` | `0xd407` | core | not a hook: Roland's own constant, moved out of the reclaimed dump |
 | test mode gate | insn | `0x0c0d1852` | `6483 6303 2338 890a` | `0xe300` | core | the UI start's gate, after its wait for event 0x8000: a constant instead of a register |
-| version text (ones) | insn | `0x0c0f1142` | `0x7030` | `0x7029` | core | digits of a text: no code of ours runs |
+| version text (ones) | insn | `0x0c0f1142` | `0x7030` | `0x702a` | core | digits of a text: no code of ours runs |
 | version text (tens) | insn | `0x0c0f115a` | `0x7030` | `0x7034` | core | digits of a text: no code of ours runs |
 | version text (hundreds) | insn | `0x0c0f116c` | `0x7030` | `0x7031` | core | digits of a text: no code of ours runs |
 | heap start | word | `0x0c138f50` | `0x0ce33c54` | `0x0ce34c54` | core | read by the allocator's first call; the 4 KB below it are ours and cleared only by the tick past the UI guard |
@@ -121,6 +121,7 @@ The areas our code takes are `AREAS` there.
 | resampling page refresh (EXT SOURCE light) | slot | `0x0c12f2a4` | `0x0c0cb158` | `rsmref_stub` | resmp | UI task (page methods): started by the start task only after the update check (event 0x8000); Roland's refresh, then LED 61 from the input state (0x0C0F1A58), as the play page draws it |
 | EXT SOURCE: refused while resampling | literal | `0x0c0f1abc` | `0x0c08fd60` | `extok_stub` | resmp | task not traced; a constant answer (0): no RAM read, nothing of ours called |
 | stop the pads of one kind (a pattern's stop) | literal | `0x0c088d70` | `0x0c083f3c` | `kstop_stub` | chroma | sample task: waits for the start task's event 0x8000, after the update check; chromatic tables are 0 until loaded (no POL source: Roland's stop as it is) |
+| pattern erase: held pad to note | literal | `0x0c0b9d24` | `0x0c0f1658` | `ptnera_stub` | chroma | UI task (page methods): started by the start task only after the update check (event 0x8000); the pattern record page while erasing; chromatic tables are 0 until loaded (Roland's note) |
 <!-- patch sites: end -->
 
 ## Layout

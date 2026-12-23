@@ -55,6 +55,12 @@ static int mock_holdst[120];                                 /* Roland's HOLD st
 static unsigned mock_pmask[10];                              /* Roland: per bank, pads with a voice playing */
 static unsigned mock_pmask_fn(int b) { return mock_pmask[b]; }
 #define R_PMASK   mock_pmask_fn
+static int er_padnote(int bank, int idx, unsigned char *ch, unsigned char *note) {   /* Roland's 0x0C0F1658 */
+  int pad = 12 * bank + idx;
+  *ch = pad >= 60; *note = (unsigned char)(pad < 60 ? pad + 47 : pad - 13);
+  return 0;
+}
+#define R_PADNOTE er_padnote
 #define CHR(n)    __attribute__((noinline))
 #define MUTE(n)   __attribute__((noinline))
 static int mock_led[70];                                     /* Roland's LEDs: 0 off, 1 on, 2 blink */

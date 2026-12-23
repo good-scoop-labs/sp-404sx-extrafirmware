@@ -104,6 +104,8 @@ struct event { int type; unsigned char id; s8 val; };
 #define R_KINDOK  ((int  (*)(int kind))0x0C0BDD1C)                    /* may a note of this kind play on this page? */
 #define HOLDST    ((volatile int *)0x0CE327DC)                        /* HOLD state per pressed pad, 3 = latched    */
 #define R_PMASK   ((unsigned (*)(int bank))0x0C085074)                /* bit n: pad n of the bank has a voice playing */
+#define R_PADNOTE ((int  (*)(int bank, int idx, unsigned char *ch, unsigned char *note))0x0C0F1658)   /* a pad's channel
+                                                                         (0 / 1) and note (47..106)                */
 #endif
 /* POL banks: Roland's voice slots and the per-slot steps of its stop 0x0C084400 (DEV_NOTES "Chromatic poly") */
 #ifndef R_VSTOP
