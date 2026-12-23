@@ -3507,4 +3507,45 @@ the pad for a full pass, DEL again to go back to recording, CANCEL to save.
   differs from A only at 0x0C0F1143. SHA-256 `ef90446680532bb2814faaa07496fa833d8c132bdc4e0cabbb4503861eabd3c0`,
   MD5 `f2efe2b35b3fa3b319cb09d903367585`, 19,539 program bytes changed. baseline.json gains the site 0x0C0B9D24 and
   .text.ptnerastub (0x0C0BFFA0), and has the new version site.
-- Waits for the owner's look at the version screen, then the merge into main and the tag.
+- Superseded before it was merged: the owner wants the octave on the record page in v2.42 too (2026-12-23), below.
+
+## v2.42 test build B: the octave on the pattern record page (2026-12-23, code at 904d9a6)
+Owner's answers: octave only (no channel, no OFF / MON / POL); it stays shown until TIME/BPM; space agreed on an estimate
+of 200 to 250 B; TIME/BPM blinks as in the chromatic menu.
+
+**Traced** (record page, UI task). Buttons 0x0C0C8994, press table 0x0C0C8A88: 40 (TIME/BPM) toggles the view (+40) 4 / 0
+and doesn't look at SHIFT; 39 view 3; CANCEL 34 leaves. Knobs 0x0C0C8E28: CTRL 3 (id 2) does nothing in views 0 and 4.
+The redraw 0x0C0C8744 (each refresh, slot 0x0C12EF58 = 0x0C0C91C4) writes the text and LEDs 14, 15, 21, 22 every time.
+Entry and exit set the state (+44) to 0. HOLD's state per pad: 0x0CE327DC (3 = latched).
+
+**Design** (`chr_rec`, `chr_octshow` in feat/chroma.c): two vtable slots, one function. Roland's method runs, then the
+octave is drawn over it with TIME/BPM blinking (the way the mute menu blinks MARK). chr_st.menu 3 = open. While open the
+page's view is kept at 0, so CTRL 2 can't set something not shown.
+- CTRL 3 is ignored while a pad is held or latched: a release must give the note its press gave.
+- DEL in a chromatic bank first lets go of the pads held (Roland's 0x0C0C82D4), so the sequencer keeps no stale key (h).
+- CHROMA.BIN is written about 1 s after the page is left: the refresh holds the save timer back.
+
+| build | SHA-256 | MD5 | program bytes changed | free | gaps |
+|---|---|---|---|---|---|
+| B | `c9f2401af020c11401433beefff18d9c4b32a40dabc4df0b82db2d224c04acfd` | b9f985a4fd57ebb23cbb9df538a3dcc4 | 19,973 | 1,468 B in 43 pieces (largest 468 / 312 / 160) | 668 B |
+| B, `DIAG=1` (no octave menu) | `ad05acdad9f5aec1d58a51a899144499ff904796feeb15ed9f200682bb26b2d3` | 749082a3b15e3a8a1a834e32cf705673 | 20,946 | 668 B in 24 pieces | 0 |
+
+- **Size: 444 B**, well over the estimate (a first version was 544 B); with the erase fix 596 B. The add-on host (1,644 B)
+  doesn't fit in what is left without freeing space.
+- Against test build A: 1,086 program bytes differ, all inside our areas, at the two slots or the version digit (2.42).
+- The packer finds no place for it beside the recorder, so diagnostics builds leave it out.
+- Host tests: 16 of the new checks fail with Roland's page alone, none with the code; the whole suite passes. The page in
+  the test is a model of the above, not the hardware.
+- The release files for ef904466... (patch data, README, INSTALL, CHANGELOG, same.sh) don't match B: redone after its OK.
+
+### Hardware checklist for test build B (the version screen says 2.42)
+1. Record on a pattern with a chromatic bank shown. SHIFT + TIME/BPM: `o 0` (or its octave), TIME/BPM blinks evenly.
+   CTRL 3: `o-2` .. `o 2`. TIME/BPM: `REC` is back, the light is off. TIME/BPM again: the tempo, as before.
+2. Play keys while it is open, change the octave, play again: heard, recorded and played back at the right octaves.
+3. DEL (`ErS`), SHIFT + TIME/BPM: choose an octave, hold a key: only that octave's note goes. Change it, erase the other.
+4. Hold a key and turn CTRL 3: nothing changes. The same with a key latched by HOLD. Let go, turn it: it changes.
+5. Bank buttons while open: another chromatic bank shows its own octave; a normal bank closes it.
+6. Hold a key in `ErS`, press DEL, let go, change the octave, DEL again: nothing is erased until a key is held.
+7. CANCEL while open: the pattern is saved, the main screen is normal. Power off and on: the octave is as set last.
+8. `MON` and `POL`; a stereo source with several notes playing while CTRL 3 turns: no dropouts.
+9. A normal bank: SHIFT + TIME/BPM, TIME/BPM, CTRL 2 / 3, DEL + pad: all as on v2.41.
