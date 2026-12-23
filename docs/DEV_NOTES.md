@@ -3538,7 +3538,7 @@ page's view is kept at 0, so CTRL 2 can't set something not shown.
   the test is a model of the above, not the hardware.
 - The release files for ef904466... (patch data, README, INSTALL, CHANGELOG, same.sh) don't match B: redone after its OK.
 
-### Hardware checklist for test build B (the version screen says 2.42)
+### Hardware checklist for test builds B and C (the version screen says 2.42)
 1. Record on a pattern with a chromatic bank shown. SHIFT + TIME/BPM: `o 0` (or its octave), TIME/BPM blinks evenly.
    CTRL 3: `o-2` .. `o 2`. TIME/BPM: `REC` is back, the light is off. TIME/BPM again: the tempo, as before.
 2. Play keys while it is open, change the octave, play again: heard, recorded and played back at the right octaves.
@@ -3549,3 +3549,20 @@ page's view is kept at 0, so CTRL 2 can't set something not shown.
 7. CANCEL while open: the pattern is saved, the main screen is normal. Power off and on: the octave is as set last.
 8. `MON` and `POL`; a stereo source with several notes playing while CTRL 3 turns: no dropouts.
 9. A normal bank: SHIFT + TIME/BPM, TIME/BPM, CTRL 2 / 3, DEL + pad: all as on v2.41.
+
+### Test build B on hardware (owner, 2026-12-23), and test build C (code at dc3920c)
+"The deleting works", but with the octave open in `ErS` the display flickers between it and the pattern's step.
+- **Cause:** the page's message method (slot 0x0C12EF50 = 0x0C0C90E0): message 5, at the sequencer's steps, calls the
+  redraw 0x0C0C8744 and nothing else; the octave came back only at the next refresh. The third of the page's ways to
+  redraw (events and the refresh were covered). It is the same while recording.
+- **Fix:** `chr_rec_msg` leaves message 5 out while the octave is open; other messages are Roland's. The refresh still draws
+  Roland's page and then the octave, at once, so the page's lights go on.
+- PLACEMENT now names the stubs of the pattern's stop and the erase, so they stay at their confirmed addresses.
+
+| build | SHA-256 | MD5 | program bytes changed | free | gaps |
+|---|---|---|---|---|---|
+| C | `7f3eb2654bf3ea71e5e5081152444d942b8ae93dda80b79b33b3cb689a3c7f49` | 873a89aa1a10de24c0271c437067e6ca | 20,027 | 1,420 B in 43 pieces (largest 468 / 256 / 160) | 668 B |
+| C, `DIAG=1` (no octave menu) | `da2fd77579f5da75ad8d7a82d4a25fa3571a8514e9ca7cfe8674ed92a6766d76` | ad3db4d47759158e766ae33fa0d39df1 | 20,946 | 668 B in 24 pieces | 0 |
+
+The fix is 48 B; the menu 492 B in all. Against B: 257 program bytes differ, all inside our areas or at the page's three
+slots. The new check fails without the fix; the whole suite passes.
