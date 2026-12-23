@@ -3380,3 +3380,74 @@ same.sh holds A's hash (4f744cbe...) and says "same".
   hash; every host test passes.
 - Docs: version and SHA-256 (README, INSTALL, STATUS, CHANGELOG, the page, the guide, troubleshooting, the issue
   template, DEVELOPMENT); the guide says a pattern's chromatic notes stop with it.
+
+## Erasing chromatic notes and slices from a pattern (branch ptnerase off main at 7da413f; step 0: investigation, no code change)
+Owner's report on v2.41: while recording a pattern, DEL (`ErS`), then a chromatic or chopped bank: the pads don't
+light, and holding one doesn't erase its notes. Base checked on an exported copy of main: same.sh "same", every host
+test passes, free 2,064 B in 44 pieces (largest 468 / 420 / 336 B), gaps 668 B. Read in the official image; nothing
+run on hardware.
+
+a. **DEL.** The record page's event method 0x0C0C9064 (vtable slot 0x0C12EF40) -> buttons 0x0C0C8994. DEL is button 31
+   (case 0x0C0C8DB8), taken in page states (+44) 2 and 3 only: it clears the page's held-pad flags (page +24..+37,
+   0x0C0C8298) and, by the sequencer's state (0x0C0B9A8C(0)): 4 -> command 23, page state 3; 5 -> command 24, page
+   state 2. Page states: 1 `REC` waiting, 2 recording, 3 `ERS`, 4 rehearsal `REH` (REC switches 2 / 4). Commands 23 /
+   24 (0x0C0B9540 / 0x0C0B9590) set the word 0x0C13B280 to 2 / back to 1. The text: 0x0C0C8744.
+b. **A held pad** is a page button, not a note: buttons 1..12 with the sequencer in state 5 (0x0C0C8B3A press,
+   0x0C0C89F6 release) call 0x0C0B9B08(4 press / 5 release, bank shown, pad 0..11) and set / clear the page's flag
+   +24 + pad. No "has a sample" test. 0x0C0B9B08 turns bank and pad into channel and note with 0x0C0F1658 (literal
+   0x0C0B9D24, its only load 0x0C0B9B9E) and posts command 25 to the sequencer. The note path (tap 0x0C0B9E60,
+   ptnrec_stub, the filter) isn't involved: the tap records only while 0x0C13B280 == 1.
+c. **The match** is 0x0C0B8ADC, called by the playback dispatcher 0x0C0B8C0C (at 0x0C0B8CD8) while 0x0C13B280 == 2. It
+   compares **note and channel**, not pads: the word 0x0C13B296 is 0 nothing held, 1 a list, 2 everything; the list is
+   one channel byte (0x0C13B298) for all, and 13 notes (0x0C13B299.., 128 = free): 12 pads and EXT SOURCE (note 46).
+   Command 25 (0x0C0B972C) fills it; a release takes out every entry with its note, whatever its channel.
+   - **The cause of the report's second half:** a key's pad is listed as its plain pad note (channel 0 / 1), but the
+     pattern holds (60 + semitones, channel 2 + bank), a slice (its note, channel 12 / 13): never equal.
+   - The same reading says that on v2.41 a held key or slice pad does erase that pad's *plain* notes.
+d. **The removal.** In that state every event of the pass is played (0x0C0B2FB8) and given to the recorder's output
+   (0x0C0B892C), as recorded notes are; a matching one is neither, so the new pass is written without it. Of a
+   matching note off, 0x0C0B8BF0 still forwards it to the engine, which lets it through if that note is on its list of
+   sounding notes (0x0C0B2F20) and then, for our notes (no pad), without the GATE lookup, to chr_note, as in playback
+   today. So a sounding note that is erased ends as it would have without the erase (GATE on: at its note off; GATE
+   off: at its end). Not run in an emulator or on hardware.
+e. **HOLD** (button 14): 0x0C0B9B08(2) sets 0x0C13B296 to 2 = everything: ours too, silent ones included. Release (3):
+   back to the list.
+f. **The lights.** In page state 3 the page draws only the pads being held, from its own flags (0x0C0C8424 ->
+   0x0C0D1284), at each press and release and every 100 ms: no sample, no note and no bank is asked. The playing pads'
+   mask (ledmask_stub) isn't used by this page at all. **Not settled:** by this, a held key or slice pad lights on
+   v2.41, which the report says it doesn't. No hook of ours is on this page's events, and Roland's light switch
+   (0x0C0BDCCC, through our padled_stub) acts on the play and resampling pages only. Needs the owner's look on hardware.
+g. **MIDI while erasing** erases nothing on stock: the list is filled by command 25 only, posted by the page only; and
+   it isn't recorded (0x0C13B280 is 2).
+h. **Bank change** with a pad held (buttons 15..19): 0x0C0C82D4 first releases every held pad with the *old* bank: fine
+   for ours too. **DEL with a pad held** (stock): the page forgets its flags and ignores the later release (the
+   sequencer isn't in state 5), but commands 23 / 24 don't clear the sequencer's list, so that note still counts as
+   held at the next `ErS`, until its pad is pressed and released there. HOLD the same. Read, not tried.
+i. **Tasks.** 0x0C0B9B08 runs in the UI task (its three calls, 0x0C0C82F0 / 0x0C0C8358 / 0x0C0C89E2, are all the
+   record page's), so nothing here can run before the update check. The match and the dispatcher run in the sequencer.
+j. **A second copy.** Erased events are left out of what the pass writes (d), whoever they belong to, so ours stay out
+   as a pad's do. The way from that output to the file at CANCEL wasn't traced.
+
+**The brief's leads.** Wrong: 0x0CDADEC0 (each pad's last start tick, so one pad doesn't start twice on a tick; not
+held pads); 0x0C13B294 (both recorder branches only record; not the erase); a held pad through ptnrec_stub (no); the
+lights asked of a mask (the page's own flags). Right: page state 3 is erasing; the dispatcher is where notes are
+removed; the match can't find our notes because of how they are stored (by note and channel, not "no pad").
+
+**Design.** One new site: the literal 0x0C0B9D24 (0x0C0F1658, loaded at 0x0C0B9B9E only; UI task) -> a stub -> a C
+function: Roland's conversion, then for a key of a chromatic bank channel 2 + bank and note 60 + key + the octave,
+for a slice channel + 12, else unchanged. Nothing changes when not erasing (no other caller of that literal), nor
+without a chromatic / chopped bank. No RAM, the sequencer's code untouched. Size: the function 120 B in a scratch
+compile, the stub about 30 B: **about 150 B**. The defaults that don't fit it:
+- **Plain pad notes under a key or slice** can't be erased with it: the list has one channel. With this fix they stop
+  being erasable while the mode is on (on v2.41 they are, c). They still go with HOLD, or with the mode off for the
+  bank. Doing both means replacing Roland's match 0x0C0B8ADC for everybody: more risk, not recommended.
+- **A slice pad and a pad above the last slice held together:** the last one pressed gives the channel for both. (On
+  stock, EXT SOURCE held with a pad of banks F..J has the same flaw.)
+- The octave can't change on the record page today, so a release always finds its press.
+
+**The octave on the record page** (owner's wish, 2026-12-23: SHIFT + TIME/BPM there opens the chromatic menu). Looks
+possible, a separate piece of work: the page's event slot 0x0C12EF40 (a new site, UI task); TIME/BPM is button 40 there
+(its own tempo view, SHIFT not looked at). Roland's temporary text (0x0C0D0150) stays 1.6 s, the page's 100 ms redraw
+waits for it: the menu's texts could use it. The page also uses the knobs, so CTRL 3 must be taken only while the menu
+is open. An octave change while a key is held in `ErS` must be refused, or the release misses its press (c). Size: not
+measured.
