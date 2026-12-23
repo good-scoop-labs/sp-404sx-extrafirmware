@@ -25,7 +25,7 @@ check() {
   else touch "$T/$name.same"; fi
 }
 check default 7f3eb2654bf3ea71e5e5081152444d942b8ae93dda80b79b33b3cb689a3c7f49 &
-check addon "" ADDON=1 &                         # the add-on host's test build
+check addon 691b3fcfcfa381fcf1a5bb012ce7fb38576acd8393a98a8cd17c3d13f45970d2 ADDON=1 &   # the add-on host: test build B, confirmed on hardware by the owner 2026-12-23
 wait
 [ "$(ls "$T" | grep -cE '[.](same|differ|unconfirmed)$')" = 2 ] || { echo "differ: a check gave no result"; exit 1; }
 differ=$(cd "$T" && cat -- *.differ 2>/dev/null | sed 's/^/ /'); unconfirmed=$(cd "$T" && cat -- *.unconfirmed 2>/dev/null | sed 's/^/ /')

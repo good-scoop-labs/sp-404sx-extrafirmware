@@ -3714,7 +3714,7 @@ Card files from `python3 src/tests/emu_addon.py OUT`: put the content of one set
 7. **Ten power cycles with GOOD, opening the example each time** (the caches: only hardware can show this).
 8. SUB PAD held at power-on: no add-on opens, bank protection as it was.
 
-## Add-ons: test build B, the host on v2.42 (2026-12-23, branch addon-v242; not run on hardware yet)
+## Add-ons: test build B, the host on v2.42 (2026-12-23, branch addon-v242; confirmed on hardware)
 Replaces test build A (on v2.41, never flashed). addon-phase2 with main (v2.42) merged in; the interface is unchanged (0.1).
 
 | build | SHA-256 | MD5 | program bytes changed | free | gaps |
@@ -3751,3 +3751,12 @@ Card files: out/addon-test-B (or `python3 src/tests/emu_addon.py OUT`). Copy a s
 8. While it is open: MIDI notes (silent), a running pattern's pads (silent), the card pulled.
 9. SAME: SHIFT + RESAMPLE goes from the first to the second, then closes.
 10. SUB PAD held at power-on: no add-on opens, bank protection as it was.
+
+### Test build B confirmed (2026-12-23)
+- **Hardware (owner):** "everything went as expected", the example opens (Err, pad 1 blinks); then "you can record build b as
+  confirmed". The checklist's items were not reported one by one: if a fault turns up later, start with the ten power cycles.
+- **Emulator, more than before:** the update from B to v2.42 and from v2.42 to B, by the update gate (its card has no EXTRA folder);
+  the example opened and closed 50 times; ten power cycles; v2.42's own sessions (the octave on the record page, erasing, MON and
+  POL, banks, HOLD, menus afterwards, the octave saved over a power cycle): 19 pass on B as on v2.42. Six others fail alike on
+  both: early drafts of those sessions with wrong expectations, replaced before v2.42's release.
+- same.sh now expects B's hash with ADDON=1. The new site 0x0C12E068 goes into baseline.json when the host is in the default build.
