@@ -9,7 +9,7 @@
 #define R_DIV ((int (*)(int a, int b))0x0C0F48AC)
 #endif
 #define FULL 32767
-__attribute__((unused)) static int norm_gain(int peak) { return R_DIV(FULL << 15, peak); }              /* Q15 */
+static int norm_gain(int peak) { return R_DIV(FULL << 15, peak); }              /* Q15 */
 static int norm_one(int s, int peak, int g) {
     if (s > peak) s = peak;
     if (s < -peak) s = -peak;
@@ -31,7 +31,7 @@ static int norm_peak(const unsigned char *b, int n, int big, int peak) {
     }
     return peak;
 }
-__attribute__((unused)) static void norm_apply(unsigned char *b, int n, int big, int peak, int g) {
+static void norm_apply(unsigned char *b, int n, int big, int peak, int g) {
     int hi = big ? 0 : 1, s;
     for (; n > 0; n -= 2, b += 2) {
         s = norm_one((signed char)b[hi] * 256 + b[hi ^ 1], peak, g);

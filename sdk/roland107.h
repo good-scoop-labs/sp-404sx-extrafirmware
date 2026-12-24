@@ -18,6 +18,7 @@ struct event { int type; unsigned char id; s8 val; };
 #define R_GET    ((int  (*)(int id, int pad))0x0C082B34)
 #define P_CURPAD 52
 #define P_BANK   53            /* current bank 0..9: panel pad n of the bank is pad bank * 12 + n */
+#define P_PROTECT 5            /* 5..14: bank A..J is protected */
 #define P_ORIG   42
 #define P_SYNC   43
 #define P_MOD    44
@@ -30,6 +31,9 @@ struct event { int type; unsigned char id; s8 val; };
 #define STR_DASH ((const char *)0x0C12F3E8)    /* Roland's "---" */
 #define STR_OFF  ((const char *)0x0C12F3EC)    /* Roland's "OFF" */
 #define R_TEMPO  ((int  (*)(void))0x0C0BAF24)   /* pattern tempo x100 (102.00 BPM = 10200); what stock PTN uses */
+#define R_PSET   ((void (*)(int id, int v, int pad))0x0C08F274)       /* sets a parameter (UI task); 31..44, a pad's, go through the sample task */
+#define R_BANKSEL ((void (*)(int button))0x0C0D04E4)                  /* bank button 0..4 pressed: A..E, again F..J */
+#define R_PTNRUNS ((int (*)(int zero, int zero2))0x0C0B9A8C)          /* (0, 0), UI task only: not 0 while the sequencer runs */
 
 /* ---- Buttons, LEDs, knobs (R_LED: 0 off, 1 on, 2 blink) */
 #define R_HELD    ((int  (*)(int id))0x0C0BEA7C)                      /* 1 while panel button `id` is held       */
@@ -48,6 +52,8 @@ struct event { int type; unsigned char id; s8 val; };
 #define BTN_BPM  40   /* TIME/BPM button: chromatic gesture; the only button whose stock handling differs between modes 7 and 8 */
 #define LED_BPM  21               /* TIME/BPM LED (Roland's button -> LED table 0x0C138B74: button 40) */
 #define BTN_BANK 15            /* the bank buttons A/F .. E/J: 15..19 (Roland's bank select 0x0C0D04E4, id - 15) */
+#define LED_BANK 0             /* 0..4: the bank buttons' (R_BANKSEL sets them) */
+#define LED_PAD1 49            /* 49..60: pads 1..12 */
 #define R_LED ((void (*)(int led, int v))0x0C0AD8F4)   /* LED: 0 off, 1 on, 2 blink */
 #define KNOBPOS  ((volatile const s16 *)0x0CDAA428)   /* Roland's current knob positions (0..127), by knob id */
 
@@ -66,6 +72,14 @@ struct event { int type; unsigned char id; s8 val; };
 #define R_PMASK   ((unsigned (*)(int bank))0x0C085074)                /* bit n: pad n of the bank has a voice playing */
 #define PADPTR     ((unsigned char **)0x0C17B14C)       /* Roland: pad -> its PAD_INFO entry (chop.c uses it too) */
 #define PADINFO  ((const unsigned char *)0x0C179344)
+#define R_HAS    ((int  (*)(int pad))0x0C0903D4)                      /* 1: the pad has a sample */
+#define P_START  32            /* a pad's settings, by parameter: start, end (bytes of audio: PAD_INFO's less 512), then as PAD_INFO has them */
+#define P_END    33
+#define P_LOFI   36
+#define P_GATE   38
+#define P_LOOP   39
+#define P_REV    40
+#define P_LEVEL  41
 
 /* ---- The card: in H_TICK only, between R_LOCK(14) and R_UNLOCK(14) */
 #define R_LOCK   ((void (*)(int))0x0C0EE838)
@@ -78,6 +92,23 @@ struct event { int type; unsigned char id; s8 val; };
 #define R_SEEK    ((int  (*)(int fd, int off, int a, int whence))0x0C0D2DD4)
 #define R_CLOSE  ((void (*)(int))0x0C0D2B8C)
 #define R_PADFILE ((void (*)(char *buf, int pad))0x0C0953FC)          /* the pad's file, path and all, .WAV or .AIF by its entry (48 B do) */
+#define R_EXISTS ((int  (*)(const char *))0x0C0D2BD0)                 /* not 0: the file or folder is there */
+#define R_MKDIR  ((int  (*)(const char *))0x0C0D28A8)                 /* 0: done */
+#define R_DELETE ((int  (*)(const char *))0x0C0D2C50)
+
+/* ---- Roland's import job (docs/ADDONS.md) */
+#define P_NAME   46            /* the file jobs' name (a pointer, valid until the reply) and pad */
+#define P_DEST   61
+#define R_POST   ((void (*)(int cmd, int to, int b2, int w6, int w8))0x0C08F244)
+#define R_POSTING ((void (*)(int on))0x0C08FCBC)
+#define R_STOPALL() R_POST(0, 1, 0, 0, 0)                             /* every voice stops (the sample task's command 0) */
+#define R_LOOP_OFF ((void (*)(void))0x0C0EF4AC)                       /* the 100 ms loop: no H_TICK, no auto-save until R_LOOP_ON */
+#define R_LOOP_ON  ((void (*)(void))0x0C0EF4BC)
+#define R_DOTS_ON  ((void (*)(void))0x0C0F15B4)
+#define R_DOTS_OFF ((void (*)(void))0x0C0F15E0)
+#define T_FILE   6
+#define CMD_IMPWAV 34
+#define CMD_IMPAIF 35
 
 /* ---- Memory, time */
 #define R_MALLOC ((void *(*)(unsigned n))0x0C0EFF70)                   /* 0: none left; what it returns is 8-byte aligned */

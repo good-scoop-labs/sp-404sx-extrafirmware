@@ -188,9 +188,41 @@ struct event { int type; unsigned char id; s8 val; };
 #define R_CARDOK ((int  (*)(void))0x0C0EF484)
 #define PADINFO  ((const unsigned char *)0x0C179344)
 #endif
-/* For add-ons (sdk/roland107.h); the firmware itself uses neither. */
+/* For add-ons (sdk/roland107.h); the firmware itself uses none of them. */
 #define R_PADFILE ((void (*)(char *buf, int pad))0x0C0953FC)          /* the pad's file, path and all, .WAV or .AIF by its entry (48 B do) */
 #define R_CLOCK  (*(const volatile u32 *)0x0C1389E8)                  /* 24 more every ms (timer interrupt 0x0C0B244C); runs once the play page is up */
+#define R_DELETE ((int  (*)(const char *))0x0C0D2C50)
+#define R_EXISTS ((int  (*)(const char *))0x0C0D2BD0)                 /* not 0: the file or folder is there */
+#define R_MKDIR  ((int  (*)(const char *))0x0C0D28A8)                 /* 0: done */
+#define R_HAS    ((int  (*)(int pad))0x0C0903D4)                      /* 1: the pad has a sample */
+#define R_PSET   ((void (*)(int id, int v, int pad))0x0C08F274)       /* sets a parameter (UI task); 31..44, a pad's, go through the sample task */
+#define R_BANKSEL ((void (*)(int button))0x0C0D04E4)                  /* bank button 0..4 pressed: A..E, again F..J */
+#define R_PTNRUNS ((int (*)(int zero, int zero2))0x0C0B9A8C)          /* (0, 0), UI task only: not 0 while the sequencer runs */
+#define P_PROTECT 5            /* 5..14: bank A..J is protected */
+#define P_NAME   46            /* the file jobs' name (a pointer, valid until the reply) and pad */
+#define P_DEST   61
+#define P_START  32            /* a pad's settings, by parameter: start, end (bytes of audio: PAD_INFO's less 512), then as PAD_INFO has them */
+#define P_END    33
+#define P_LOFI   36
+#define P_GATE   38
+#define P_LOOP   39
+#define P_REV    40
+#define P_LEVEL  41
+/* Roland's import, as its page asks for it (0x0C0C1EDC, 0x0C095FF4): R_LOOP_OFF, R_DOTS_ON, R_POSTING(1), R_STOPALL, the name (in
+   /ROLAND/IMPORT, 63 characters at most) and pad, R_POST(CMD_IMPWAV or CMD_IMPAIF, T_FILE, 0, 0, 0), R_POSTING(0). The reply is a message to the page:
+   0xA4 at 0, the command at 3, at 2: 1 done, 2 or 4 failed, at 4 why (4 not supported, 19 no card, 20 protected, else full). Then R_DOTS_OFF, R_LOOP_ON. */
+#define R_POST   ((void (*)(int cmd, int to, int b2, int w6, int w8))0x0C08F244)
+#define R_POSTING ((void (*)(int on))0x0C08FCBC)
+#define R_STOPALL() R_POST(0, 1, 0, 0, 0)                             /* every voice stops (the sample task's command 0) */
+#define R_LOOP_OFF ((void (*)(void))0x0C0EF4AC)                       /* the 100 ms loop: no H_TICK, no auto-save until R_LOOP_ON */
+#define R_LOOP_ON  ((void (*)(void))0x0C0EF4BC)
+#define R_DOTS_ON  ((void (*)(void))0x0C0F15B4)
+#define R_DOTS_OFF ((void (*)(void))0x0C0F15E0)
+#define T_FILE   6
+#define CMD_IMPWAV 34
+#define CMD_IMPAIF 35
+#define LED_BANK 0             /* 0..4: the bank buttons' (R_BANKSEL sets them) */
+#define LED_PAD1 49            /* 49..60: pads 1..12 */
 #ifndef R_MEMCPY
 #define R_MEMCPY ((void *(*)(void *d, const void *s, int n))0x0C0F4004)   /* Roland's memcpy */
 #endif

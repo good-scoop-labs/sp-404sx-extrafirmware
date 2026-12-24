@@ -3806,3 +3806,35 @@ minute in about 7 s (estimate).
 ### N1 on hardware (owner, 2026-12-24)
 "The counter looks good", on to N2. The checklist's items were not reported one by one. For N2, read in the image: the import page
 asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C1F54).
+
+## NORM: part 3, step N2, a louder copy on a free pad (2026-12-24, branch addon-norm; no firmware change; not run on hardware yet)
+- **How:** NORM writes /ROLAND/IMPORT/XNORM.WAV or .AIF (the source times the gain, all of it, not only between the points), 16 KB
+  pieces, 40 ms a tick; then Roland's import puts it on the pad, asked for as Roland's page does (roland.h has the sequence); then the
+  source's settings are set on the copy. The source's file is only opened for reading.
+- **Before the import:** the pad must still be free and its bank unprotected; the source's entry must be the one that was measured.
+- **It deletes only its own two names:** when stopped or failed, and when it opens (a power cut can leave one). Not while
+  Roland's job may still read it (no reply, or the page gone): then at the next opening.
+- **Traced:** parameters 32 / 33 (0x0C08B090, 0x0C08B0B8) take PAD_INFO's value less 512 and keep a smallest length; the first version gave
+  every copy points 512 bytes too high, found by comparing whole cards. Posting the job hands over to the file task at once, so what the
+  display shows meanwhile must be written before. Roland's reply for a card pulled during the import is "full", not 19.
+- **No reply:** given up after 30 s + 8 x the time the writing took.
+- **src/tests/emu_norm.py:** compares every file and every pad's entry on the card before, after and after a power cycle, and the copy
+  with its source sample by sample. It needs a local patch of 404Next's emulator: a script step `save_card = "file"` (the
+  card in the slot as a raw image, Card::write_image_file) and EMU_CARD_MB, the size of the formatted card (it can't format 64 MB; 128 works).
+- **Results:** 2,073 host checks; 34 of 35 deliberate faults caught (the 35th, not turning the lights off before the bank changes, makes no
+  lasting difference: the next redraw does it). Emulator on build B, all pass: WAV / AIFF, mono / stereo, 40 s, changed settings, another bank, two in a
+  row, `G 0`, `Prt`, `Ptn`, CANCEL while writing, a full card (writing, and importing), the card pulled (writing, and importing), power off while writing.
+  Where no copy was made the card is as before. The 14 add-on sessions pass; default build and build B unchanged.
+- **Left behind:** card pulled or power cut while writing: up to a few lost clusters (space, no file harmed), as with any
+  recording. Card pulled during the import: Roland's unfinished pad file; the pad stays empty and the next copy to it is right.
+- VARISPD.BIN appears on the card after the copy: our firmware saves it after any import (checked with a plain one).
+
+### Hardware checklist, N2 (out/addon-norm; build B; a fresh backup of the card first, opened to see that it works)
+1. One small sample: SHIFT + RESAMPLE, a blinking pad, REC. The copy is louder, the source as before. On the computer:
+   `check.py CARD SOURCE COPY`. Go on only if it says the copy is right.
+2. WAV and AIFF, mono and stereo; a trimmed one, one with loop / reverse / lo-fi. check.py for each.
+3. A long sample: how long does it count, how long do the dots blink?
+4. CANCEL while it counts: the pad stays empty, ROLAND/IMPORT has no XNORM file.
+5. While a pattern plays: `Ptn`. A protected bank: `Prt`.
+6. Afterwards: power off and on, the copy plays; pads, menus, resampling as always.
+(Pulling the card can be left out: there is no spare card.)
