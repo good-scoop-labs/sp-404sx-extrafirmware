@@ -3772,3 +3772,33 @@ Card files: out/addon-test-B (or `python3 src/tests/emu_addon.py OUT`). Copy a s
 - Emulator, build B: long, short and no sample; CANCEL while reading and opening again; the card pulled; a sample sounding
   meanwhile plays exactly. **Its card has no delays** (4 KB: 0.0 ms), so the numbers can only come from the unit.
 - 404Next's emulator measures a 10 s sample as about 5.8 s, on stock 1.07 as on ours: use sounds of 4 s or less there.
+
+### The speed test on the unit (owner, 2026-12-23; 8 GB SDHC, Micron)
+| Piece | nothing playing: average / longest | a sample playing: average / longest |
+|---|---|---|
+| 4 KB | 1.2 / 2 ms | 1.3 / 2 ms |
+| 8 KB | 2.1 / 3 ms | 2.3 / 10 ms |
+| 16 KB | 3.5 / 4 ms | 4.4 / 11 ms |
+| 32 KB | 6.5 / 7 ms | 7.1 / 13 ms |
+
+About 5 MB/s. `---` lasted about 1.5 s; the averages at 40 ms a tick give 1.6 s, so the clock is right. Dropouts: not reported
+either way. NORM takes 16 KB pieces (32 KB is hardly faster and holds the card longer) and 40 ms a tick: about 1.5 MB/s, a stereo
+minute in about 7 s (estimate).
+
+## NORM: part 2, step N1, measure only (2026-12-24, branch addon-norm; no firmware change; not run on hardware yet)
+- addons/norm: norm.c, norm_core.c (the brief's arithmetic), test_norm.c, check.py (the expected display for each pad of a card,
+  on a computer). User's page: docs/NORM.md. Emulator sessions in emu_addon.py.
+- **A slice** is told by Roland's data only: PADPTR[pad] isn't the pad's own entry. Its pad has no file of its own.
+- **Points** are byte positions in the file; whole frames are measured, also one a point cuts.
+- **Decided here:** a run is a number, the tick's results count only for the run the page wants, so closing and opening again
+  before the next tick can't mix two samples up. The pad is read when it opens; playing another pad afterwards doesn't change it.
+- **Checks:** 1,021 host checks (18 of 18 deliberate faults caught); emulator on build B: G24, G 6 (WAV mono, AIFF stereo), G 0, an
+  empty pad, CANCEL, the card pulled; every sample on the card is unchanged afterwards. The image names no write or create routine.
+
+### Hardware checklist, N1 (out/addon-norm; take SPEED.BIN and EXAMPLE.BIN out of EXTRA: the same button)
+1. WAV and AIFF, mono and stereo: the display against check.py. A long sample too: how long does it count?
+2. A sample trimmed with START / END so that its loudest part is outside: more dB than untrimmed.
+3. Silence, an empty pad, a chop slice: `---`.
+4. While it counts: pads silent, a sample already playing goes on without dropouts. At the result: pads play.
+5. CANCEL halfway, SHIFT + RESAMPLE halfway, then another pad: the right result.
+6. Afterwards: pads, menus and resampling as always.

@@ -3,7 +3,7 @@ command; not part of this repository). Needs the SH toolchain on PATH.
 
 usage: python3 src/tests/emu_addon.py OUT                          # only make the files, for the hardware checklist
        python3 src/tests/emu_addon.py OUT --emu EMULATOR FIRMWARE  # and run the sessions on an ADDON=1 build
-OUT gets GOOD/ (EXAMPLE.BIN: SHIFT + RESAMPLE, EXSUB.BIN: SHIFT + SUB PAD), SAME/ (two with RESAMPLE), SPEED/ (addons/speed) and BROKEN/ (files
+OUT gets GOOD/ (EXAMPLE.BIN: SHIFT + RESAMPLE, EXSUB.BIN: SHIFT + SUB PAD), SAME/ (two with RESAMPLE), SPEED/ and NORM/ (addons/) and BROKEN/ (files
 the host must pass over, and one good one): each the content of a card's /EXTRA folder."""
 import argparse, concurrent.futures, json, os, shutil, struct, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -24,7 +24,8 @@ def files():
     rsm, sub = ap.pack([ex], m)[0], ap.pack([ex], m, ('EX_BUTTON=0',))[0]
     bit = bytearray(rsm); bit[100] ^= 1
     speed = ap.pack([os.path.join(ROOT, 'addons', 'speed', 'speed.c')], m)[0]
-    return {'SPEED': {'SPEED.BIN': speed},
+    norm = ap.pack([os.path.join(ROOT, 'addons', 'norm', 'norm.c')], m)[0]
+    return {'SPEED': {'SPEED.BIN': speed}, 'NORM': {'NORM.BIN': norm},
             'GOOD': {'EXAMPLE.BIN': rsm, 'EXSUB.BIN': sub},
             'SAME': {'EXAMPLE.BIN': rsm, 'EXAMPLE2.BIN': rsm},
             'BROKEN': {'BADSUM.BIN': bytes(bit), 'SHORT.BIN': rsm[:-100], 'MAJOR.BIN': summed(rsm[:12] + b'\x09' + rsm[13:]),
@@ -41,7 +42,35 @@ MIDI1 = [('capture', True), ('midi', [0x90, 47, 100]), ('wait', '600ms'), ('midi
 RSM, SUB = 'RESAMPLE', 'SUB PAD'
 OPEN = shift(RSM) + shown('Err')                           # (no /LIBRARY folder on the card: the example says ERR)
 CLOSED = shown('120') + [('expect_dark', [RSM, SUB])]      # (pad A1 has the tone: the play page shows its tempo)
-# name: (the folder in /EXTRA or None, held at power-on, the steps after the play page is there)
+# NORM: sounds put on the pads as a computer would; peaks 2000 (24 dB below full scale), 16400 (6), 32700 (0)
+SOUNDS = '''[sounds.soft]
+tone = 330.0
+seconds = 4.0
+stereo = true
+[sounds.half]
+tone = 330.0
+seconds = 0.5
+amplitude = 16400
+[sounds.aiff]
+tone = 330.0
+seconds = 1.0
+stereo = true
+amplitude = 16400
+aiff = true
+[sounds.full]
+tone = 330.0
+seconds = 0.5
+amplitude = 32700
+[pads]
+A1 = "soft"
+A2 = "half"
+A3 = "aiff"
+A4 = "full"
+'''
+def norm(pad, shows): return [('tap', pad), ('wait', '300ms'), ('tap', pad), ('wait', '300ms')] + shift(RSM) + shown(shows, '20s') + [('expect_steady', RSM), ('expect_dark', 'REC')]
+CANCEL = [('tap', 'CANCEL'), ('wait', '300ms'), ('expect_dark', RSM)]
+def same(pad, sound): return [('expect_sample', pad, None, sound)]
+# name: (the folder in /EXTRA or None, held at power-on, the steps after the play page is there, sounds and pads)
 SESSIONS = {
     'example': ('GOOD', [], IMPORT + OPEN + [('expect_blinking', [RSM, '1'])] +
                 [('capture', True), ('tap', '1'), ('tap', '2'), ('wait', '600ms'), ('expect_silence', True)] +
@@ -61,17 +90,24 @@ SESSIONS = {
                                ('insert_card', 'removed'), ('power_cycle', True)] + READY + OPEN),
     'speed test': ('SPEED', [], IMPORT + PLAY1 + shift(RSM) + shown('P 4', '40s') + [('expect_steady', RSM)] + shown('P 8', '8s') +
                    shown('P16', '8s') + shown('P32', '8s') + [('tap', 'CANCEL')] + CLOSED + PLAY1),
+    'norm measures': ('NORM', [], norm('1', 'G24') + CANCEL + norm('2', 'G 6') + CANCEL + norm('3', 'G 6') + shift(RSM) + [('wait', '300ms'), ('expect_dark', RSM)] +
+                      norm('4', 'G 0') + [('capture', True), ('tap', '2'), ('wait', '1s'), ('expect_plays', 'half')] + CANCEL +       # (the pads play at the result)
+                      [('wait', '1s')] + same('A1', 'soft') + same('A2', 'half') + same('A3', 'aiff') + same('A4', 'full'), SOUNDS),
+    'norm: cancel, card pulled': ('NORM', [], [('tap', '1'), ('wait', '200ms'), ('tap', '1')] + (shift(RSM) + [('tap', 'CANCEL')]) * 5 + [('wait', '300ms'), ('expect_dark', RSM)] +
+                      norm('1', 'G24') + CANCEL + shift(RSM) + [('remove_card', True), ('wait', '2s'), ('tap', 'CANCEL'), ('wait', '500ms'),
+                      ('insert_card', 'removed'), ('power_cycle', True)] + READY + norm('2', 'G 6'), SOUNDS),
+    'norm: nothing there': ('NORM', [], shift(RSM) + shown('---', '3s') + [('expect_steady', RSM)] + CANCEL, '[sounds.tone]\ntone = 330.0\nseconds = 0.5\n'),
     'power cycles': ('GOOD', [], (OPEN + [('power_cycle', True)] + READY) * 5 + OPEN),
 }
 
 
-def toml(name, folder, held, steps, names):
+def toml(name, folder, held, steps, sounds, names):
     q = json.dumps
-    out = [f'name = {q(name)}', f'held = {q(held)}', '[sounds.tone]', 'tone = 330.0', 'seconds = 0.5',
-           '[files]', '"/ROLAND/IMPORT/TONE.WAV" = "tone"', '[build_files]']
+    out = [f'name = {q(name)}', f'held = {q(held)}', *([sounds] if sounds else ['[sounds.tone]', 'tone = 330.0', 'seconds = 0.5',
+           '[files]', '"/ROLAND/IMPORT/TONE.WAV" = "tone"']), '[build_files]']
     out += [f'"/EXTRA/{n}" = {q(folder + "/" + n)}' for n in names]
     for s in READY + steps:
-        out += ['[[step]]', f'{s[0]} = {q(s[1])}'] + ([f'within = {q(s[2])}'] if len(s) > 2 else [])
+        out += ['[[step]]', f'{s[0]} = {q(s[1])}'] + ([f'within = {q(s[2])}'] if len(s) == 3 else [f'holds = {q(s[3])}'] if len(s) > 3 else [])
     return '\n'.join(out) + '\n'
 
 
@@ -92,12 +128,12 @@ def main():
     shutil.copyfile(a.emu[1], fw)
 
     def run(item):
-        name, (folder, held, steps) = item
-        t = os.path.join(a.out, name.replace(' ', '-') + '.toml')
-        with open(t, 'w') as f: f.write(toml(name, folder, held, steps, fs.get(folder, ())))
+        name, (folder, held, steps, *sounds) = item
+        t = os.path.join(a.out, name.replace(' ', '-').replace(':', '').replace(',', '') + '.toml')
+        with open(t, 'w') as f: f.write(toml(name, folder, held, steps, ''.join(sounds), fs.get(folder, ())))
         r = subprocess.run([a.emu[0], 'script', fw, t], capture_output=True, text=True)
         return name, r.returncode, (r.stdout + r.stderr).strip()[-600:]
-    todo = [s for s in SESSIONS.items() if not a.only or a.only == s[0]]
+    todo = [s for s in SESSIONS.items() if not a.only or s[0].startswith(a.only)]
     with concurrent.futures.ThreadPoolExecutor(4) as ex: res = list(ex.map(run, todo))
     for name, rc, text in res: print('ok  ' if not rc else 'FAIL', name, '' if not rc else '\n' + text)
     sys.exit(any(rc for _, rc, _ in res))

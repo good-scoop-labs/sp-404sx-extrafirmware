@@ -3,7 +3,8 @@
 An add-on is a file on the SD card that adds a function to EXTRAfirmware without a new firmware file. This page is the
 specification, for people who write add-ons. The interface itself is `sdk/addon.h`, which the firmware includes too.
 
-**Status: API 0.1, provisional.** No release has the host yet. It has run in an emulator, not on an SP-404. An add-on built for
+**Status: API 0.1, provisional.** No release has the host yet; test build B, which has it,
+is confirmed on an SP-404. An add-on built for
 0.x needs one rebuild for 1.0.
 
 ## What makes a good add-on
