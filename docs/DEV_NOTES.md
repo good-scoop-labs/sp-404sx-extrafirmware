@@ -3781,8 +3781,8 @@ Card files: out/addon-test-B (or `python3 src/tests/emu_addon.py OUT`). Copy a s
 | 16 KB | 3.5 / 4 ms | 4.4 / 11 ms |
 | 32 KB | 6.5 / 7 ms | 7.1 / 13 ms |
 
-About 5 MB/s. `---` lasted about 1.5 s; the averages at 40 ms a tick give 1.6 s, so the clock is right. Dropouts: not reported
-either way. NORM takes 16 KB pieces (32 KB is hardly faster and holds the card longer) and 40 ms a tick: about 1.5 MB/s, a stereo
+About 5 MB/s. `---` lasted about 1.5 s; the averages at 40 ms a tick give 1.6 s, so the clock is right. No dropouts heard
+(owner, 2026-12-24). NORM takes 16 KB pieces (32 KB is hardly faster and holds the card longer) and 40 ms a tick: about 1.5 MB/s, a stereo
 minute in about 7 s (estimate).
 
 ## NORM: part 2, step N1, measure only (2026-12-24, branch addon-norm; no firmware change; not run on hardware yet)
@@ -3802,3 +3802,7 @@ minute in about 7 s (estimate).
 4. While it counts: pads silent, a sample already playing goes on without dropouts. At the result: pads play.
 5. CANCEL halfway, SHIFT + RESAMPLE halfway, then another pad: the right result.
 6. Afterwards: pads, menus and resampling as always.
+
+### N1 on hardware (owner, 2026-12-24)
+"The counter looks good", on to N2. The checklist's items were not reported one by one. For N2, read in the image: the import page
+asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C1F54).
