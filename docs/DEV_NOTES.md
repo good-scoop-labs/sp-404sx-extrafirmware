@@ -3939,7 +3939,7 @@ asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C
 4. Copy a slice to a free pad; exchange two ordinary pads (chop_xop was rearranged).
 5. An AIFF import, if there is one at hand.
 
-## v2.50, part 3: the release build (2026-12-30, branch release-v250; test build C; not run on hardware yet)
+## v2.50, part 3: the release build (2026-12-30, branch release-v250; test build C; confirmed on hardware, released as v2.50)
 - **Scope (owner, 2026-12-30):** NORM, the POL cache fix, the refused imports. Further ideas go to a later version.
 - **The add-on host is in every build but the diagnostics build** (build.py: ADDON = not DIAG; no ADDON=1 any more). run_tests.sh still runs the
   tests without it too, for the diagnostics build. Version text 2.50; add-ons are told 250.
@@ -3955,3 +3955,18 @@ asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C
 1. Test build B's checks, on B or on this one (parts 1 and 2 above).
 2. This one: hold MARK while switching on: `2.50`. Pads play. With /EXTRA/NORM.BIN on the card: SHIFT + RESAMPLE opens NORM, CANCEL closes it.
 3. Without the EXTRA folder: as v2.42.
+
+## Release v2.50 = test build C (2026-12-30)
+- **Hardware (owner, test build C):** "all went well", not item by item. If a fault turns up later, start with parts 1 to 3's checklists above.
+- The release file is test build C byte for byte: SHA-256 c14d85b608fa9d8f64a9ee21f8ed4e074681baf1a939df9f24641db99e54f8ee, MD5
+  408cb191e91c217f95faad9a1d7ded8f, 21,126 program bytes changed. NORM.BIN is the file confirmed on hardware (87fcde46...).
+- baseline.json: the sites 0x0C088D20, 0x0C088D24, 0x0C12E068 and the sections .text.impstub, .text.pmsgstub; same.sh: `same`, also with NORM in
+  addons/registry (every build now checks its areas and sites against NORM's addresses).
+- docs/extrafirmware-patch.js regenerated (631 runs); patch.py gives the identical file; so does the web patcher's core under JavaScriptCore, which
+  also recognises a patched file and refuses a modified one. The page itself was not opened in a browser. All host tests.
+- Downloads in docs/addons (served by Pages): NORM.BIN, addon-map.json. rescue.py is linked in the repository, so there is one copy only.
+- **Issue #10** (v2.42, a sample gone after exchange or a move to an empty pad; `FUL` when recording with 87 minutes left): the exchange was
+  tried in the emulator on 1.07, v2.42 and v2.50: two filled pads, WAV with AIFF, an empty pad, another bank (plain, `MON`, `POL`). The card is
+  right every time, and the pads play, also after a power cycle. In a chromatic bank the moved sample is silent by design (the pad plays
+  the bank's source, or nothing in `POL`), which fits part of the report. Recording was not tried. Open: which bank, chromatic or chopped, and
+  whether the card has errors.

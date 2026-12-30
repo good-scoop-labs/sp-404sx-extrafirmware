@@ -25,8 +25,8 @@ python3 patch.py path/to/sp404sx_up.bin
 It prints
 
 ```
-SP-404SX/A EXTRAfirmware v2.42 written to out/sp404sx_up.bin
-SHA-256 7f3eb2654bf3ea71e5e5081152444d942b8ae93dda80b79b33b3cb689a3c7f49
+SP-404SX/A EXTRAfirmware v2.50 written to out/sp404sx_up.bin
+SHA-256 c14d85b608fa9d8f64a9ee21f8ed4e074681baf1a939df9f24641db99e54f8ee
 ```
 
 Either way the file you get is named `sp404sx_up.bin` and has that SHA-256. The SP-404SX/A only installs
@@ -44,13 +44,26 @@ a file with exactly that name.
 
 ## 3. Check it
 
-Power off, then hold **MARK** while powering on: the display shows the version, **`2.42`**
+Power off, then hold **MARK** while powering on: the display shows the version, **`2.50`**
 (Roland's firmware shows `1.07`). You can also select a pad, press **TIME/BPM** and turn **CTRL 3**: the
 display shows a BPM that changes as you turn it.
 
 The firmware keeps its settings in `/ROLAND/SP-404SX/SMPL/` on the card, creating each file the first time you
 use the feature: `VARISPD.BIN` (speeds), `CHROMA.BIN` (chromatic mode), `CHOP.BIN` (chop mode), `MUTEGRP.BIN` (mute
 groups) and `PAN.BIN` (pans).
+
+## Add-ons (optional)
+
+The firmware works without any. To install one, for example [`NORM`](NORM.md):
+
+1. Back up the card.
+2. Download [`NORM.BIN`](https://good-scoop-labs.github.io/sp-404sx-extrafirmware/addons/NORM.BIN).
+   Its name must be exactly that; some browsers add `(1)` to a second download.
+3. Make a folder named `EXTRA` in the root of the card and copy the file into it.
+4. Put the card in and switch the unit on. Add-ons are read once, at power-on.
+
+To remove one, delete its file. To start without any, hold **SUB PAD** while switching on. Only install add-ons from people
+you trust: they run with full control of the unit.
 
 ## Going back to stock or an older version
 
@@ -60,7 +73,8 @@ pads; turning chop mode off puts the pads' own values back. EXTRAfirmware before
 `CHOP.BIN` and would play the bank's own samples with the slices' speeds, mute groups and pans. (Stock firmware
 ignores all these files, but turning chop mode off first keeps the card clean for any other firmware.)
 Patterns recorded with chromatic notes or chop slices on v2.40 or later play those notes silent on older versions
-and stock; a `POL` bank plays as `MON` on v2.30 and earlier.
+and stock; a `POL` bank plays as `MON` on v2.30 and earlier. Versions before v2.50 and stock ignore the folder `EXTRA`;
+samples changed with `NORM` are ordinary samples there.
 
 Then install Roland's original `sp404sx_up.bin` (straight from Roland's zip), or an older EXTRAfirmware file,
 the same way. Your samples and patterns are not affected. `VARISPD.BIN`, `CHROMA.BIN`, `CHOP.BIN`, `MUTEGRP.BIN`

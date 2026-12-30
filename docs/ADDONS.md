@@ -3,9 +3,8 @@
 An add-on is a file on the SD card that adds a function to EXTRAfirmware without a new firmware file. This page is the
 specification, for people who write add-ons. The interface itself is `sdk/addon.h`, which the firmware includes too.
 
-**Status: API 0.1, provisional.** No release has the host yet; test build B, which has it,
-is confirmed on an SP-404. An add-on built for
-0.x needs one rebuild for 1.0.
+**Status: API 0.1, provisional.** The host is in every release from v2.50 on. It can still change: an add-on
+built for 0.x needs one rebuild for 1.0. The first add-on is [NORM](NORM.md); its source is in `addons/norm/`.
 
 ## What makes a good add-on
 
@@ -116,7 +115,8 @@ You need this repository and GCC and binutils for `sh4-linux-gnu` (docs/DEVELOPM
 python3 sdk/addon_pack.py sdk/example/example.c -o EXAMPLE.BIN --map addon-map.json
 ```
 
-`--map` is the file that comes with the firmware release. Without it the tool takes your last own firmware build's.
+`--map` is the file that comes with the firmware release: `docs/addons/addon-map.json`, in the repository at the
+release's tag. Without it the tool takes your last own firmware build's.
 
 One line in the source fills in the header:
 

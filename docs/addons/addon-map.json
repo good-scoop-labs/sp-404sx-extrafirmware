@@ -1,0 +1,1249 @@
+{
+ "format": 1,
+ "host": 250,
+ "api": [
+  0,
+  1
+ ],
+ "image": [
+  "0x0C080000",
+  "0x0C139000"
+ ],
+ "areas": [
+  {
+   "name": "cave",
+   "start": "0x0C080400",
+   "end": "0x0C080800"
+  },
+  {
+   "name": "moved literals",
+   "start": "0x0C089E9C",
+   "end": "0x0C089EA4"
+  },
+  {
+   "name": "helper_m",
+   "start": "0x0C089EA4",
+   "end": "0x0C08A360"
+  },
+  {
+   "name": "wsp",
+   "start": "0x0C0A9558",
+   "end": "0x0C0A9604"
+  },
+  {
+   "name": "aa5f0",
+   "start": "0x0C0AA5F0",
+   "end": "0x0C0AA794"
+  },
+  {
+   "name": "aa7a8",
+   "start": "0x0C0AA7A8",
+   "end": "0x0C0AA7C0"
+  },
+  {
+   "name": "bd764_m",
+   "start": "0x0C0BD764",
+   "end": "0x0C0BD834"
+  },
+  {
+   "name": "polx1_m",
+   "start": "0x0C0BD85C",
+   "end": "0x0C0BDCA0"
+  },
+  {
+   "name": "be258",
+   "start": "0x0C0BE258",
+   "end": "0x0C0BE38C"
+  },
+  {
+   "name": "be404",
+   "start": "0x0C0BE404",
+   "end": "0x0C0BE42C"
+  },
+  {
+   "name": "be510",
+   "start": "0x0C0BE510",
+   "end": "0x0C0BE590"
+  },
+  {
+   "name": "polk",
+   "start": "0x0C0BF7EC",
+   "end": "0x0C0BF800"
+  },
+  {
+   "name": "bffa0",
+   "start": "0x0C0BFFA0",
+   "end": "0x0C0BFFBC"
+  },
+  {
+   "name": "chopw_m",
+   "start": "0x0C0C01CC",
+   "end": "0x0C0C042C"
+  },
+  {
+   "name": "chrf",
+   "start": "0x0C0CD17C",
+   "end": "0x0C0CD2C8"
+  },
+  {
+   "name": "chrq",
+   "start": "0x0C0CD358",
+   "end": "0x0C0CD394"
+  },
+  {
+   "name": "chrk_m",
+   "start": "0x0C0CD398",
+   "end": "0x0C0CD418"
+  },
+  {
+   "name": "chrs_m",
+   "start": "0x0C0CD474",
+   "end": "0x0C0CD73C"
+  },
+  {
+   "name": "led",
+   "start": "0x0C0CD768",
+   "end": "0x0C0CD8FC"
+  },
+  {
+   "name": "chrv",
+   "start": "0x0C0CD974",
+   "end": "0x0C0CDA6C"
+  },
+  {
+   "name": "chri",
+   "start": "0x0C0CDADC",
+   "end": "0x0C0CDBBC"
+  },
+  {
+   "name": "chru",
+   "start": "0x0C0CDC20",
+   "end": "0x0C0CDD24"
+  },
+  {
+   "name": "chopm_m",
+   "start": "0x0C0CDD88",
+   "end": "0x0C0CE070"
+  },
+  {
+   "name": "chrd",
+   "start": "0x0C0CE0A0",
+   "end": "0x0C0CE3A0"
+  },
+  {
+   "name": "chrg",
+   "start": "0x0C0CE3F8",
+   "end": "0x0C0CE4E0"
+  },
+  {
+   "name": "mutee_m",
+   "start": "0x0C0CE548",
+   "end": "0x0C0CE834"
+  },
+  {
+   "name": "chrw",
+   "start": "0x0C0CE860",
+   "end": "0x0C0CEC34"
+  },
+  {
+   "name": "chrl_m",
+   "start": "0x0C0CEC38",
+   "end": "0x0C0CEF44"
+  },
+  {
+   "name": "muted_m",
+   "start": "0x0C0CEFAC",
+   "end": "0x0C0CF304"
+  },
+  {
+   "name": "pand_m",
+   "start": "0x0C0CF34C",
+   "end": "0x0C0CF7B4"
+  },
+  {
+   "name": "os",
+   "start": "0x0C0EB5A0",
+   "end": "0x0C0EB758"
+  },
+  {
+   "name": "polf1",
+   "start": "0x0C0EFA3C",
+   "end": "0x0C0EFA98"
+  },
+  {
+   "name": "polf2",
+   "start": "0x0C0EFAA4",
+   "end": "0x0C0EFF40"
+  },
+  {
+   "name": "f11a0",
+   "start": "0x0C0F11A0",
+   "end": "0x0C0F11C0"
+  },
+  {
+   "name": "dumpfmt_m",
+   "start": "0x0C0F57F4",
+   "end": "0x0C0F5830"
+  },
+  {
+   "name": "dumptxt",
+   "start": "0x0C0F5834",
+   "end": "0x0C0F5A28"
+  },
+  {
+   "name": "fxtab",
+   "start": "0x0C129188",
+   "end": "0x0C1299EC"
+  },
+  {
+   "name": "bkstr",
+   "start": "0x0C12D220",
+   "end": "0x0C12D2C0"
+  },
+  {
+   "name": "vt",
+   "start": "0x0C12F6B0",
+   "end": "0x0C1303BC"
+  },
+  {
+   "name": "tab131",
+   "start": "0x0C131BA8",
+   "end": "0x0C131BD0"
+  }
+ ],
+ "sites": [
+  {
+   "name": "backup name filter: strcmp",
+   "kind": "literal",
+   "start": "0x0C081138",
+   "end": "0x0C08113C"
+  },
+  {
+   "name": "pad light",
+   "kind": "literal",
+   "start": "0x0C08452C",
+   "end": "0x0C084530"
+  },
+  {
+   "name": "play_pad: sampler mode (busy-pad refusal)",
+   "kind": "literal",
+   "start": "0x0C084A44",
+   "end": "0x0C084A48"
+  },
+  {
+   "name": "pad light",
+   "kind": "literal",
+   "start": "0x0C084D2C",
+   "end": "0x0C084D30"
+  },
+  {
+   "name": "copy worker: file name",
+   "kind": "literal",
+   "start": "0x0C087D68",
+   "end": "0x0C087D6C"
+  },
+  {
+   "name": "pad copy worker",
+   "kind": "literal",
+   "start": "0x0C088BF8",
+   "end": "0x0C088BFC"
+  },
+  {
+   "name": "delete: erase",
+   "kind": "literal",
+   "start": "0x0C088C58",
+   "end": "0x0C088C5C"
+  },
+  {
+   "name": "pad exchange worker",
+   "kind": "literal",
+   "start": "0x0C088CB4",
+   "end": "0x0C088CB8"
+  },
+  {
+   "name": "import job (AIFF)",
+   "kind": "literal",
+   "start": "0x0C088D20",
+   "end": "0x0C088D24"
+  },
+  {
+   "name": "import job (WAV)",
+   "kind": "literal",
+   "start": "0x0C088D24",
+   "end": "0x0C088D28"
+  },
+  {
+   "name": "stop the pads of one kind (a pattern's stop)",
+   "kind": "literal",
+   "start": "0x0C088D70",
+   "end": "0x0C088D74"
+  },
+  {
+   "name": "delete: erase",
+   "kind": "literal",
+   "start": "0x0C08917C",
+   "end": "0x0C089180"
+  },
+  {
+   "name": "MIDI gate (note handlers)",
+   "kind": "literal",
+   "start": "0x0C089480",
+   "end": "0x0C089484"
+  },
+  {
+   "name": "play request",
+   "kind": "literal",
+   "start": "0x0C08948C",
+   "end": "0x0C089490"
+  },
+  {
+   "name": "PAD_INFO save: table check",
+   "kind": "bsr",
+   "start": "0x0C089E1A",
+   "end": "0x0C089E1C"
+  },
+  {
+   "name": "PAD_INFO save literal 1",
+   "kind": "move",
+   "start": "0x0C089E80",
+   "end": "0x0C089E82"
+  },
+  {
+   "name": "PAD_INFO save literal 2",
+   "kind": "move",
+   "start": "0x0C089E82",
+   "end": "0x0C089E84"
+  },
+  {
+   "name": "head buffer close: entry reset",
+   "kind": "literal",
+   "start": "0x0C08AAE0",
+   "end": "0x0C08AAE4"
+  },
+  {
+   "name": "note handler",
+   "kind": "literal",
+   "start": "0x0C08F778",
+   "end": "0x0C08F77C"
+  },
+  {
+   "name": "MARK command handler",
+   "kind": "literal",
+   "start": "0x0C08F78C",
+   "end": "0x0C08F790"
+  },
+  {
+   "name": "pad lights: playing pads of the bank shown",
+   "kind": "literal",
+   "start": "0x0C090570",
+   "end": "0x0C090574"
+  },
+  {
+   "name": "forward card read",
+   "kind": "literal",
+   "start": "0x0C091498",
+   "end": "0x0C09149C"
+  },
+  {
+   "name": "reverse read",
+   "kind": "literal",
+   "start": "0x0C092184",
+   "end": "0x0C092188"
+  },
+  {
+   "name": "reverse seek",
+   "kind": "literal",
+   "start": "0x0C092188",
+   "end": "0x0C09218C"
+  },
+  {
+   "name": "reverse read",
+   "kind": "literal",
+   "start": "0x0C092440",
+   "end": "0x0C092444"
+  },
+  {
+   "name": "reverse seek",
+   "kind": "literal",
+   "start": "0x0C092794",
+   "end": "0x0C092798"
+  },
+  {
+   "name": "reverse read",
+   "kind": "literal",
+   "start": "0x0C09279C",
+   "end": "0x0C0927A0"
+  },
+  {
+   "name": "PAD_INFO load",
+   "kind": "literal",
+   "start": "0x0C093D78",
+   "end": "0x0C093D7C"
+  },
+  {
+   "name": "pad release",
+   "kind": "literal",
+   "start": "0x0C093F38",
+   "end": "0x0C093F3C"
+  },
+  {
+   "name": "pad start",
+   "kind": "literal",
+   "start": "0x0C093F44",
+   "end": "0x0C093F48"
+  },
+  {
+   "name": "voice start",
+   "kind": "literal",
+   "start": "0x0C0942A4",
+   "end": "0x0C0942A8"
+  },
+  {
+   "name": "voice start",
+   "kind": "literal",
+   "start": "0x0C0945C0",
+   "end": "0x0C0945C4"
+  },
+  {
+   "name": "voice start",
+   "kind": "literal",
+   "start": "0x0C09468C",
+   "end": "0x0C094690"
+  },
+  {
+   "name": "block maker",
+   "kind": "literal",
+   "start": "0x0C09511C",
+   "end": "0x0C095120"
+  },
+  {
+   "name": "MIDI sync start / continue: sampler idle",
+   "kind": "literal",
+   "start": "0x0C0B2948",
+   "end": "0x0C0B294C"
+  },
+  {
+   "name": "pattern recorder: note to pad",
+   "kind": "literal",
+   "start": "0x0C0B8E80",
+   "end": "0x0C0B8E84"
+  },
+  {
+   "name": "pattern erase: held pad to note",
+   "kind": "literal",
+   "start": "0x0C0B9D24",
+   "end": "0x0C0B9D28"
+  },
+  {
+   "name": "pattern start: sampler idle",
+   "kind": "literal",
+   "start": "0x0C0B9D28",
+   "end": "0x0C0B9D2C"
+  },
+  {
+   "name": "pattern recorder: input",
+   "kind": "literal",
+   "start": "0x0C0B9D44",
+   "end": "0x0C0B9D48"
+  },
+  {
+   "name": "Backup Load",
+   "kind": "literal",
+   "start": "0x0C0C121C",
+   "end": "0x0C0C1220"
+  },
+  {
+   "name": "Backup Save",
+   "kind": "literal",
+   "start": "0x0C0C182C",
+   "end": "0x0C0C1830"
+  },
+  {
+   "name": "debug dump callers",
+   "kind": "literal",
+   "start": "0x0C0C26FC",
+   "end": "0x0C0C2700"
+  },
+  {
+   "name": "TIME/BPM page display",
+   "kind": "code",
+   "start": "0x0C0CB5D4",
+   "end": "0x0C0CB5E0"
+  },
+  {
+   "name": "TIME/BPM LED range",
+   "kind": "insn",
+   "start": "0x0C0CBF0C",
+   "end": "0x0C0CBF0E"
+  },
+  {
+   "name": "TIME/BPM LED blink",
+   "kind": "insn",
+   "start": "0x0C0CBF12",
+   "end": "0x0C0CBF14"
+  },
+  {
+   "name": "TIME/BPM refresh range",
+   "kind": "insn",
+   "start": "0x0C0CC0E6",
+   "end": "0x0C0CC0E8"
+  },
+  {
+   "name": "debug dump callers",
+   "kind": "literal",
+   "start": "0x0C0CFE48",
+   "end": "0x0C0CFE4C"
+  },
+  {
+   "name": "test mode gate",
+   "kind": "insn",
+   "start": "0x0C0D1852",
+   "end": "0x0C0D1854"
+  },
+  {
+   "name": "FAT open: open-file lookup",
+   "kind": "literal",
+   "start": "0x0C0D6D68",
+   "end": "0x0C0D6D6C"
+  },
+  {
+   "name": "100 ms tick",
+   "kind": "literal",
+   "start": "0x0C0EF4E8",
+   "end": "0x0C0EF4EC"
+  },
+  {
+   "name": "version text (ones)",
+   "kind": "insn",
+   "start": "0x0C0F1142",
+   "end": "0x0C0F1144"
+  },
+  {
+   "name": "version text (tens)",
+   "kind": "insn",
+   "start": "0x0C0F115A",
+   "end": "0x0C0F115C"
+  },
+  {
+   "name": "version text (hundreds)",
+   "kind": "insn",
+   "start": "0x0C0F116C",
+   "end": "0x0C0F116E"
+  },
+  {
+   "name": "EXT SOURCE: refused while resampling",
+   "kind": "literal",
+   "start": "0x0C0F1ABC",
+   "end": "0x0C0F1AC0"
+  },
+  {
+   "name": "HOLD GATE lookup",
+   "kind": "literal",
+   "start": "0x0C0F1DD4",
+   "end": "0x0C0F1DD8"
+  },
+  {
+   "name": "HOLD release-all playing pads",
+   "kind": "literal",
+   "start": "0x0C0F1FE0",
+   "end": "0x0C0F1FE4"
+  },
+  {
+   "name": "HOLD release-all GATE lookup",
+   "kind": "literal",
+   "start": "0x0C0F1FEC",
+   "end": "0x0C0F1FF0"
+  },
+  {
+   "name": "MIDI gate (receiver)",
+   "kind": "literal",
+   "start": "0x0C0F2784",
+   "end": "0x0C0F2788"
+  },
+  {
+   "name": "fill (forward)",
+   "kind": "slot",
+   "start": "0x0C0F5F44",
+   "end": "0x0C0F5F48"
+  },
+  {
+   "name": "fill (forward)",
+   "kind": "slot",
+   "start": "0x0C0F5FD0",
+   "end": "0x0C0F5FD4"
+  },
+  {
+   "name": "fill (reverse)",
+   "kind": "slot",
+   "start": "0x0C0F6040",
+   "end": "0x0C0F6044"
+  },
+  {
+   "name": "fill (forward)",
+   "kind": "slot",
+   "start": "0x0C0F60B0",
+   "end": "0x0C0F60B4"
+  },
+  {
+   "name": "fill (reverse)",
+   "kind": "slot",
+   "start": "0x0C0F6120",
+   "end": "0x0C0F6124"
+  },
+  {
+   "name": "fill (forward)",
+   "kind": "slot",
+   "start": "0x0C0F6190",
+   "end": "0x0C0F6194"
+  },
+  {
+   "name": "fill (reverse)",
+   "kind": "slot",
+   "start": "0x0C0F6200",
+   "end": "0x0C0F6204"
+  },
+  {
+   "name": "fill (forward)",
+   "kind": "slot",
+   "start": "0x0C0F6270",
+   "end": "0x0C0F6274"
+  },
+  {
+   "name": "fill (reverse)",
+   "kind": "slot",
+   "start": "0x0C0F62E0",
+   "end": "0x0C0F62E4"
+  },
+  {
+   "name": "fill (reverse)",
+   "kind": "slot",
+   "start": "0x0C0F64C0",
+   "end": "0x0C0F64C4"
+  },
+  {
+   "name": "play page enter",
+   "kind": "slot",
+   "start": "0x0C12E050",
+   "end": "0x0C12E054"
+  },
+  {
+   "name": "play page event",
+   "kind": "slot",
+   "start": "0x0C12E060",
+   "end": "0x0C12E064"
+  },
+  {
+   "name": "play page message",
+   "kind": "slot",
+   "start": "0x0C12E068",
+   "end": "0x0C12E06C"
+  },
+  {
+   "name": "play page refresh",
+   "kind": "slot",
+   "start": "0x0C12E078",
+   "end": "0x0C12E07C"
+  },
+  {
+   "name": "pattern record page event (octave)",
+   "kind": "slot",
+   "start": "0x0C12EF40",
+   "end": "0x0C12EF44"
+  },
+  {
+   "name": "pattern record page message (octave)",
+   "kind": "slot",
+   "start": "0x0C12EF50",
+   "end": "0x0C12EF54"
+  },
+  {
+   "name": "pattern record page refresh (octave)",
+   "kind": "slot",
+   "start": "0x0C12EF58",
+   "end": "0x0C12EF5C"
+  },
+  {
+   "name": "pattern page event",
+   "kind": "slot",
+   "start": "0x0C12EFFC",
+   "end": "0x0C12F000"
+  },
+  {
+   "name": "pattern page MIDI start / stop",
+   "kind": "slot",
+   "start": "0x0C12F004",
+   "end": "0x0C12F008"
+  },
+  {
+   "name": "pattern page message",
+   "kind": "slot",
+   "start": "0x0C12F00C",
+   "end": "0x0C12F010"
+  },
+  {
+   "name": "resampling page event",
+   "kind": "slot",
+   "start": "0x0C12F28C",
+   "end": "0x0C12F290"
+  },
+  {
+   "name": "resampling page refresh (EXT SOURCE light)",
+   "kind": "slot",
+   "start": "0x0C12F2A4",
+   "end": "0x0C12F2A8"
+  },
+  {
+   "name": "TIME/BPM page enter",
+   "kind": "slot",
+   "start": "0x0C12F404",
+   "end": "0x0C12F408"
+  },
+  {
+   "name": "TIME/BPM page event",
+   "kind": "slot",
+   "start": "0x0C12F414",
+   "end": "0x0C12F418"
+  },
+  {
+   "name": "TIME/BPM page refresh",
+   "kind": "slot",
+   "start": "0x0C12F42C",
+   "end": "0x0C12F430"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F6BC",
+   "end": "0x0C12F6C0"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F6C4",
+   "end": "0x0C12F6C8"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F6CC",
+   "end": "0x0C12F6D0"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F6D4",
+   "end": "0x0C12F6D8"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F6DC",
+   "end": "0x0C12F6E0"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F6E4",
+   "end": "0x0C12F6E8"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F6EC",
+   "end": "0x0C12F6F0"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F7A0",
+   "end": "0x0C12F7A4"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F7B0",
+   "end": "0x0C12F7B4"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F88C",
+   "end": "0x0C12F890"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F894",
+   "end": "0x0C12F898"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F89C",
+   "end": "0x0C12F8A0"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F8A4",
+   "end": "0x0C12F8A8"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F8AC",
+   "end": "0x0C12F8B0"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F8B4",
+   "end": "0x0C12F8B8"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F97C",
+   "end": "0x0C12F980"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F984",
+   "end": "0x0C12F988"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F98C",
+   "end": "0x0C12F990"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F994",
+   "end": "0x0C12F998"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F99C",
+   "end": "0x0C12F9A0"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12F9A4",
+   "end": "0x0C12F9A8"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FA58",
+   "end": "0x0C12FA5C"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FA60",
+   "end": "0x0C12FA64"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FA68",
+   "end": "0x0C12FA6C"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FA70",
+   "end": "0x0C12FA74"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FA78",
+   "end": "0x0C12FA7C"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FA80",
+   "end": "0x0C12FA84"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FA88",
+   "end": "0x0C12FA8C"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FB34",
+   "end": "0x0C12FB38"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FB3C",
+   "end": "0x0C12FB40"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FB44",
+   "end": "0x0C12FB48"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FB4C",
+   "end": "0x0C12FB50"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FB54",
+   "end": "0x0C12FB58"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FB5C",
+   "end": "0x0C12FB60"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FB64",
+   "end": "0x0C12FB68"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FC20",
+   "end": "0x0C12FC24"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FC28",
+   "end": "0x0C12FC2C"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FC30",
+   "end": "0x0C12FC34"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FC38",
+   "end": "0x0C12FC3C"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FC40",
+   "end": "0x0C12FC44"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FC48",
+   "end": "0x0C12FC4C"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FC50",
+   "end": "0x0C12FC54"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FD14",
+   "end": "0x0C12FD18"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FD1C",
+   "end": "0x0C12FD20"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FD24",
+   "end": "0x0C12FD28"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FD2C",
+   "end": "0x0C12FD30"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FD34",
+   "end": "0x0C12FD38"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FD3C",
+   "end": "0x0C12FD40"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FE0C",
+   "end": "0x0C12FE10"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FE14",
+   "end": "0x0C12FE18"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FE1C",
+   "end": "0x0C12FE20"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FE24",
+   "end": "0x0C12FE28"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FE2C",
+   "end": "0x0C12FE30"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FE34",
+   "end": "0x0C12FE38"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FEE8",
+   "end": "0x0C12FEEC"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FEF0",
+   "end": "0x0C12FEF4"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FEF8",
+   "end": "0x0C12FEFC"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FF00",
+   "end": "0x0C12FF04"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FF08",
+   "end": "0x0C12FF0C"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FF10",
+   "end": "0x0C12FF14"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C12FF18",
+   "end": "0x0C12FF1C"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C130044",
+   "end": "0x0C130048"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C13004C",
+   "end": "0x0C130050"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C130054",
+   "end": "0x0C130058"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C13005C",
+   "end": "0x0C130060"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C130064",
+   "end": "0x0C130068"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C13006C",
+   "end": "0x0C130070"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C130074",
+   "end": "0x0C130078"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C130124",
+   "end": "0x0C130128"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C13012C",
+   "end": "0x0C130130"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C130134",
+   "end": "0x0C130138"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C13013C",
+   "end": "0x0C130140"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C130144",
+   "end": "0x0C130148"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C13014C",
+   "end": "0x0C130150"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C1301FC",
+   "end": "0x0C130200"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C130204",
+   "end": "0x0C130208"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C13020C",
+   "end": "0x0C130210"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C130214",
+   "end": "0x0C130218"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C13021C",
+   "end": "0x0C130220"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C130224",
+   "end": "0x0C130228"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C13022C",
+   "end": "0x0C130230"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C1302F0",
+   "end": "0x0C1302F4"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C1302F8",
+   "end": "0x0C1302FC"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C130300",
+   "end": "0x0C130304"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C130308",
+   "end": "0x0C13030C"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C130310",
+   "end": "0x0C130314"
+  },
+  {
+   "name": "test page method",
+   "kind": "slot",
+   "start": "0x0C130318",
+   "end": "0x0C13031C"
+  },
+  {
+   "name": "heap start",
+   "kind": "word",
+   "start": "0x0C138F50",
+   "end": "0x0C138F54"
+  }
+ ],
+ "ram": [
+  {
+   "name": "heap RAM",
+   "start": "0x0CE33C54",
+   "end": "0x0CE34C54"
+  }
+ ]
+}

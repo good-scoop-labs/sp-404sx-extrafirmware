@@ -6,10 +6,11 @@ way. It adds tape-style **varispeed** to every pad (pitch and tempo change toget
 slowing down a tape or a turntable), a **chromatic mode** that turns a bank into a keyboard for one of its
 samples, playable from the pads and over MIDI, one note at a time or in chords, a **chop mode** that cuts a sample
 into equal slices across its bank's pads, per-pad **mute groups** (choke) and per-pad **pan**. Patterns record
-chromatic notes and slices, patterns can be resampled, and Roland's backups keep these settings.
+chromatic notes and slices, patterns can be resampled, and Roland's backups keep these settings. Optional **add-ons** on
+the card add more, the first one normalizes a pad.
 
-> **Current release: v2.42** (the version screen shows `2.42`), based on Roland's system 1.07.
-> Output file: `sp404sx_up.bin`, SHA-256 `7f3eb2654bf3ea71e5e5081152444d942b8ae93dda80b79b33b3cb689a3c7f49`.
+> **Current release: v2.50** (the version screen shows `2.50`), based on Roland's system 1.07.
+> Output file: `sp404sx_up.bin`, SHA-256 `c14d85b608fa9d8f64a9ee21f8ed4e074681baf1a939df9f24641db99e54f8ee`.
 
 ## What it adds
 
@@ -105,6 +106,17 @@ Roland's firmware, 4 voice channels play while resampling (4 mono or 2 stereo vo
 Roland's **Backup Save / Load** include the settings files above, so a Backup Load brings back speeds, chromatic and
 chopped banks, mute groups and pans together with the samples.
 
+### Add-ons and `NORM`
+
+An **add-on** is a file in a folder named `EXTRA` on the card that adds a function; without it nothing changes. The first
+one, **`NORM`**, normalizes a pad: play the pad, press **SHIFT + RESAMPLE**, and the display shows how much louder it can get
+(`G 6` = 6 dB). REC, then REC again, replaces the pad's sample; or press a free pad and REC for a louder copy there.
+
+**Back up the card first: replacing a pad can't be undone, and the power must stay on and the card in while it works.**
+Download [`NORM.BIN`](https://good-scoop-labs.github.io/sp-404sx-extrafirmware/addons/NORM.BIN) and read [docs/NORM.md](docs/NORM.md).
+Only install add-ons from people you trust: they run with full control of the unit. To write one, see
+[docs/ADDONS.md](docs/ADDONS.md) (the interface is provisional).
+
 Full details: [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 
 ## How to install
@@ -137,9 +149,11 @@ See [docs/STATUS.md](docs/STATUS.md) for what has been confirmed on hardware.
 
 - [docs/INSTALL.md](docs/INSTALL.md): making the file, installing, checking, going back to stock
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md): everything the firmware adds and changes
+- [docs/NORM.md](docs/NORM.md): the `NORM` add-on, normalize a pad
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md): problems and questions
 - [CHANGELOG.md](CHANGELOG.md)
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): how it works, building, tests, releasing
+- [docs/ADDONS.md](docs/ADDONS.md): writing add-ons
 - [docs/DEV_NOTES.md](docs/DEV_NOTES.md): the full engineering log
 
 ## Disclaimer

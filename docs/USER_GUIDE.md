@@ -11,6 +11,7 @@ controls; everything else works as with Roland's firmware:
 | [Chop mode](#chop-mode) | Play a pad, press **SHIFT + MARK** on the main screen | CTRL 2 (on / off), CTRL 3 (slices), REC to confirm |
 | [Pan](#pan) | Play a pad, press **SHIFT + START/END/LEVEL** | CTRL 3 |
 | [Patterns while resampling](#patterns-while-resampling) | At `RDY` / `REC`, press **PATTERN SELECT** | Pads choose patterns |
+| [Add-ons](#add-ons) (optional), e.g. `NORM` | Play a pad, press **SHIFT + RESAMPLE** | REC, pads, CANCEL |
 
 Also: chromatic notes and chop slices [in patterns](#chromatic-notes-and-slices-in-patterns), the external input
 [while resampling](#ext-source-while-resampling), and the settings files [in Roland's backups](#backups).
@@ -380,12 +381,37 @@ change made just before Backup Save is written first, so it is in the backup.
 A backup made before v2.40 has no settings files: loading it brings back its samples with every setting at its
 default (normal speed, no chromatic or chopped banks, no mute groups, pan `C`).
 
+## Add-ons
+
+An add-on is a file on the card that adds a function. Without one, nothing changes: SHIFT with RESAMPLE, SUB PAD or REC does
+what it always did.
+
+- Put the file in a folder named `EXTRA` in the root of the card and switch the unit on. Add-ons are read once, at power-on; at
+  most four are loaded.
+- **SHIFT + the add-on's button** on the main screen opens it. The button blinks while it is open; the same buttons close it.
+- **SUB PAD held while switching on:** no add-on is loaded. Do this if the unit misbehaves with one.
+- Only install add-ons from people you trust: they run with full control of the unit, and a bad one could damage files on
+  the card. Keep a backup. An add-on can't block a firmware update from the card.
+
+### `NORM`: normalize a pad
+
+Play a pad and press **SHIFT + RESAMPLE**. The display counts to 99, then shows how much louder the sample can get (`G 6` =
+6 dB). Then:
+
+- **REC**, and **REC** again at `rEP`: this pad's sample is replaced by the louder one. Its settings stay.
+- or **a free pad**, then **REC**: a louder copy goes there. Your sample isn't changed.
+- **CANCEL** goes back one step.
+
+**Replacing a pad can't be undone. Back up the card first, and don't switch the unit off or take the card out while the dots
+blink.** Download [`NORM.BIN`](https://good-scoop-labs.github.io/sp-404sx-extrafirmware/addons/NORM.BIN); all its displays, and what to
+do after a power cut, are in [NORM.md](NORM.md).
+
 ## What else changes
 
 - Roland's **factory hardware-test mode** (the technician test screens started from a test file on the card
   or a key combination at power-on) is removed to make room for the new code. Nothing a player uses
   depends on it. Installing Roland's original update brings it back.
-- The **power-on version display** (hold MARK) shows `2.42` instead of `1.07`.
+- The **power-on version display** (hold MARK) shows `2.50` instead of `1.07`.
 
 ## Limits and notes
 

@@ -14,7 +14,7 @@ SP-404SX's own updater copies it to flash. EXTRAfirmware adds code to that image
 | Factory test pages | Test mode disabled at boot; methods of CPageTestDevice / Midi / LED reused for varispeed, methods of most other test pages (and the helper block after the CPageTestSw constructor) for chromatic mode, mute groups and pan (runs of a page's methods, and helper functions called only by them); each slot pointed at its page's `return 0` method |
 | CPageSmplEdit (TIME/BPM page) | Event and display hooks; light and refresh mode ranges include the CTRL 3 view |
 | 10 CSmplCharge vtables | `fill()` wrapped: asks Roland's fill for `ratio ×` the frames and resamples them (linear interpolation) |
-| Version text (`0x0C0F1142`, `0x0C0F115A`, `0x0C0F116C`) | Version screen shows `2.42` |
+| Version text (`0x0C0F1142`, `0x0C0F115A`, `0x0C0F116C`) | Version screen shows `2.50` |
 | PAD_INFO load / 100 ms auto-save | Load and save `VARISPD.BIN` and `CHROMA.BIN` (and, through the tick below, `MUTEGRP.BIN` and `PAN.BIN`) alongside Roland's pad settings |
 | Pad copy / exchange worker literals | Varispeed moves with the sample when Roland's copy / exchange succeeds |
 | Play request literal, pad start / release pointers | Chromatic mode: keys (and empty pads) play the source pad at the key's pitch |
@@ -157,6 +157,8 @@ src/tools/baseline.json       the last build confirmed on hardware: fixed items'
 src/tools/same.sh             restructure check: rebuilds and compares with the recorded hashes ("same" or a list;
                               "unconfirmed" while a build has no confirmed baseline)
 src/tests/                    host tests for the C code and the release tools (run_tests.sh)
+docs/addons/                  downloads: the add-on NORM.BIN, the release's addon-map.json (for add-on authors)
+addons/norm/                  the NORM add-on: source, tests, check.py and rescue.py (docs/NORM.md)
 sdk/, addons/registry/        for add-on authors: the interface, the pack tool, an example; the registered add-ons (docs/ADDONS.md)
 official/                     put Roland's sp404sx_up.bin here (gitignored)
 ```
@@ -182,7 +184,7 @@ python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin
 
 The code is compiled for SH-4 without FPU (`-m4-nofpu -mb -Os`, plus the size flags `SIZE_FLAGS` in build.py for
 everything but the audio path), and every generated instruction is checked
-against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12, v2.20, v2.30, v2.40, v2.41 and v2.42 with GCC 13.3.0 /
+against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12, v2.20, v2.30, v2.40, v2.41, v2.42 and v2.50 with GCC 13.3.0 /
 binutils 2.42 built from source on macOS (it rebuilds v2.00 byte-identical); another
 compiler version can produce a different (but equally valid) file, so the release is defined by the patch
 data and its SHA-256, not by rebuilding.
@@ -251,7 +253,9 @@ recorder, with `diag.py`'s report) and `test_release_py.py` (the release tools).
 5. Update `CHANGELOG.md`, the version and SHA-256 in `README.md` and `docs/INSTALL.md`, `docs/STATUS.md`, and
    the version shown in `docs/USER_GUIDE.md`, `docs/TROUBLESHOOTING.md`, `docs/index.html`, the version-text
    row above and `.github/ISSUE_TEMPLATE/bug_report.md` (`git grep` the previous version).
-6. Commit and tag (`git tag -a vX.YZ`).
+6. Copy `build/addon-map.json` to `docs/addons/`. If an add-on in `docs/addons/` was rebuilt: its file there, its `NAME.json` in
+   `addons/registry/` and its SHA-256 in its guide.
+7. Commit and tag (`git tag -a vX.YZ`).
 
 Never commit `sp404sx_up.bin` files (stock or built): they are Roland's code. `.gitignore` excludes them.
 

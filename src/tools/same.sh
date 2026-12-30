@@ -2,8 +2,10 @@
 # Restructure check: rebuild every supported build (the default build) and compare it with the baseline
 # recorded in docs/DEV_NOTES.md. Prints one line: "same", the builds that differ (with the hash they gave), or, while
 # a build has no confirmed baseline, "unconfirmed" with its hash.
-# The default build's baseline: release v2.42 = v2.42 test build C, confirmed on hardware by the owner 2026-12-23
-# ( release v2.41, cda27cfce5a5618b..., and v2.40, 961e76b0c24f4720..., before it; patterns while resampling test build B's, 3b98841d4c7c3751..., before it). build.py checks the fixed items, patch sites and audio bytes against
+# The default build's baseline: release v2.50 = v2.50 test build C, confirmed on hardware by the owner 2026-12-30
+# (before it: v2.42 7f3eb2654bf3ea71..., v2.41 cda27cfce5a5618b..., v2.40 961e76b0c24f4720..., the add-on host's test build B
+# 691b3fcfcfa381fc..., patterns while resampling test build B 3b98841d4c7c3751...). build.py checks the fixed items, patch
+# sites and audio bytes against
 # src/tools/baseline.json.
 # usage: sh src/tools/same.sh        (SH cross toolchain on PATH, or SH_PREFIX=<its bin directory>;
 #                                     Roland's official file in official/sp404sx_up.bin)
@@ -24,8 +26,7 @@ check() {
   elif [ "$got" != "$want" ]; then echo "$name ($got)" > "$T/$name.differ"
   else touch "$T/$name.same"; fi
 }
-# (v2.50, with the add-on host: no baseline until the hardware OK; v2.42 was 7f3eb2654bf3ea71..., the host's test build B 691b3fcfcfa381fc...)
-check default "" &
+check default c14d85b608fa9d8f64a9ee21f8ed4e074681baf1a939df9f24641db99e54f8ee &
 wait
 [ "$(ls "$T" | grep -cE '[.](same|differ|unconfirmed)$')" = 1 ] || { echo "differ: a check gave no result"; exit 1; }
 differ=$(cd "$T" && cat -- *.differ 2>/dev/null | sed 's/^/ /'); unconfirmed=$(cd "$T" && cat -- *.unconfirmed 2>/dev/null | sed 's/^/ /')

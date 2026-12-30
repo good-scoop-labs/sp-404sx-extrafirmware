@@ -1,12 +1,15 @@
 # NORM: normalize a pad (add-on)
 
+**Download: [`NORM.BIN`](https://good-scoop-labs.github.io/sp-404sx-extrafirmware/addons/NORM.BIN)** (SHA-256
+`87fcde46fefc148bccbeba8e64376064a7efef9c12f4f37f518476ed3c1c3240`). It needs EXTRAfirmware v2.50 or later.
+
 It shows how much louder a sample could get, and makes it that loud: the pad itself, or a copy on a free pad.
 
 **Replacing a pad can't be undone. Keep a backup of your card, and don't switch the unit off or take the card out while the dots
 blink** (what to do if it happens: below).
 
 ## Measure
-1. Copy `NORM.BIN` into the folder `EXTRA` at the top of the card, and switch the unit on.
+1. Make a folder `EXTRA` in the root of the card, copy `NORM.BIN` into it, and switch the unit on with that card.
 2. Play a pad, then press **SHIFT + RESAMPLE**. RESAMPLE blinks and the display counts from 0 to 99 while it reads the sample.
    The pads are silent meanwhile; what already sounds goes on.
 3. RESAMPLE stays lit and the display shows the result, `G 6` for 6 dB. The pads play again. REC and the free pads of the bank blink.
@@ -48,14 +51,15 @@ SHIFT + RESAMPLE closes NORM, except while the dots blink.
 
 ## If the power went off, or the card came out, while the dots blinked
 The pad can be empty then. The old sample is still on the card, as a file ending in `.TMP`. **Don't record or import onto that
-pad first: that deletes the file.** With the card in a computer:
-1. `python3 addons/norm/rescue.py /Volumes/CARD` writes the old sample as an ordinary WAV, `rescued_A7.wav` for pad A7, into the
-   folder you are in. It only reads the card.
+pad first: that deletes the file.** With the card in a computer that has Python 3 (nothing else to install):
+1. Download [rescue.py](https://github.com/good-scoop-labs/sp-404sx-extrafirmware/blob/main/addons/norm/rescue.py)
+   ("Download raw file"). `python3 rescue.py /Volumes/CARD` (your card's path; on Windows e.g. `python rescue.py E:\`)
+   writes the old sample as an ordinary WAV, `rescued_A7.wav` for pad A7, into the folder you are in. It only reads the card.
 2. Copy that file into `ROLAND/IMPORT` on the card, and import it onto the pad on the unit. Every sample is as it was; set the pad's
    settings again.
 
 ## Check it on a computer
-These only read the card:
+For this you need the repository (or `addons/norm/check.py` from it) and Python 3. These only read the card:
 - `python3 addons/norm/check.py /Volumes/CARD` prints what NORM should show for every pad.
 - `python3 addons/norm/check.py /Volumes/CARD A1 BACKUP` compares pad A1, replaced, with A1 in your backup: `BACKUP` is the folder that
   has the backup's `ROLAND` folder in it. Every sample and the settings.
