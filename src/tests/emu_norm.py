@@ -177,13 +177,16 @@ S = {
     'none: same pad, full while Roland imports': (START + same('7', 'G12') + shown('FUL') + shown('G12') + tap(CANCEL) + DARK + save('after'), [], ['after'], (), (128, 110)),
     'none: same pad, card pulled while it writes': (START + same('7', 'G12') + wait('100ms') + [('remove_card', True)] + shown('EJC', '3s') + tap(CANCEL, CANCEL, CANCEL) +
                                                     [('insert_card', 'removed')] + CYCLE + save('left') + norm('2', 'G 6') + tap(CANCEL) + save('after'), [], ['after'], TEMPS),
+    # Roland's own import of a sample of the same length over a POL bank's source: the notes play the new one to its end
+    'import: over a POL source': (keys(1023) + wait('2s') + play('1', 'first') + START + shift('3') + tap('1', REC) + CLOSED + play('1', 'now') + wait('2s') + play('1', 'later') + END,
+                                  [('C1', None)], [], ()),
     'control, an import of Roland': (START + shift('3') + tap('5', REC) + CLOSED + END, [('A5', None)], [], ()),
 }
 
 
 def toml(d, name, steps, names):
     q = json.dumps
-    out = [f'name = {q(name)}', SND, TONE if name.startswith('control') else '', '[build_files]'] + [f'{q(k)} = {q(v)}' for k, v in names.items()]
+    out = [f'name = {q(name)}', SND, TONE if name.startswith('control') else TONE.replace('half', 'soft') if name.startswith('import') else '', '[build_files]'] + [f'{q(k)} = {q(v)}' for k, v in names.items()]
     for s in READY + steps:
         k, v = ('save_card', os.path.join(d, s[1] + '.img')) if s[0] == 'save' else ('save_audio', os.path.join(d, s[1] + '.pcm')) if s[0] == 'hear' else s[:2]
         out += ['[[step]]', f'{k} = {q(v)}'] + ([f'to = {s[2]}' if k == 'turn' else f'within = {q(s[2])}'] if len(s) == 3 else [])

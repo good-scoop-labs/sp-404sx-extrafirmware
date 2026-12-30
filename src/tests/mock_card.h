@@ -46,7 +46,8 @@ static int cr(const char *p) { if (cr_fail && !strcmp(p, cr_fail)) return -1; in
 static int op(const char *p, int m) { for (int i = 0; i < 8; i++) if (!strcmp(fname[i], p) && flen[i]) { fpos[i] = 0; return i; } return -1; }
 /* a sample file (handle H(pad)): byte o is fbyte(pad, o); one file position per file (its buffers share the handle) */
 static unsigned hpos[120]; static int creads, rd_fail;
-static unsigned char fbyte(int pad, unsigned o) { return (unsigned char)(o * 7 + (o >> 11) + pad * 13); }
+static unsigned char fnew[120];                          /* another sample in the pad's file (an import over it) */
+static unsigned char fbyte(int pad, unsigned o) { return (unsigned char)(o * 7 + (o >> 11) + pad * 13 + fnew[pad]); }
 static int tseek(int f, int off, int a, int w) { if (f < 1000 || f >= 1120) abort(); hpos[f - 1000] = (unsigned)off; return 0; }
 #define R_SEEK tseek
 #define R_MEMCPY memcpy

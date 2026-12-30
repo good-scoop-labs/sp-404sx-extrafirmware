@@ -357,7 +357,7 @@ NOINLINE int chop_cmd(unsigned char *ev, cmdfn orig) {
    slice's pad that entry is the hidden pad's: not reset. The slice just stays unloaded. */
 typedef void (*padfn)(int pad);
 NOINLINE void chop_reset(int pad, padfn orig) {
-    if (chop_st.guard || chop_slot(pad) >= 0 || pol_kept(pad)) return;     /* (a POL bank's cache pads too) */
+    if (chop_st.guard || chop_slot(pad) >= 0 || pol_closed(pad)) return;   /* (a POL bank's cache pads too) */
     orig(pad);
 }
 /* A slice's pad, or with src the source's pad of a chopped bank. */

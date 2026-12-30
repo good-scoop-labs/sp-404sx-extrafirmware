@@ -900,7 +900,7 @@ PLACEMENT = (
     ('.chru', 'chru', ('.text.chrstubs', 'chop_plan')),
     ('.chrv', 'chrv', ('chr_release', 'chop_erase', 'pan_channels')),
     ('.chrx', 'chrx', ('chr_check', 'chop_confirm', 'chop_count', 'pan_led')),
-    ('.chry', 'chry', ('chr_request', 'chr_page_refresh', 'pol_kept', '.rodata.st')),
+    ('.chry', 'chry', ('chr_request', 'chr_page_refresh', 'pol_closed', '.rodata.st')),
     ('.chrw', 'chrw', ('chop_tick', 'chr_rseek', 'chop_reset')),
     ('.chrg', 'chrg', ('.rodata.chr', A4, '.mutedata')),
     ('.mutea', 'mutea', ('pan_event', 'st_tick')),

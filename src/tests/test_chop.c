@@ -32,6 +32,7 @@ static unsigned char hsnap[12][90684];
 static void pol_cache_tests(void);
 static void pol_serve_tests(void);
 static void pol_reverse_tests(void);
+static void pol_newfile_tests(void);
 /* bank C chromatic with source pad src (its fingerprint, else chromatic mode's tick turns it off), mode (8: POL) */
 static void chrb(int src, int mode) { chr_tab.b[2].src = src + 1; chr_tab.b[2].ch = 5; chr_tab.b[2].mode = mode; chr_tab.b[2].fp = pad_fp(src); chr_st.dirty = 1; }
 
@@ -495,6 +496,7 @@ int main(void) {
   pol_cache_tests();
   pol_serve_tests();
   pol_reverse_tests();
+  pol_newfile_tests();
   printf("%d failures\n", fails);
   return fails != 0;
 }
@@ -738,4 +740,41 @@ static void pol_reverse_tests(void) {
   padinfo[24 * 32 + 20] = 1; memcpy(snap, padinfo, sizeof snap); chrb(24, 10); work(30);
   CHECK(pol_c[B].first == 0 && cache_ok(B, 24, 8), "a reverse source with 8 pieces: all 8 cached (first 0)");
   padinfo[24 * 32 + 20] = 0; memcpy(snap, padinfo, sizeof snap);
+}
+
+static void no_reset(int pad) { (void)pad; }
+/* Another sample of the same length in pad p's file (an import over it): Roland closes the buffer, writes the file and the
+   entry, loads the pad again. Same handle number, same head end, same piece count: only the bytes differ. */
+static void import_over(int p) {
+  int r = resets[p];
+  roland_close(p); memcpy(padinfo, snap, sizeof snap); resets[p] = r; fnew[p] += 91; r_loadpad(heads[p], p);
+}
+/* v2.50: the source replaced by a sample of the same length (bank B POL, its cache full) */
+static void pol_newfile_tests(void) {
+  const int B = 2, S = 26;                               /* bank C, source pad 3: 61 card pieces */
+  unsigned base;
+  int c0, h0, ok;
+  new_card(); queued = 0; chrb(S, 10); work(30);
+  base = *(unsigned *)(heads[S] + 90144); h0 = hnd(S);
+  CHECK(cache_ok(B, S, 33), "(the cache full, to replace the source)");
+  import_over(S);
+  CHECK(hnd(S) == h0 && *(unsigned *)(heads[S] + 90144) == base && pol_c[B].cnt == *(unsigned *)(heads[S] + 90164) && pol_c[B].taken,
+        "import of a sample of the same length over the source: same handle, head end and piece count");
+  c0 = creads; CHECK(fread_k(S, 2, base, hnd(S)) == 24576 && got_is(S, base + 2 * 24576) && creads == c0 + 1, "  a note before the next step: the new sample, from the card");
+  tick(); run_cmds(); CHECK(pol_c[B].n == 3 && cache_ok(B, S, 3), "  the cache starts over");
+  work(12); CHECK(cache_ok(B, S, 33), "  and holds the new sample's bytes");
+  c0 = creads; ok = 1; for (int k = 0; k < 33; k++) ok &= fread_k(S, k, base, hnd(S)) == 24576 && got_is(S, base + k * 24576);
+  CHECK(ok && creads == c0, "  its notes play them from RAM again");
+  { int p0 = posts; work(5); CHECK(posts == p0, "  then nothing more is posted"); }
+  tick(); import_over(S); tick(); run_cmds(); import_over(S); work(14); CHECK(cache_ok(B, S, 33), "  replaced again while the cache fills: the last sample's bytes");
+  chop_reset(27, no_reset); CHECK(pol_c[B].n == 33 && pol_c[B].fd == hnd(S), "  Roland's close of one of the 11 pads: the cache stays");
+  import_over(60); CHECK(pol_c[B].n == 33 && pol_c[B].fd == hnd(S), "  an import over another bank's pad: the cache stays");
+  rd_fail = 2; import_over(S); work(5); CHECK(pol_c[B].lim == 1, "  (a card read failing: 1 piece)");
+  import_over(S); work(14); CHECK(cache_ok(B, S, 33), "  the next sample is cached whole again");
+  { unsigned char *e = (unsigned char *)padinfo + S * 32; e[20] = 1; memcpy(snap, padinfo, sizeof snap); work(14);
+    CHECK(pol_c[B].first == 28 && cache_ok(B, S, 33), "  (REVERSE: its last 33 pieces)");
+    import_over(S); work(14); CHECK(pol_c[B].first == 28 && cache_ok(B, S, 33), "  replaced with REVERSE on: the new sample's last 33");
+    e[20] = 0; memcpy(snap, padinfo, sizeof snap); work(14); CHECK(cache_ok(B, S, 33), "  (off again)"); }
+  heads[S][90168] = 200; { struct pcache t[10]; memcpy(t, pol_c, sizeof t); chop_reset(200, no_reset); CHECK(!memcmp(t, pol_c, sizeof t), "  a buffer without a pad's number (200): no cache touched"); } heads[S][90168] = (unsigned char)S;
+  CHECK(handles_ok() && table_same() && no_resets(), "  handles and Roland's table in order");
 }

@@ -71,12 +71,17 @@ NOINLINE unsigned char *pol_piece(int b, int k) {
     unsigned char *h = HEADBUF(b * 12 + j + (j >= pol_c[b].src - 1 - b * 12));
     return *(const int *)(h + HB_FILE) >= 0 ? 0 : h + pol_off[k - 3 * j];
 }
-/* One of a POL bank's 11 pads whose buffers hold its cache. */
-NOINLINE static int pol_kept(int pad) {
-    const struct pcache *c;
+/* Roland closed a pad's head buffer (chop_reset). 1: one of a POL bank's 11 pads whose buffers hold its cache. Else
+   the pad may be a cache's source, and its file may hold another sample when it is loaded again, with the same handle,
+   head end and piece count (an import of the same length): the cache is of no handle now, so it serves no note and the
+   next step starts it over. */
+NOINLINE static int pol_closed(int pad) {
+    struct pcache *c;
     if ((unsigned)pad >= 120) return 0;
     c = &pol_c[chr_bankof(pad)];
-    return c->taken && pad + 1 != c->src;
+    if (c->taken && pad + 1 != c->src) return 1;
+    c->fd = -1;
+    return 0;
 }
 /* take: the bank's pads but the source's (src = pad + 1) unloaded for the cache; else unloaded and queued for loading
    (given back; an unloaded one only queued). Nothing cached yet either way. */

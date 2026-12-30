@@ -3852,8 +3852,8 @@ asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C
 - **POL cache (found in the emulator, bit by bit):** pol_step starts a bank's cache over only when the source's handle, head end or piece count
   changes. After an import of the same length all three can be the same: notes had the new audio for the first 0.37 s (the head) and the
   old after it. NORM moves the start point 4 KB on for 0.6 s, then back (one frame isn't seen: the card position is rounded).
-  **A plain Roland import of a sample of the same length over a POL source must have the same fault, in v2.40 .. v2.42 too:** not
-  fixed (firmware; pol_drop at the end of an import would do it), not tried.
+  A plain Roland import of a sample of the same length over a POL source has the same fault, in v2.40 .. v2.42 too: reproduced and
+  fixed for v2.50 (next section). NORM keeps its way round, for firmware without the fix.
 - **Tempo:** setting start or end makes Roland load the pad again (event 256), and that estimates both BPMs anew. So the tempo is set last, 0.6 s after
   the last start point; for a copy too.
 - **Chop mode:** a slice shows `---`. The chopped sample's own pad, above its slices, could be measured: it isn't replaced (the slices hold the old
@@ -3881,3 +3881,29 @@ asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C
 
 ### N3 on hardware (owner, 2026-12-30)
 "The normalization works." The checklist's items were not reported one by one. NORM is complete; next: phase 4 (release), on the owner's OK.
+
+## v2.50, part 1: the POL cache after an import (2026-12-30, branch release-v250; test build A; not run on hardware yet)
+- **Fault (v2.40 .. v2.42):** a sample of the same length imported over a POL bank's source: its notes play the new audio for 0.37 s, then the
+  old one, until the cache starts over for another reason. Reproduced in the emulator with Roland's own import (emu_norm.py, `import: over a
+  POL source`): v2.42 and build B fail.
+- **Fix:** Roland's close of a head buffer (0x0C08A880) calls the entry reset exactly once, with the pad, on either way through it, and so
+  chop_reset (reset_stub). Import, copy, exchange, delete and a load of the pad close its buffer first. pol_kept, which chop_reset asks last, is
+  now pol_closed: for a pad that isn't one of the 11 kept ones it sets its bank's cache handle to -1. So pol_serve serves nothing from it at
+  once, and the next pol_step starts it over. (The handle, not n = 0: a limit left by a failed read must go too.)
+- **Space:** +12 B. Free: default 1,408 B, ADDON=1 460 B in 42 pieces + 28 B in gaps. No REQUESTS / HOMES change; pinned items, sites and audio
+  as in the baseline.
+- **Compared:** only pol_closed's code differs from v2.42 / build B (objects without addresses); 159 bytes of the unpacked image, at the same 5
+  places in both builds.
+- **Tests:** pol_newfile_tests in test_chop.c (9 of its checks fail without the fix); 7 of 7 deliberate faults caught; all host tests; ADDON=1: 34
+  sessions of emu_norm.py, 14 of emu_addon.py; default build: the import session.
+- **SHA-256:** default 78c69c9917a2c6bcd0bb5e4fed54c10d7a33c2115592099d2202642385bda5d4, ADDON=1
+  8f80f1578984abb33fbb69a522de3d62aa8cce999e1e7c4f0172e90d61b10db6 (test build A). same.sh says `differ` until the hardware OK.
+- **Found, not fixed: the same in chop mode.** A sample of the same length imported over a chopped bank's source (tried: pad 9, above its
+  slices): the slices play the old sample until the unit is switched off and on, and the source's own pad is almost silent; after
+  switching on the slices play the new one. The card is in order (no lost clusters). The tick unchops only when pad_fp (length, channels, format) changes.
+
+### Hardware checklist (out/v250-test-A/sp404sx_up.bin: build B + the fix)
+1. A long sample as the source of a `POL` bank; hold a note to the end. Import another sample of exactly the same length over it: a held
+   note plays the new one to its end, also a chord, also with REVERSE.
+2. As before: `POL` / `MON`, long chords at a high pitch without dropouts, start / end edits of the source, copy / exchange with a pad of the bank.
+3. A chopped bank, a pattern with chromatic notes, NORM.
