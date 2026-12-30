@@ -1,32 +1,35 @@
-/* NORM.BIN: normalize the last pad played. Step N2: a louder copy on a free pad; the pad itself is only ever read.
+/* NORM.BIN: normalize the last pad played: the pad itself, or a louder copy on a free pad.
    Play a pad, SHIFT + RESAMPLE: 0 .. 99 while it reads the sample between its start and end points (RESAMPLE blinks, the
-   pads are silent), then the gain it could get in whole dB, G 6 (RESAMPLE steady, the pads play), and the bank's free pads
-   blink. A free pad: A 5, REC blinks. REC: 0 .. 99 while the louder copy is written to /ROLAND/IMPORT/XNORM.WAV or .AIF, then
-   Roland's own import puts it on the pad and deletes that file; the pad gets the source's settings. CANCEL steps back.
+   pads are silent), then the gain it could get in whole dB, G 6 (RESAMPLE steady, the pads play); REC and the bank's free pads
+   blink. REC: rEP, this pad; or a free pad: A 5. REC: 0 .. 99 while the louder version is written to /ROLAND/IMPORT/XNORM.WAV or
+   .AIF, then Roland's own import puts it on the pad and deletes that file; the pad gets the source's settings. CANCEL steps back.
+   Until Roland's import the sample is only ever read.
 
    python3 sdk/addon_pack.py addons/norm/norm.c -o NORM.BIN          tests: test_norm.c; user's page: docs/NORM.md */
 #include "addon.h"
 #include "roland107.h"
 #include "norm_core.c"
 
-XAD_ADDON("NORM", 2, XAD_BTN_RESAMPLE, XAD_FOCUS | XAD_HOOK(H_TICK) | XAD_HOOK(H_MSG));
+XAD_ADDON("NORM", 3, XAD_BTN_RESAMPLE, XAD_FOCUS | XAD_HOOK(H_TICK) | XAD_HOOK(H_MSG));
 
 #define HEAD   512                                   /* a pad file's header; then 16-bit audio */
 #define PIECE  16384                                 /* read on the unit (SPEED.BIN): 3.5 .. 4.4 ms, 11 at worst */
 #define MS     24                                    /* R_CLOCK: 24 a ms */
+#define NUDGE  4096                                  /* bytes: whole frames, and more than the card position is rounded to */
 #define BUDGET (40 * MS)                             /* a tick works until this much time is gone */
 
 enum { MEASURE = 1, WRITE, REST };                   /* what the page asks the tick for (REST: clean up, nothing else) */
 enum { BUSY, DONE, FAILED };                         /* how far the tick is with it */
-enum { RESULT, CHOSEN, WRITING, IMPORTING };         /* what the page shows */
+enum { RESULT, CHOSEN, WRITING, IMPORTING, LOST, SETTLING };        /* what the page shows (LOST: no reply from the import) */
 
 /* The page's side (UI task) writes these. A job is a number: what the tick has found counts only while it is the job the
    page wants, so closing and opening again can't mix two samples up. */
 static volatile int theirs;                          /* our file is with Roland's import: the tick leaves it alone */
 static volatile int want, kind, pad, view;           /* want: 0 closed, else the job */
-static int jobs, dest;                               /* jobs so far; the pad the copy goes to */
+static int jobs, dest;                               /* jobs so far; the pad it goes to: the source itself, or a free one */
 static const char *note; static u32 note_at;         /* a text shown for a while, since when */
-static u32 import_at;                                /* when the import was asked for */
+static u32 import_at;                                /* when the import was asked for; then, when it was done */
+static int moved;                                    /* the start point stands elsewhere */
 static char destname[4];
 static unsigned char lit[12];                        /* the pads' lights as we have set them */
 
@@ -141,13 +144,19 @@ static int header(int bytes) {                       /* a plain one, into buf; i
     return hp - buf;
 }
 
-static void start_writing(void) {
+static int changed(void) {                           /* the source's entry isn't what was measured */
     const int *e = (const int *)PADPTR[pad];
-    int i, n, ok = 0;
+    int i;
+    for (i = 0; i < 8; i++) if (e[i] != src[i]) return 1;
+    return (const unsigned char *)e != PADINFO + pad * 32;
+}
+
+static void start_writing(void) {
+    int n, ok = 0;
     from = HEAD; to = HEAD + ((src[1] - HEAD) & -(2 * SRC_B(22)));     /* all of it, not only between the points */
     pos = from; spent = 0;
     progress();
-    for (i = 0; i < 8; i++) if (e[i] != src[i]) { failed("ERR"); return; }      /* not the sample that was measured */
+    if (changed()) { failed("ERR"); return; }      /* not the sample that was measured */
     gain = norm_gain(peak);
     if (!open_source(HEAD)) { failed(R_CARDOK() ? "ERR" : "EJC"); return; }
     n = header(to - from);
@@ -232,8 +241,13 @@ static int close(void) {
     return -1;
 }
 
-static const char *refuses(int p) {                  /* why no copy may go to pad p, or 0 */
-    return R_GET(P_PROTECT + R_DIV(p, 12), -1) ? "PRT" : R_HAS(p) ? "ERR" : 0;
+static int sliced(void) {                            /* pads of the source's bank play another pad's file (chop mode's slices do) */
+    int p = 12 * R_DIV(pad, 12), i;
+    for (i = 0; i < 12; i++, p++) if (PADPTR[p] && (const unsigned char *)PADPTR[p] != PADINFO + p * 32) return 1;
+    return 0;
+}
+static const char *refuses(int p) {                  /* why nothing may go to pad p, or 0 */
+    return R_GET(P_PROTECT + R_DIV(p, 12), -1) ? "PRT" : p == pad && sliced() ? "---" : (p == pad ? changed() : R_HAS(p)) ? "ERR" : 0;
 }
 
 /* The file is written: Roland's import, as its own page asks for it. */
@@ -253,6 +267,11 @@ static void import(void) {
 }
 static void import_ends(void) { R_DOTS_OFF(); R_LOOP_ON(); }
 
+static void tempo(void) {
+    R_PSET(P_ORIG, src[6], dest);
+    R_PSET(P_MOD, src[7], dest);
+    R_PSET(P_SYNC, SRC_B(23), dest);
+}
 static void settings(void) {                         /* the source's, for the copy (the import has set its own) */
     const int *e = (const int *)PADPTR[dest];
     if (e[1] == src[1]) { R_PSET(P_START, src[2] - HEAD, dest); R_PSET(P_END, src[3] - HEAD, dest); }     /* (it adds the header) */
@@ -261,38 +280,61 @@ static void settings(void) {                         /* the source's, for the co
     R_PSET(P_LOOP, SRC_B(18), dest);
     R_PSET(P_GATE, SRC_B(19), dest);
     R_PSET(P_REV, SRC_B(20), dest);
-    R_PSET(P_ORIG, src[6], dest);
-    R_PSET(P_MOD, src[7], dest);
-    R_PSET(P_SYNC, SRC_B(23), dest);
+    tempo();
 }
 
 static int message(const unsigned char *m) {
     int r = m[4];
-    if (view != IMPORTING || m[0] != 0xA4 || m[3] != (IS_WAV ? CMD_IMPWAV : CMD_IMPAIF) || (m[2] != 1 && m[2] != 2 && m[2] != 4)) return 0;
+    if ((view != IMPORTING && view != LOST) || m[0] != 0xA4 || m[3] != (IS_WAV ? CMD_IMPWAV : CMD_IMPAIF) || (m[2] != 1 && m[2] != 2 && m[2] != 4)) return 0;
     import_ends();
     theirs = 0;
     if (m[2] == 1) {
         settings();
-        R_PSET(P_CURPAD, dest, -1);
-        return close();                              /* (Roland's page does nothing with this message) */
+        /* The pad itself: it had a sample of the same length. Where the firmware keeps audio of a pad in memory (a POL bank's source) it
+           starts over only when it sees another file handle, start or length: so the start stands a little later for a moment. */
+        moved = dest == pad;
+        if (moved) R_PSET(P_START, src[2] - HEAD + NUDGE, dest);
+        view = SETTLING; import_at = R_CLOCK;
+        return 1;                                    /* (Roland's page does nothing with this message) */
     }
+    if (dest == pad && changed()) settings();        /* only its saving failed: the new sample is there */
     say(r == 4 ? "UNS" : r == 19 ? "EJC" : r == 20 ? "PRT" : "FUL");
-    view = CHOSEN;
-    job(REST);                                       /* our file goes */
-    return 1;
+    if (dest == pad) { view = RESULT; job(MEASURE); }        /* what the pad holds now: never the gain twice */
+    else { view = CHOSEN; job(REST); }
+    return 1;                                        /* (either job deletes our file) */
+}
+
+static void choose(int p) {
+    int b = R_DIV(p, 12);
+    dest = p; view = CHOSEN;
+    put(destname, 'A' + b, p - 12 * b + 1);
+}
+
+/* A start or end point that is set makes Roland load the pad again, and that estimates the tempo anew: so the tempo comes last,
+   when that is over. now: no time left (the page goes). */
+static int settle(int now) {
+    if (!now && R_CLOCK - import_at <= 600 * MS) return 1;             /* (our firmware looks every 100 ms) */
+    if (moved) {                                     /* the start point as it was */
+        R_PSET(P_START, src[2] - HEAD, dest);
+        moved = 0; import_at = R_CLOCK;
+        if (!now) return 1;
+    }
+    tempo();
+    R_PSET(P_CURPAD, dest, -1);
+    return close();
 }
 
 static int button(int id) {                          /* a press. < 0: done */
     int p;
-    if (view == IMPORTING) return 1;                 /* Roland's job can't be stopped */
+    if (view == IMPORTING || view == SETTLING) return 1;      /* Roland's job can't be stopped */
     if (id == BTN_CANCEL) {
         note = 0;
-        if (view == RESULT) return close();
+        if (view == RESULT || view == LOST) return close();
         if (view == WRITING) { view = CHOSEN; job(REST); }
         else view = RESULT;
         return 1;
     }
-    if (view == WRITING || !measured() || R_HELD(BTN_SHIFT)) return 1;
+    if (view >= WRITING || !measured() || R_HELD(BTN_SHIFT)) return 1;
     if (id >= BTN_BANK && id < BTN_BANK + 5) {
         lights(0);                                   /* (the lights are the next bank's from here) */
         view = RESULT; note = 0;
@@ -303,9 +345,12 @@ static int button(int id) {                          /* a press. < 0: done */
         if (R_HAS(p)) return 1;                      /* it has a sample: it plays, it can't be chosen */
         note = 0;
         if (refuses(p)) { say("PRT"); return 1; }
-        dest = p;
-        put(destname, 'A' + R_GET(P_BANK, 0), id);
-        view = CHOSEN;
+        choose(p);
+    } else if (id == BTN_REC && view == RESULT && gain_db > 0) {       /* this pad: asked first */
+        const char *no = refuses(pad);
+        if (no) { say(no); return 1; }
+        note = 0;
+        choose(pad);
     } else if (id == BTN_REC && view == CHOSEN) {
         const char *no = R_PTNRUNS(0, 0) ? "PTN" : refuses(dest);
         if (no) { say(no); return 1; }
@@ -317,21 +362,23 @@ static int button(int id) {                          /* a press. < 0: done */
     return 1;
 }
 
-static void draw(void) {
+static int draw(void) {
     static char g[4];
     int mine = run == want, s = mine ? state : BUSY;
+    if (view == SETTLING && settle(0) < 0) return -1;
     if (view == WRITING && s == DONE) import();
     else if (view == WRITING && s == FAILED) { say(text); view = CHOSEN; }
     else if (view == IMPORTING && R_CLOCK - import_at > 30000 * MS + 8 * spent) {       /* no reply: longer than it can take */
-        import_ends(); say("ERR"); view = CHOSEN;
+        import_ends(); view = LOST;                  /* it can only be closed; a late reply is still taken */
     }
     if (note && R_CLOCK - note_at > 1500 * MS) note = 0;
     if (gain_db >= 0) put(g, 'G', gain_db);
-    R_SHOWS(note ? note : view == CHOSEN || view == IMPORTING ? destname : view == RESULT && measured() && gain_db >= 0 ? g :
+    R_SHOWS(view == LOST ? "ERR" : note ? note : view == CHOSEN && dest == pad ? "REP" : view == CHOSEN || view == IMPORTING || view == SETTLING ? destname : view == RESULT && measured() && gain_db >= 0 ? g :
             mine && text ? text : "  0", 1);
     R_LED(LED_RSM, view < WRITING && measured() ? 1 : 2);
-    R_LED(LED_REC, view == CHOSEN ? 2 : view == RESULT ? 0 : 1);
+    R_LED(LED_REC, view == CHOSEN || (view == RESULT && measured() && gain_db > 0 && !sliced()) ? 2 : view >= WRITING && view != LOST);
     lights(1);
+    return 1;
 }
 
 int addon_main(int hook, long a, long b) {
@@ -349,7 +396,7 @@ int addon_main(int hook, long a, long b) {
         const struct event *e = (const struct event *)b;
         return e->type == 0 && e->val ? button(e->id) : 1;
     }
-    case H_REFRESH: draw(); return 1;
+    case H_REFRESH: return draw();
     case H_PAD: return view >= WRITING || !measured();      /* silent while it works */
     case H_MSG: return message((const unsigned char *)b);
     case H_CLOSE:
@@ -357,7 +404,7 @@ int addon_main(int hook, long a, long b) {
             if (a) return 1;                         /* busy */
             import_ends();
         }
-        return close();
+        return view == SETTLING ? settle(1) : close();
     }
     return 0;
 }

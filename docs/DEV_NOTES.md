@@ -3841,3 +3841,40 @@ asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C
 
 ### N2 on hardware (owner, 2026-12-29)
 "It works." The checklist's items were not reported one by one. Next: N3 (the same pad), on the owner's OK.
+
+## NORM: part 4, step N3, the same pad (2026-12-30, branch addon-norm; no firmware change; not run on hardware yet)
+- **How:** REC at the result asks `rEP`, REC again replaces: N2's writing and import with the pad itself as the destination. Until Roland's
+  import the sample is only read. Right before it: the entry must be what was measured, the bank unprotected and not sliced.
+- **A failed import:** Roland's job has put the old sample back. If only its PAD_INFO save failed, the louder one is there: NORM sets the
+  settings and measures again, so the gain is never applied twice.
+- **No reply** (30 s + 8 x the writing time): `Err`, it can only be closed; a late reply is still taken. Seen in the emulator with the card pulled at some moments
+  of the import; at others Roland replies "full".
+- **POL cache (found in the emulator, bit by bit):** pol_step starts a bank's cache over only when the source's handle, head end or piece count
+  changes. After an import of the same length all three can be the same: notes had the new audio for the first 0.37 s (the head) and the
+  old after it. NORM moves the start point 4 KB on for 0.6 s, then back (one frame isn't seen: the card position is rounded).
+  **A plain Roland import of a sample of the same length over a POL source must have the same fault, in v2.40 .. v2.42 too:** not
+  fixed (firmware; pol_drop at the end of an import would do it), not tried.
+- **Tempo:** setting start or end makes Roland load the pad again (event 256), and that estimates both BPMs anew. So the tempo is set last, 0.6 s after
+  the last start point; for a copy too.
+- **Chop mode:** a slice shows `---`. The chopped sample's own pad, above its slices, could be measured: it isn't replaced (the slices hold the old
+  audio), REC shows `---`; a copy is allowed. Told by Roland's data: a pad of the bank whose PADPTR isn't its own entry.
+- **Chromatic mode:** the current pad is the source, whichever key was played.
+- **Power off during the import:** pad file unfinished, the pad's entry empty after switching on, the old sample whole as
+  A00000nn.TMP; the next import or recording on that pad deletes it. A pad file from an AIFF has a WAV header but big-endian audio, so it can't
+  be imported again as it is: addons/norm/rescue.py writes an ordinary WAV from the .TMP (byte order by the smoother signal); imported again in
+  the emulator every sample is the same (WAV, AIFF, mono, stereo).
+- **Emulator:** the local patch has one more step, `save_audio = "file"`: what was played since `capture`, 16-bit stereo, little-endian. emu_norm.py compares it
+  with the pad's file on the card.
+- **Results:** 2,553 host checks; 32 of 33 deliberate faults caught (the 33rd is covered by the check for slices). On build B: the 33 sessions of
+  emu_norm.py and the 14 of emu_addon.py pass; all host tests pass; default build and build B unchanged.
+- **Not tried in the emulator:** a pattern that plays the replaced pad (the pattern file is compared, not heard).
+
+### Hardware checklist, N3 (out/addon-norm; build B; a fresh backup first, on the computer)
+1. One short sample that may be lost: SHIFT + RESAMPLE, REC (`rEP`), REC. Louder? `check.py CARD A1 BACKUP`. Go on only if it says it is right.
+2. CANCEL at `rEP`, and while it counts: the sample as before.
+3. The same pad again: `G 0`, REC does nothing.
+4. A pad with speed, pan, mute group, loop, reverse: all as before, also after switching off and on.
+5. AIFF, mono, a trimmed one, a long one (how long do the dots blink?).
+6. A long sample that is the source of a `POL` bank: hold notes to the end, no jump in level. The same in `MON`.
+7. A chopped bank: `---`. A pattern that uses the pad: plays, louder.
+8. A copy on a free pad still works.

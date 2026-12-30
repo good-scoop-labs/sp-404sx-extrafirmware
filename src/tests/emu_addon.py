@@ -67,7 +67,7 @@ A2 = "half"
 A3 = "aiff"
 A4 = "full"
 '''
-def norm(pad, shows): return [('tap', pad), ('wait', '300ms'), ('tap', pad), ('wait', '300ms')] + shift(RSM) + shown(shows, '20s') + [('expect_steady', RSM), ('expect_dark', 'REC')]
+def norm(pad, shows): return [('tap', pad), ('wait', '300ms'), ('tap', pad), ('wait', '300ms')] + shift(RSM) + shown(shows, '20s') + [('expect_steady', RSM), ('expect_dark' if shows == 'G 0' else 'expect_blinking', 'REC')]
 CANCEL = [('tap', 'CANCEL'), ('wait', '300ms'), ('expect_dark', RSM)]
 def same(pad, sound): return [('expect_sample', pad, None, sound)]
 # name: (the folder in /EXTRA or None, held at power-on, the steps after the play page is there, sounds and pads)

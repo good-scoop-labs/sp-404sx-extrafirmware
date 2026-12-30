@@ -1,8 +1,8 @@
-"""NORM's copy (addons/norm) in 404Next's emulator, with the whole card compared before and after. Needs the SH toolchain on
-PATH and an emulator with the step `save_card` and EMU_CARD_MB (a local patch, see DEV_NOTES).
+"""NORM (addons/norm) in 404Next's emulator, with the whole card compared before and after. Needs the SH toolchain on
+PATH and an emulator with the steps `save_card` and `save_audio`, and EMU_CARD_MB (a local patch, see DEV_NOTES).
 
 usage: python3 src/tests/emu_norm.py OUT EMULATOR FIRMWARE [--only PREFIX]      FIRMWARE: an ADDON=1 build"""
-import argparse, concurrent.futures, json, os, shutil, struct, subprocess, sys
+import argparse, array, concurrent.futures, json, os, shutil, struct, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..', '..')
 sys.path[:0] = [os.path.join(ROOT, 'sdk'), os.path.join(ROOT, 'src', 'tools'), os.path.join(ROOT, 'addons', 'norm')]
@@ -61,6 +61,12 @@ def smpl(files, t): return f'{SMPL}{t[0]}00000{int(t[1:]):02d}.{"WAV" if entry(f
 def differences(a, b, new=()):
     """What changed between two cards, apart from the pads in `new`."""
     mine, pads = [smpl(b, t) for t in new], [pad(t) for t in new]
+    a = dict(a)
+    for n, at, step in (('VARISPD.BIN', 5, 2), ('MUTEGRP.BIN', 124, 1), ('PAN.BIN', 124, 1)):      # our files hold a fingerprint of each pad's sample
+        if SMPL + n in a and SMPL + n in b:
+            x = bytearray(a[SMPL + n])
+            for i in pads: x[at + step * i] = b[SMPL + n][at + step * i]
+            a[SMPL + n] = bytes(x)
     out = [f'{n}: {"gone" if n not in b else "new" if n not in a else "changed"}' for n in sorted(a.keys() | b.keys())
            if a.get(n) != b.get(n) and n not in (INFO, '/ROLAND/IMPORT/TONE.WAV') and n not in mine and
            # our firmware writes its speeds once a pad has a new sample, after a plain import too: all of them still 0
@@ -69,7 +75,22 @@ def differences(a, b, new=()):
     return out + [f'PAD_INFO: pad {i}' for i in range(len(x) // 32) if x[32 * i:32 * i + 32] != y[32 * i:32 * i + 32] and i not in pads]
 
 
-# ---- the sessions: steps as in emu_addon.py; ('save', NAME) writes the card as it is then
+def plays(files, t, pcm):
+    """What is wrong with what was heard (16-bit stereo) against the pad's file, from its frame 500 on; None: nothing."""
+    e, heard = entry(files, t), array.array('h', open(pcm, 'rb').read())
+    a = check.samples(e, files[smpl(files, t)], 512, struct.unpack('>I', e[4:8])[0])
+    if e[22] == 1: a = array.array('h', [x for x in a for _ in (0, 1)])
+    if e[20]: a = array.array('h', [x for i in range(len(a) - 2, -1, -2) for x in a[i:i + 2]])            # (REVERSE)
+    want = array.array('h', [(x * 127 >> 10) * 8 for x in a])          # (level 127, as the emulator's expect_plays has it)
+    at = heard.tobytes().find(want[1000:1200].tobytes())
+    if at < 0: return 'its start is not heard'
+    at = at // 2 - 1000
+    n = min(len(want) - 2000, len(heard) - at)
+    bad = next((i for i in range(1000, n) if heard[at + i] != want[i]), None)
+    return f'wrong after {bad // 2 / 44100:.2f} s: {heard[at + bad]}, not {want[bad]}' if bad else None if n > 88200 * .4 else 'too short'
+
+
+# ---- the sessions: steps as in emu_addon.py; ('save', NAME) writes the card as it is then, ('hear', NAME) what was played since `capture`
 def wait(t): return [('wait', t)]
 def tap(*b): return [x for k in b for x in (('tap', k), ('wait', '200ms'))]
 def shift(b): return [('hold', 'FUNC'), ('tap', b), ('release', 'FUNC')]
@@ -83,7 +104,10 @@ GO = [('tap', REC)]
 CLOSED = [('until_empty', '/ROLAND/IMPORT', '60s')] + wait('2s') + DARK
 END = save('after') + CYCLE + save('cycled')
 START = save('before')
-def norm(p, shows): return tap(p, p) + shift(RSM) + shown(shows) + [('expect_steady', RSM), ('expect_dark', REC)]
+def norm(p, shows): return tap(p, p) + shift(RSM) + shown(shows) + [('expect_steady', RSM), ('expect_dark' if shows == 'G 0' else 'expect_blinking', REC)]
+def same(p, shows): return norm(p, shows) + GO + shown('rEP') + [('expect_blinking', REC)] + GO
+def play(p, n, t='4500ms'): return [('capture', True), ('hold', p), ('wait', t), ('release', p), ('hear', n), ('wait', '300ms')]
+def turn(k, to): return [('turn', k, 512), ('wait', '100ms'), ('turn', k, to), ('wait', '300ms')]
 def choose(p, shows): return tap(p) + shown(shows) + [('expect_blinking', REC)]
 
 
@@ -93,11 +117,16 @@ def sounds(**k):
     return '\n'.join(out) + '\n'
 SND = sounds(soft=dict(tone=330.0, seconds=4.0, stereo=True), half=dict(tone=330.0, seconds=0.5, amplitude=16400),
              aiff=dict(tone=440.0, seconds=1.0, stereo=True, amplitude=16400, aiff=True), mono=dict(tone=500.0, seconds=0.7, amplitude=5000, aiff=True),
-             full=dict(tone=330.0, seconds=0.5, amplitude=32700), long=dict(tone=700.0, seconds=40.0, stereo=True, amplitude=8000)) + \
-      '[pads]\nA1 = "soft"\nA2 = "half"\nA3 = "aiff"\nA4 = "mono"\nA6 = "full"\nA7 = "long"\n'
+             full=dict(tone=330.0, seconds=0.5, amplitude=32700), long=dict(tone=700.0, seconds=40.0, stereo=True, amplitude=8000),
+             hiss=dict(noise=True, seconds=4.0, stereo=True)) + \
+      '[pads]\nA1 = "soft"\nA2 = "half"\nA3 = "aiff"\nA4 = "mono"\nA6 = "full"\nA7 = "long"\nC1 = "hiss"\nC9 = "hiss"\n'
 LONG = norm('7', 'G12') + choose('5', 'A 5') + GO
 PATTERN = tap('PATTERN SELECT', REC, '1') + GO + shown(' 1.1', '6s') + tap('2') + wait('500ms') + tap(CANCEL) + shown('Ptn', '3s') + wait('300ms') + \
     tap('1', 'PATTERN SELECT') + wait('300ms')                     # recorded; it plays, and we are back at the samples
+KEYS = tap('BANK C/H', '1') + shift('TIME/BPM')                   # the chromatic menu for pad C1
+def chop(p): return tap('BANK C/H', p) + shift('MARK') + turn('CTRL 2', 1023) + turn('CTRL 3', 100) + GO + wait('2s') + tap('MARK')
+def keys(to): return KEYS + turn('CTRL 2', to) + wait('1500ms') + tap('TIME/BPM')
+AGAIN = same('1', 'G24') + CLOSED
 TONE = '[files]\n"/ROLAND/IMPORT/TONE.WAV" = "half"'                # (for the control: what a plain import changes on the card)
 # name: (steps, [(copy, its source)], the saves that must equal "before", what may be on the card in "left", (the card's MB, how many are taken))
 S = {
@@ -117,14 +146,37 @@ S = {
     'none: power off while it writes': (START + LONG + wait('100ms') + CYCLE + save('left') + norm('2', 'G 6') + tap(CANCEL) + save('after'), [], ['after'], TEMPS),
     'none: the card is full': (START + LONG + shown('FUL') + shown('A 5') + tap(CANCEL, CANCEL) + DARK + save('after'), [], ['after'], (), (128, 115)),
     'none: full while Roland imports': (START + LONG + shown('FUL') + shown('A 5') + tap(CANCEL, CANCEL) + DARK + save('after'), [], ['after'], (), (128, 110)),
-    # (Roland's import leaves its unfinished file; the pad stays empty, and the next copy to it is right)
-    'copy: after the card was pulled while it imports': (START + LONG + shown('A 5') + wait('50ms') + [('remove_card', True)] + shown('FUL') + wait('2s') +
+    # (FUL, or no reply at all and Err after 30 s, by the moment. Roland's import leaves its unfinished file; the pad stays empty, and the next copy to it is right)
+    'copy: after the card was pulled while it imports': (START + LONG + shown('A 5') + wait('50ms') + [('remove_card', True)] + wait('45s') +
         tap(CANCEL, CANCEL, CANCEL) + [('insert_card', 'removed')] + CYCLE + save('left') + norm('2', 'G 6') + choose('5', 'A 5') + GO + CLOSED + END,
         [('A5', 'A2')], [], TEMPS + (SMPL + 'A0000005.WAV',)),
     'none: a pattern plays': (PATTERN + START + norm('2', 'G 6') + choose('5', 'A 5') + GO + shown('Ptn', '1s') + shown('A 5', '3s') + tap(CANCEL, CANCEL) + DARK + save('after'),
                               [], ['after'], ()),
     'copy: a protected bank says Prt': (tap('BANK B/G') + shift('REMAIN') + wait('300ms') + GO + wait('1s') + tap('BANK A/F') + START + norm('2', 'G 6') + tap('BANK B/G') +
                                         shown('Prt', '1s') + wait('2s') + tap('5') + shown('Prt', '1s') + tap('BANK C/H') + choose('5', 'C 5') + GO + CLOSED + END, [('C5', 'A2')], [], ()),
+    'same: WAV stereo, settings changed': (tap('1', 'LOOP', 'REVERSE', 'LO-FI') + START + AGAIN + END, [('A1', 'A1')], [], ()),
+    'same: WAV mono, twice': (START + same('2', 'G 6') + CLOSED + norm('2', 'G 0') + GO + wait('300ms') + shown('G 0') + tap(CANCEL) + END, [('A2', 'A2')], [], ()),
+    'same: AIFF stereo': (START + same('3', 'G 6') + CLOSED + END, [('A3', 'A3')], [], ()),
+    'same: AIFF mono': (START + same('4', 'G16') + CLOSED + END, [('A4', 'A4')], [], ()),
+    'same: 40 s': (START + same('7', 'G12') + CLOSED + END, [('A7', 'A7')], [], ()),
+    'same: speed, pan, mute group stay': (tap('1', 'TIME/BPM') + turn('CTRL 3', 700) + tap('TIME/BPM') + shift('START/END/LEVEL') + turn('CTRL 3', 300) + tap('START/END/LEVEL') +
+                                          shift('MARK') + turn('CTRL 1', 600) + tap('MARK') + START + AGAIN + END, [('A1', 'A1')], [], (), ),
+    'same: it plays, right away and later': (tap('BANK C/H') + START + AGAIN + play('1', 'now') + END + tap('BANK C/H') + play('1', 'cycled'), [('C1', 'C1')], [], ()),
+    'same: a chromatic source, MON': (keys(512) + START + AGAIN + play('1', 'now') + wait('1s') + play('1', 'later') + END, [('C1', 'C1')], [], ()),
+    'same: a chromatic source, POL': (keys(1023) + wait('2s') + play('1', 'first') + START + AGAIN + play('1', 'now') + wait('1s') + play('1', 'later') + END, [('C1', 'C1')], [], ()),
+    'same: a chromatic source, POL, REVERSE': (tap('BANK C/H', '1', 'REVERSE', 'BANK C/H') + keys(1023) + wait('2s') + play('1', 'first') + START + AGAIN + play('1', 'now') + wait('1s') + play('1', 'later') +
+                                              END, [('C1', 'C1')], [], ()),
+    # chop mode: a slice's pad has no file of its own; the chopped sample itself, on a pad above its slices, may only be copied
+    'none: a slice': (chop('1') + START + tap('1') + shift(RSM) + shown('---') + [('expect_dark', REC)] + GO + tap(CANCEL) + save('after'), [], ['after'], ()),
+    'same: while another bank is chopped': (chop('9') + tap('BANK A/F') + START + AGAIN + END, [('A1', 'A1')], [], ()),
+    'copy: a chopped quiet sample above its slices': (chop('9') + START + shift(RSM) + shown('G24') + [('expect_dark', REC)] + GO + shown('---') + shown('G24') + choose('12', 'C12') + GO + CLOSED + END,
+                                                      [('C12', 'C9')], [], ()),
+    'none: CANCEL at rEP, and while it writes': (START + norm('7', 'G12') + GO + shown('rEP') + tap(CANCEL) + shown('G12') + GO + shown('rEP') + GO + wait('60ms') + tap(CANCEL) +
+                                                 shown('rEP') + tap(CANCEL, CANCEL) + DARK + save('after'), [], ['after'], ()),
+    'none: same pad, the card is full': (START + same('7', 'G12') + shown('FUL') + shown('rEP') + tap(CANCEL, CANCEL) + DARK + save('after'), [], ['after'], (), (128, 115)),
+    'none: same pad, full while Roland imports': (START + same('7', 'G12') + shown('FUL') + shown('G12') + tap(CANCEL) + DARK + save('after'), [], ['after'], (), (128, 110)),
+    'none: same pad, card pulled while it writes': (START + same('7', 'G12') + wait('100ms') + [('remove_card', True)] + shown('EJC', '3s') + tap(CANCEL, CANCEL, CANCEL) +
+                                                    [('insert_card', 'removed')] + CYCLE + save('left') + norm('2', 'G 6') + tap(CANCEL) + save('after'), [], ['after'], TEMPS),
     'control, an import of Roland': (START + shift('3') + tap('5', REC) + CLOSED + END, [('A5', None)], [], ()),
 }
 
@@ -133,8 +185,8 @@ def toml(d, name, steps, names):
     q = json.dumps
     out = [f'name = {q(name)}', SND, TONE if name.startswith('control') else '', '[build_files]'] + [f'{q(k)} = {q(v)}' for k, v in names.items()]
     for s in READY + steps:
-        k, v = ('save_card', os.path.join(d, s[1] + '.img')) if s[0] == 'save' else s[:2]
-        out += ['[[step]]', f'{k} = {q(v)}'] + ([f'within = {q(s[2])}'] if len(s) == 3 else [])
+        k, v = ('save_card', os.path.join(d, s[1] + '.img')) if s[0] == 'save' else ('save_audio', os.path.join(d, s[1] + '.pcm')) if s[0] == 'hear' else s[:2]
+        out += ['[[step]]', f'{k} = {q(v)}'] + ([f'to = {s[2]}' if k == 'turn' else f'within = {q(s[2])}'] if len(s) == 3 else [])
     return '\n'.join(out) + '\n'
 
 
@@ -152,6 +204,9 @@ def judge(d, steps, copies, equal, left):
         b = cards[n]
         bad += [f'{n}: {x}' for x in differences(a, b, [c for c, _ in copies])]
         for c, s in copies if copies[0][1] else (): bad += [f'{n}: {c}: {x}' for x in check.copied(entry(a, s), a[smpl(a, s)], entry(b, c), b[smpl(b, c)])]
+    for n in [s[1] for s in steps if s[0] == 'hear']:
+        x = plays(cards['before' if n == 'first' else 'after'], copies[0][0], os.path.join(d, n + '.pcm'))
+        if x: bad.append(f'heard, {n}: {x}')
     return bad
 
 
