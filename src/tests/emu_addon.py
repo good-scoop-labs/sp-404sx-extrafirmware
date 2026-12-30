@@ -2,7 +2,7 @@
 command; not part of this repository). Needs the SH toolchain on PATH.
 
 usage: python3 src/tests/emu_addon.py OUT                          # only make the files, for the hardware checklist
-       python3 src/tests/emu_addon.py OUT --emu EMULATOR FIRMWARE  # and run the sessions on an ADDON=1 build
+       python3 src/tests/emu_addon.py OUT --emu EMULATOR FIRMWARE  # and run the sessions (v2.50 or later)
 OUT gets GOOD/ (EXAMPLE.BIN: SHIFT + RESAMPLE, EXSUB.BIN: SHIFT + SUB PAD), SAME/ (two with RESAMPLE), SPEED/ and NORM/ (addons/) and BROKEN/ (files
 the host must pass over, and one good one): each the content of a card's /EXTRA folder."""
 import argparse, concurrent.futures, json, os, shutil, struct, subprocess, sys

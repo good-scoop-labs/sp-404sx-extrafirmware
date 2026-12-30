@@ -46,7 +46,7 @@
 #include "feat/poly.c"
 #include "feat/diag.c"
 #ifdef ADDON
-#include "core/addon.c"          /* (ADDON=1 builds: docs/ADDONS.md) */
+#include "core/addon.c"          /* (every build but DIAG=1: docs/ADDONS.md) */
 #endif
 #include "core/tick.c"
 #include "feat/backup.c"

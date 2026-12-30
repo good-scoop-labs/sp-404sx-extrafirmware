@@ -1,7 +1,7 @@
 """NORM (addons/norm) in 404Next's emulator, with the whole card compared before and after. Needs the SH toolchain on
 PATH and an emulator with the steps `save_card` and `save_audio`, and EMU_CARD_MB (a local patch, see DEV_NOTES).
 
-usage: python3 src/tests/emu_norm.py OUT EMULATOR FIRMWARE [--only PREFIX]      FIRMWARE: an ADDON=1 build"""
+usage: python3 src/tests/emu_norm.py OUT EMULATOR FIRMWARE [--only PREFIX]      FIRMWARE: v2.50 or later"""
 import argparse, array, concurrent.futures, json, os, shutil, struct, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..', '..')

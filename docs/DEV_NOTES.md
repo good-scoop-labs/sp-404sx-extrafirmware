@@ -3938,3 +3938,20 @@ asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C
 3. Chop mode off, then import onto a pad that was a slice: works, also after switching off and on.
 4. Copy a slice to a free pad; exchange two ordinary pads (chop_xop was rearranged).
 5. An AIFF import, if there is one at hand.
+
+## v2.50, part 3: the release build (2026-12-30, branch release-v250; test build C; not run on hardware yet)
+- **Scope (owner, 2026-12-30):** NORM, the POL cache fix, the refused imports. Further ideas go to a later version.
+- **The add-on host is in every build but the diagnostics build** (build.py: ADDON = not DIAG; no ADDON=1 any more). run_tests.sh still runs the
+  tests without it too, for the diagnostics build. Version text 2.50; add-ons are told 250.
+- **Against v2.50's test build B: three bytes** of the unpacked image: 0x0C0F1143 and 0x0C0F115B (the digits), 0x0C0CE553 (the number for
+  add-ons). A hardware check of test build B holds for this one but for the version screen.
+- **NORM.BIN** packed against this build's map is the file confirmed on hardware (SHA-256 87fcde46...).
+- **baseline.json:** only the two digits changed. The new sites (0x0C088D20, 0x0C088D24, 0x0C12E068) and stub sections go in after the hardware OK, and
+  the hash into same.sh (it says `unconfirmed` until then).
+- **Checks:** all host tests; 45 sessions of emu_norm.py, 14 of emu_addon.py; the emulator's update gate: from 1.07 and back, from v2.42 and back.
+- **SHA-256:** c14d85b608fa9d8f64a9ee21f8ed4e074681baf1a939df9f24641db99e54f8ee (test build C).
+
+### Hardware checklist, part 3 (out/v250-test-C)
+1. Test build B's checks, on B or on this one (parts 1 and 2 above).
+2. This one: hold MARK while switching on: `2.50`. Pads play. With /EXTRA/NORM.BIN on the card: SHIFT + RESAMPLE opens NORM, CANCEL closes it.
+3. Without the EXTRA folder: as v2.42.

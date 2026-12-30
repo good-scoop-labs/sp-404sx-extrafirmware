@@ -19,7 +19,7 @@ Patches on top of stock 1.07 (addresses in the unpacked image, loaded at 0x0C080
   * CPageSmplEdit (TIME/BPM page): event vtable slot 0x0C12F414 -> ev_stub; 12-byte trampoline at 0x0C0CB5D4 ->
     disp_stub; light (0x0C0CBF0C) and refresh (0x0C0CC0E6) mode ranges extended to the CTRL 3 view
   * fill() slot of all 10 CSmplCharge vtables -> fill_fwd / fill_rev (wrapping Roland's 0x0C0914B8 / 0x0C0921FC)
-  * version screen text 1.07 -> 2.42 (0x0C0F1142, 0x0C0F115A, 0x0C0F116C)
+  * version screen text 1.07 -> 2.50 (0x0C0F1142, 0x0C0F115A, 0x0C0F116C)
   * PAD_INFO load pointer 0x0C093D78 and 100 ms auto-save pointer 0x0C0EF4E8 -> load_stub / tick_stub
   * chromatic mode: the note handler's play request literal 0x0C08948C -> req_stub, pad start pointer 0x0C093F44
     and pad release pointer 0x0C093F38 -> play_stub / rel_stub,
@@ -95,10 +95,10 @@ LED_RANGE, LED_RANGE_OLD, LED_RANGE_NEW = 0x0C0CBF0C, bytes.fromhex('e406 3346 8
 REFRESH_RANGE, REFRESH_OLD, REFRESH_NEW = 0x0C0CC0E6, bytes.fromhex('e402 73fb 3346 890e'), 0xE403
 # Version screen (hold MARK at power-on): Roland's text routine 0x0C0F112C turns the version number 107 into
 # digits by adding '0'. The number itself (0x0C0F1128, also read by the removed test pages) stays 107; only
-# the text changes: last digit 7 + 0x2B = '2', middle digit 0 + 0x34 = '4', first digit 1 + 0x31 = '2': 2.42.
+# the text changes: last digit 7 + 0x29 = '0', middle digit 0 + 0x35 = '5', first digit 1 + 0x31 = '2': 2.50.
 # (src/tools/make_patch_data.py reads the release back from these three instructions.)
-VERSION_TEXT = ((0x0C0F1142, 0x7030, 0x702B),   # add #48,r0 -> add #43,r0 (ones digit: '7' -> '2')
-                (0x0C0F115A, 0x7030, 0x7034),   # add #48,r0 -> add #52,r0 (tens digit: '0' -> '4')
+VERSION_TEXT = ((0x0C0F1142, 0x7030, 0x7029),   # add #48,r0 -> add #41,r0 (ones digit: '7' -> '0')
+                (0x0C0F115A, 0x7030, 0x7035),   # add #48,r0 -> add #53,r0 (tens digit: '0' -> '5')
                 (0x0C0F116C, 0x7030, 0x7031))   # add #48,r0 -> add #49,r0 (hundreds digit: '1' -> '2')
 # More test page methods with no literal pool used from outside, no branch in, one vtable pointer:
 # (section, start, end, vtable slot, the same page's `return 0` method). An area made of a page's consecutive
@@ -276,9 +276,8 @@ VT, VT_END = 0x0C12F6B0, 0x0C1303BC
 # Diagnostics build (DIAG=1): the recorder (feat/diag.c) and its counters; DIAG.BIN on the card (docs/DEV_NOTES.md
 # "Diagnostics"). Never a release. Its identity in the file: the commit, '+' when tracked files differ from it.
 DIAG = os.environ.get('DIAG', '') == '1'
-# The add-on host (docs/ADDONS.md): ADDON=1 in the environment. Without it: v2.41, to the byte.
-ADDON = os.environ.get('ADDON', '') == '1'
-if ADDON and DIAG: sys.exit('DIAG=1 and ADDON=1 together: the recorder and the add-on host do not both fit')
+# The add-on host (docs/ADDONS.md): in every build since v2.50 but the diagnostics build (it and the recorder do not both fit).
+ADDON = not DIAG
 def diag_id():
     root = os.path.join(HERE, '..', '..')
     try:
@@ -974,7 +973,7 @@ REQUESTS = {'chr_knob': 'dumptxt',               # (with chr_menu until chr_knob
             **dict.fromkeys(('mute_page_event', 'chop_pend', 'pan_event', 'vari_event', 'chr_open', 'pan_show', 'chr_used',
                              'chr_menu_ev', 'chr_padkey', 'chr_holdget', 'chr_page_refresh', 'mute_page_refresh',
                              'chr_off'), 'fxtab')}
-# With the host (ADDON=1) the space is too tight for the packer's search: where each function goes that has no place then,
+# With the add-on host the space is too tight for the packer's search: where each function goes that has no place then,
 # found offline and checked like every layout (it must be the linker's, to the byte).
 # '<item': into the gap before that fixed item, which keeps its address. A function named here that has a place gives it up.
 # (recstubs first: at its baseline address, the start of aa5f0.)
@@ -1712,7 +1711,6 @@ if __name__ == '__main__':
     print(f"free: {sum(e - s for s, e in info['free'])} B in {len(info['free'])} pieces; the largest: " +
           ', '.join(f'{e - s} B at {s:#x}' for s, e in big) + f"; gaps the anchors leave in sections: {GAPS} B")
     if DIAG: print('DIAGNOSTICS BUILD: not a release')
-    if ADDON: print('TEST BUILD with the add-on host (ADDON=1): not a release')
     if NEW_SITES: print('patch sites not in the baseline (new):', ' '.join(NEW_SITES))
     for it, n, old, to in MOVES:
         print(f'packer: {it} ({n} B) {"from " + old if old else "(not in PLACEMENT)"} -> {to}')

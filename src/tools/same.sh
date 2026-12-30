@@ -1,5 +1,5 @@
 #!/bin/sh
-# Restructure check: rebuild every supported build (the default build, and ADDON=1) and compare it with the baseline
+# Restructure check: rebuild every supported build (the default build) and compare it with the baseline
 # recorded in docs/DEV_NOTES.md. Prints one line: "same", the builds that differ (with the hash they gave), or, while
 # a build has no confirmed baseline, "unconfirmed" with its hash.
 # The default build's baseline: release v2.42 = v2.42 test build C, confirmed on hardware by the owner 2026-12-23
@@ -24,10 +24,10 @@ check() {
   elif [ "$got" != "$want" ]; then echo "$name ($got)" > "$T/$name.differ"
   else touch "$T/$name.same"; fi
 }
-check default 7f3eb2654bf3ea71e5e5081152444d942b8ae93dda80b79b33b3cb689a3c7f49 &
-check addon 691b3fcfcfa381fcf1a5bb012ce7fb38576acd8393a98a8cd17c3d13f45970d2 ADDON=1 &   # the add-on host: test build B, confirmed on hardware by the owner 2026-12-23
+# (v2.50, with the add-on host: no baseline until the hardware OK; v2.42 was 7f3eb2654bf3ea71..., the host's test build B 691b3fcfcfa381fc...)
+check default "" &
 wait
-[ "$(ls "$T" | grep -cE '[.](same|differ|unconfirmed)$')" = 2 ] || { echo "differ: a check gave no result"; exit 1; }
+[ "$(ls "$T" | grep -cE '[.](same|differ|unconfirmed)$')" = 1 ] || { echo "differ: a check gave no result"; exit 1; }
 differ=$(cd "$T" && cat -- *.differ 2>/dev/null | sed 's/^/ /'); unconfirmed=$(cd "$T" && cat -- *.unconfirmed 2>/dev/null | sed 's/^/ /')
 if [ -n "$differ" ]; then echo "differ:$differ"; exit 1; fi
 ok=$(cd "$T" && ls *.same 2>/dev/null | sed "s/[.]same//")
