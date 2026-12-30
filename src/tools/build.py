@@ -250,6 +250,8 @@ PMASK_PTR, PMASK_FN, PMASK_LOAD = 0x0C0F1FE0, 0x0C085074, 0x0C0F1EDE
 # Varispeed follows copy / exchange: the file task's job wrappers (commands 12 / 11, 0x0C088BB0 / 0x0C088C6C) call
 # Roland's workers through their own literals, each loaded once; the workers take the pads from params 60 / 61
 XCOPY_PTR, XCOPY_FN, XCOPY_LOAD = 0x0C088BF8, 0x0C087A64, 0x0C088BD2   # copy worker (0 = done)
+IMPW_PTR, IMPW_FN, IMPW_LOAD = 0x0C088D24, 0x0C0880FC, 0x0C088CE8      # import jobs, WAV and AIFF (0 = done)
+IMPA_PTR, IMPA_FN, IMPA_LOAD = 0x0C088D20, 0x0C08838C, 0x0C088CF0
 XEXCH_PTR, XEXCH_FN, XEXCH_LOAD = 0x0C088CB4, 0x0C087DEC, 0x0C088C8E   # exchange worker (0 = done)
 # TIME/BPM LED: modes other than 1..8 (the chromatic menu, mode 9) blink the TIME/BPM button instead of
 # turning it off: `mov #0,r5` -> `mov #2,r5` (LED value 2 = blink)
@@ -552,6 +554,11 @@ HOOKS = (
       'in the image and set only in the sample task', at=((6, '430b'),), only=tuple(OPEN_FN_LITS), nobranch=(-2, 2)),
     H('copy worker: file name', 'literal', {PATH_PTR: tuple(PATH_LOADS)}, PATH_FN, 'path_stub', 'chop',
       'file task, on a copy the UI starts', at=((0, 'd3'),), check=(_path_loads, 'the copy worker\'s file name literal')),
+    # (imp_stub tells them apart by T: the handler's cmp/eq #34,r0 / bf, nothing between them and the calls that sets it)
+    H('import job (WAV)', 'literal', {IMPW_PTR: (IMPW_LOAD,)}, IMPW_FN, 'imp_stub', 'chop', SMP,
+      at=((-4, '8822 8b03'), (2, '434b')), only=True, nobranch=(0, 2)),
+    H('import job (AIFF)', 'literal', {IMPA_PTR: (IMPA_LOAD,)}, IMPA_FN, 'imp_stub', 'chop', SMP,
+      at=((-12, '8822 8b03'), (2, '434b')), only=True, nobranch=(0, 2)),
     # ---- backups
     H('backup name filter: strcmp', 'literal', {BKCMP_PTR: BKCMP_LOADS}, BKCMP_FN, 'bk_stub', 'backup',
       UI + '; the backup page (Save\'s file list, Load\'s space check)', at=((4, '430b'),), only=True),
@@ -982,7 +989,7 @@ if ADDON:
              'chr_rec': '<chr_rseek', 'chr_rec_msg': '<.text.fillstub', 'chr_kstop': 'chrb', 'rsp_rsmev': 'mutea',
              'rsp_ptnev': 'be258', 'rsp_ptnmsg': 'be510', 'rsp_ptnmidi': '<chr_rseek', 'rsp_start': 'be404', 'rsp_idle':
              'polf2', 'rsp_refresh': 'bdpool', 'chr_ptnmap': 'polf1', 'chop_erase': 'chrx', 'st_tick': 'pand', 'chop_cpath':
-             'polt', 'chr_holdclr': '<chop_repoint', 'chr_smpmode': '<pan_channels'}
+             'polt', 'chr_holdclr': '<chop_repoint', 'chr_smpmode': '<pan_channels', 'impstub': 'aa7a8'}
 DATA_PIECES = frozenset(n for n, lo, hi, k, _ in NEW if k == 'rodata')
 DATA_SECS = frozenset({'.wsp', '.vtdata', '.chopram (NOLOAD)', *('.' + n for n in CHR_DATA)})   # no code goes in these
 assert all(it in UI_CODE for it, pc in REQUESTS.items() if pc in DATA_PIECES), 'only UI code into a data piece'
@@ -1573,6 +1580,10 @@ def build(official):
         all(syms['ram_lo'] <= syms[n] and syms[n] + syms['size'][n] <= syms['ram_hi']
             for n in ('vari_tab', 'vari_dirty_ms', 'vari_vs', 'vari_snap', 'pan_tab', 'pan_gl')), 'heap RAM layout'
     changed = apply_hooks(img, new, syms)                 # every patch site (HOOKS)
+    if not DIAG:                                         # imp_stub's bra, a relocation written by hand: it lands on the tail
+        a = syms['imp_stub'] + 8
+        w, = struct.unpack('>H', new[a - BASE:a - BASE + 2])
+        assert w >> 12 == 0xA and a + 4 + 2 * (((w & 0xFFF) ^ 0x800) - 0x800) == syms['call_tail'], 'imp_stub: its branch'
     if not DIAG:                                         # every patch site of the baseline gets what it gets there
         got = {f'{s:#010x}': f'{hook_value(h, syms):#x}' for h in HOOKS if h['to'] is not None for s in h['sites']}
         bad = sorted(s for s in BASELINE['sites'] if got.get(s) != BASELINE['sites'][s])

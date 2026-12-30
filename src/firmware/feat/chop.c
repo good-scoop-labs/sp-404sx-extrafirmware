@@ -378,7 +378,10 @@ NOINLINE int chop_cpath(char *buf, int pad, pathfn orig) {
     if (pad + 1 == chop_st.cfrom) pad = chop_st.cto;
     return orig(buf, pad);
 }
-/* Roland's copy and exchange workers (xcopy_stub / xexch_stub, pads in params 60 / 61) move the files named after
+/* Roland's import jobs (impw_stub / impa_stub: exch = 2, pad in param 61): refused (1 = failed) onto a slice's pad or
+   the source's. Roland would replace the hidden pad's file and write its entry through the pointer table, into the
+   slice's (the pad's own then has no entry for the new file), or replace the file the slices play.
+   Roland's copy and exchange workers (xcopy_stub / xexch_stub, pads in params 60 / 61) move the files named after
    the pads. Refused (1 = failed): exchange with a slice's pad or the source's, copy onto either (onto the source's
    pad above its slices, Roland would write the file the slices play).
    Copy of a slice: Roland's copy with the slice's pad naming the source's file (chop_cpath); it reads the entry to
@@ -392,9 +395,12 @@ NOINLINE int chop_cpath(char *buf, int pad, pathfn orig) {
    first (the tick does that only every 100 ms), so chop_set doesn't undo a change made since. */
 NOINLINE int chop_xop(int (*fn)(void), int exch) {
     int a = R_GET(60, -1), b = R_GET(61, -1), s, k, r = 1;
-    if (chop_kept(b, 1) || (exch && chop_kept(a, 1))) return 1;
-    pol_drop(a); pol_drop(b);
-    if (!chop_kept(a, 1)) return st_xop(fn, exch);
+    if (chop_kept(b, 1)) return 1;
+    if (exch == 2) return fn();
+    k = chop_kept(a, 1);
+    if (k && exch) return 1;
+    for (s = a;; s = b) { pol_drop(s); if (s == b) break; }        /* (both pads' banks; a loop: smaller) */
+    if (!k) return st_xop(fn, exch);
     s = chop_at(a);
     chop_tabs(0, chop_tab.s[s].cur, chop_tab.s[s].bank * 12, chop_tab.s[s].n);
     chop_st.cto = chop_tab.s[s].src;

@@ -3898,12 +3898,43 @@ asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C
   sessions of emu_norm.py, 14 of emu_addon.py; default build: the import session.
 - **SHA-256:** default 78c69c9917a2c6bcd0bb5e4fed54c10d7a33c2115592099d2202642385bda5d4, ADDON=1
   8f80f1578984abb33fbb69a522de3d62aa8cce999e1e7c4f0172e90d61b10db6 (test build A). same.sh says `differ` until the hardware OK.
-- **Found, not fixed: the same in chop mode.** A sample of the same length imported over a chopped bank's source (tried: pad 9, above its
-  slices): the slices play the old sample until the unit is switched off and on, and the source's own pad is almost silent; after
-  switching on the slices play the new one. The card is in order (no lost clusters). The tick unchops only when pad_fp (length, channels, format) changes.
+- Found on the way: imports in a chopped bank (part 2).
 
-### Hardware checklist (out/v250-test-A/sp404sx_up.bin: build B + the fix)
+### Hardware checklist, part 1 (in out/v250-test-B too)
 1. A long sample as the source of a `POL` bank; hold a note to the end. Import another sample of exactly the same length over it: a held
    note plays the new one to its end, also a chord, also with REVERSE.
 2. As before: `POL` / `MON`, long chords at a high pitch without dropouts, start / end edits of the source, copy / exchange with a pad of the bank.
 3. A chopped bank, a pattern with chromatic notes, NORM.
+
+## v2.50, part 2: imports in a chopped bank (2026-12-30, branch release-v250; test build B; not run on hardware yet)
+- **Fault (chop mode, up to v2.42; seen in the emulator with Roland's import):** the import job writes the pad's entry through the pointer table
+  (PADPTR), and for a slice's pad that is the slice's entry in chop_tab, not the pad's own in PAD_INFO.
+  - Onto a slice's pad: the slice's points are overwritten (it then plays another part of the chopped sample); the hidden pad's file is replaced
+    without a word, and the pad's own entry is reset (empty), so the pad is empty with chop mode off. The file stays on the card.
+  - Onto the chopped sample's pad when that is a slice too (pad 1), another length: chop mode goes off by itself, the sample plays, and the
+    pad is empty after switching off and on.
+  - Onto the chopped sample's pad, the same length: the other slices play the old sample until switching off and on (their buffers and handles
+    are the old file's; pad_fp doesn't change).
+  - (Not a fault, reported as one at first: the chopped sample's own pad above its slices is silent. It is meant to be.)
+- **Fix (owner: refuse, as delete and exchange do; Roland's own error is enough):** the import command's handler 0x0C088CC0 calls the WAV job 0x0C0880FC
+  and the AIFF job 0x0C08838C through one literal each (0x0C088D24, 0x0C088D20) -> imp_stub -> chop_xop(job, 2): 1 = failed, before Roland's
+  job runs, if param 61 is a slice's pad or the source's; else the job. The page shows **`FUL`** for every failed import.
+- **imp_stub** is 24 B, the whole of the free piece aa7a8: one entry for both jobs, told apart by T, which the handler's `cmp/eq #34,r0`
+  has just set (1 = WAV; `at` in HOOKS checks those instructions); its tail is recstubs' (call_tail). gas has no bra to another section, so
+  the relocation is written by hand, from that section's first label: with call_tail itself gas counted the label's offset twice and the branch
+  went 10 bytes too far. build.py checks where it lands. Diagnostics builds have no recstubs: a tail of its own there.
+- **chop_xop** had filled its piece (chra, 316 B): chop_kept(a) asked once, the two pol_drop in a loop: 304 B with the new case.
+- **Not used:** a data piece no code has been in yet (tab131), which would need its own proof on hardware.
+- **Space:** free: default 1,396 B, ADDON=1 448 B in 41 pieces + 28 B in gaps. Pinned items, sites and audio as in the baseline; two new sites.
+- **Tests:** test_chop.c (import onto every pad of the unit, chopped and not); 10 of 10 deliberate faults caught; emu_norm.py: 11 new sessions
+  (WAV / AIFF, same / other length, a hidden sample, pad 1 and above the slices; the card is the same after the refusal and after a power
+  cycle; allowed imports beside them), 8 of which fail on test build A. ADDON=1: 45 sessions of emu_norm.py, 14 of emu_addon.py; all host tests.
+- **SHA-256:** default 7f28078f2950b7508293a711aa0bbd546d9edf620716a53bb2fe95278ed967ac, ADDON=1
+  63723833cb90055ed154d7041d23a3bfe6328b6f8e8c0d3216e9e569369a2a3e (test build B). same.sh says `differ` until the hardware OK.
+
+### Hardware checklist, part 2 (out/v250-test-B/sp404sx_up.bin: add-on test build B + parts 1 and 2; a backup first)
+1. A chopped bank: import onto a slice's pad: `FUL`, the slices play as before. The same onto the chopped sample's pad.
+2. Import onto a free pad above the slices and onto another bank: works. Chop off: the imported pad plays.
+3. Chop mode off, then import onto a pad that was a slice: works, also after switching off and on.
+4. Copy a slice to a free pad; exchange two ordinary pads (chop_xop was rearranged).
+5. An AIFF import, if there is one at hand.

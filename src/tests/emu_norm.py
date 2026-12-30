@@ -68,7 +68,7 @@ def differences(a, b, new=()):
             for i in pads: x[at + step * i] = b[SMPL + n][at + step * i]
             a[SMPL + n] = bytes(x)
     out = [f'{n}: {"gone" if n not in b else "new" if n not in a else "changed"}' for n in sorted(a.keys() | b.keys())
-           if a.get(n) != b.get(n) and n not in (INFO, '/ROLAND/IMPORT/TONE.WAV') and n not in mine and
+           if a.get(n) != b.get(n) and n not in (INFO, '/ROLAND/IMPORT/TONE.WAV', '/ROLAND/IMPORT/TONE.AIF') and n not in mine and
            # our firmware writes its speeds once a pad has a new sample, after a plain import too: all of them still 0
            not (n == SMPL + 'VARISPD.BIN' and n not in a and b[n][:4] == b'VSP1' and not any(b[n][4::2]))]
     x, y = a[INFO], b[INFO]
@@ -88,6 +88,15 @@ def plays(files, t, pcm):
     n = min(len(want) - 2000, len(heard) - at)
     bad = next((i for i in range(1000, n) if heard[at + i] != want[i]), None)
     return f'wrong after {bad // 2 / 44100:.2f} s: {heard[at + bad]}, not {want[bad]}' if bad else None if n > 88200 * .4 else 'too short'
+
+
+def same_sound(*pcm):
+    """Two recordings (16-bit stereo) hold the same sound, wherever it starts: 0.3 s of the first are in the second."""
+    a, b = (open(f, 'rb').read() for f in pcm)
+    x = array.array('h', a)
+    at = (next((i for i, v in enumerate(x) if v), len(x)) & ~1) * 2
+    q = b.find(a[at:at + 52920])
+    return len(a) >= at + 52920 and q >= 0 and q % 4 == 0
 
 
 # ---- the sessions: steps as in emu_addon.py; ('save', NAME) writes the card as it is then, ('hear', NAME) what was played since `capture`
@@ -126,6 +135,10 @@ PATTERN = tap('PATTERN SELECT', REC, '1') + GO + shown(' 1.1', '6s') + tap('2') 
 KEYS = tap('BANK C/H', '1') + shift('TIME/BPM')                   # the chromatic menu for pad C1
 def chop(p): return tap('BANK C/H', p) + shift('MARK') + turn('CTRL 2', 1023) + turn('CTRL 3', 100) + GO + wait('2s') + tap('MARK')
 def keys(to): return KEYS + turn('CTRL 2', to) + wait('1500ms') + tap('TIME/BPM')
+def unchop(p): return tap(p) + shift('MARK') + turn('CTRL 2', 0) + GO + wait('2s') + tap('MARK')
+def IMPORT(p): return shift('3') + tap(p, REC) + CLOSED
+def REFUSED(p): return shift('3') + tap(p, REC) + shown('FUL', '10s') + tap(CANCEL, CANCEL) + wait('1s') + DARK
+def slices(n, *p): return [x for k in p for x in play(k, n + ' slice ' + k, '500ms') + wait('1s')]
 AGAIN = same('1', 'G24') + CLOSED
 TONE = '[files]\n"/ROLAND/IMPORT/TONE.WAV" = "half"'                # (for the control: what a plain import changes on the card)
 # name: (steps, [(copy, its source)], the saves that must equal "before", what may be on the card in "left", (the card's MB, how many are taken))
@@ -180,13 +193,28 @@ S = {
     # Roland's own import of a sample of the same length over a POL bank's source: the notes play the new one to its end
     'import: over a POL source': (keys(1023) + wait('2s') + play('1', 'first') + START + shift('3') + tap('1', REC) + CLOSED + play('1', 'now') + wait('2s') + play('1', 'later') + END,
                                   [('C1', None)], [], ()),
+    # an import onto a slice's pad or the chopped sample's: refused (it would land in the slice's entry, not the pad's own); nothing changes
+    'import: refused, a slice': (chop('9') + START + slices('was', '1', '2') + REFUSED('2') + slices('is', '1', '2') + END, [], ['after', 'cycled'], ()),
+    'import: refused, a slice, another length': (chop('9') + START + slices('was', '1', '2') + REFUSED('2') + slices('is', '1', '2') + END, [], ['after', 'cycled'], ()),
+    'import: refused, a slice that hides a sample': (chop('9') + START + REFUSED('1') + END, [], ['after', 'cycled'], ()),
+    'import: refused, an AIFF onto a slice': (chop('9') + START + REFUSED('1') + END, [], ['after', 'cycled'], ()),
+    'import: refused, the chopped sample on pad 1': (chop('1') + START + REFUSED('1') + END, [], ['after', 'cycled'], ()),
+    'import: refused, the chopped sample on pad 1, another length': (chop('1') + START + REFUSED('1') + END, [], ['after', 'cycled'], ()),
+    'import: refused, the chopped sample above its slices': (chop('9') + START + REFUSED('9') + END, [], ['after', 'cycled'], ()),
+    # and where it is allowed: above the slices, another bank, the same pad once chop mode is off
+    'import: above the slices': (chop('9') + START + IMPORT('5') + END, [('C5', None)], [], ()),
+    'import: another bank': (chop('9') + tap('BANK A/F') + START + IMPORT('1') + play('1', 'now') + END, [('A1', None)], [], ()),
+    'import: after a refusal, chop mode off': (chop('9') + REFUSED('1') + unchop('1') + wait('2s') + START + IMPORT('1') + play('1', 'now') + END, [('C1', None)], [], ()),
+    'import: an AIFF, no chop mode': (tap('BANK C/H') + START + IMPORT('2') + play('2', 'now', '1500ms') + END, [('C2', None)], [], ()),
     'control, an import of Roland': (START + shift('3') + tap('5', REC) + CLOSED + END, [('A5', None)], [], ()),
 }
 
 
 def toml(d, name, steps, names):
     q = json.dumps
-    out = [f'name = {q(name)}', SND, TONE if name.startswith('control') else TONE.replace('half', 'soft') if name.startswith('import') else '', '[build_files]'] + [f'{q(k)} = {q(v)}' for k, v in names.items()]
+    what = 'half' if name.startswith('control') else 'full' if 'another length' in name else 'aiff' if 'AIFF' in name else 'soft'
+    tone = TONE.replace('half', what).replace('TONE.WAV', 'TONE.AIF' if what == 'aiff' else 'TONE.WAV') if name.startswith(('control', 'import')) else ''
+    out = [f'name = {q(name)}', SND, tone, '[build_files]'] + [f'{q(k)} = {q(v)}' for k, v in names.items()]
     for s in READY + steps:
         k, v = ('save_card', os.path.join(d, s[1] + '.img')) if s[0] == 'save' else ('save_audio', os.path.join(d, s[1] + '.pcm')) if s[0] == 'hear' else s[:2]
         out += ['[[step]]', f'{k} = {q(v)}'] + ([f'to = {s[2]}' if k == 'turn' else f'within = {q(s[2])}'] if len(s) == 3 else [])
@@ -208,6 +236,9 @@ def judge(d, steps, copies, equal, left):
         bad += [f'{n}: {x}' for x in differences(a, b, [c for c, _ in copies])]
         for c, s in copies if copies[0][1] else (): bad += [f'{n}: {c}: {x}' for x in check.copied(entry(a, s), a[smpl(a, s)], entry(b, c), b[smpl(b, c)])]
     for n in [s[1] for s in steps if s[0] == 'hear']:
+        if ' slice ' in n:                                         # a slice, after a refusal: what it was before
+            if n.startswith('is ') and not same_sound(*(os.path.join(d, w + n[3:] + '.pcm') for w in ('was ', 'is '))): bad.append(f'heard, {n}: not as before')
+            continue
         x = plays(cards['before' if n == 'first' else 'after'], copies[0][0], os.path.join(d, n + '.pcm'))
         if x: bad.append(f'heard, {n}: {x}')
     return bad

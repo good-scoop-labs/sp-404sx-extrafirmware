@@ -260,6 +260,9 @@ chopped sample's own pad works the same way and gives a copy of the whole sample
 - **Delete** and **exchange** do nothing on a slice's pad or on the pad of the sample that is chopped, and you
   can't **copy onto** either of them (copying onto the chopped sample's pad would overwrite what the slices play).
   Turn chop mode off first.
+- **Importing** onto a slice's pad or the chopped sample's pad is refused: the import page shows `FUL` (the unit's own
+  message for a failed import; the card isn't full) and nothing changes. Turn chop mode off first. Free pads above the
+  last slice and other banks can be imported to as usual.
 - You can't sample or resample onto a slice's pad (like any pad that isn't empty). Free pads above the last slice
   can be sampled into as usual (they play once chop mode is off).
 

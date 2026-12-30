@@ -267,6 +267,15 @@ int main(void) {
   prm[60] = 50; prm[61] = 28; CHECK(chop_xop(job_ok, 0) == 1 && !job_calls, "copy onto a slice's pad: refused");
   prm[60] = 28; prm[61] = 60; CHECK(chop_xop(job_ok, 1) == 1 && !job_calls, "exchange with a slice's pad: refused");
   prm[60] = 60; prm[61] = 26; CHECK(chop_xop(job_ok, 1) == 1 && !job_calls, "  (either way round)");
+  { unsigned char t0[sizeof chop_tab], h0 = held[28].file; memcpy(t0, &chop_tab, sizeof t0);
+    for (int p = 26; p < 30; p++) for (int a = 0; a < 120; a += 26) { prm[60] = a; prm[61] = p; if (chop_xop(job_ok, 2) != 1) job_calls = 99; }
+    CHECK(!job_calls && !memcmp(t0, &chop_tab, sizeof t0) && held[28].file == h0 && !todo_left() && handles_ok() && table_same(),
+          "import onto a slice's pad: refused, nothing touched"); }
+  { int ok = 1, j; for (int p = 0; p < 120; p++) for (int a = 26; a < 120; a += 40) {
+      int kept = chop_kept(p, 1); prm[60] = a; prm[61] = p; j = job_calls;
+      if (chop_xop(job_ok, 2) != kept || job_calls != j + !kept) ok = 0; }
+    CHECK(ok && !todo_left() && handles_ok(), "import onto any other pad: Roland's, once, whatever pad was copied last (param 60)"); job_calls = 0; }
+  prm[60] = 28; prm[61] = 60; CHECK(chop_xop(job_bad, 2) == 1 && job_calls == 1, "  its error is passed on"); job_calls = 0;
   prm[60] = 50; prm[61] = 34; CHECK(chop_xop(job_ok, 1) == 0 && job_calls == 1, "exchange between pads that aren't slices: Roland's");
   prm[60] = 50; prm[61] = 60; CHECK(chop_xop(job_ok, 0) == 0 && job_calls == 2, "copy elsewhere: Roland's");
   { unsigned char e[16] = { 0xA4, 6, 0, 13, 0, 0, 0, 1 }; CHECK(chop_cmd(e, orig_mark) == 7 && marks == 1, "Roland's own MARK command (pressed): to Roland");
@@ -315,6 +324,8 @@ int main(void) {
   CHECK(req(K_PANEL, 25) && !req(K_PANEL, 26) && !req(K_PANEL, 27) && !req(K_PANEL, 31), "  pads above the 2 slices are silent even with samples of their own, the source's pad too");
   chop_erase(31, orig_erase); CHECK(erased == -1, "  delete on that source: not passed on");
   prm[60] = 31; prm[61] = 50; CHECK(chop_xop(job_ok, 1) == 1, "  exchange with it: refused");
+  { int j0 = job_calls; prm[60] = 50; prm[61] = 31; CHECK(chop_xop(job_ok, 2) == 1 && job_calls == j0 && own(31) && sliced(31, 2), "  import onto it: refused (the slices play its file)");
+    prm[61] = 28; CHECK(chop_xop(job_ok, 2) == 0 && job_calls == j0 + 1, "  onto a pad above the slices, not the source: Roland's"); job_calls = j0; }
   prm[60] = 31; prm[61] = 42;
   CHECK(chop_xop(job_copy_roland, 0) == 0 && smp[42] == smp[31] && !memcmp(padinfo + 42 * 32, padinfo + 31 * 32, 32) && own(42) && no_resets(),
         "  copy of it: Roland's copy, with the slices closed meanwhile; the new pad is the whole sample");

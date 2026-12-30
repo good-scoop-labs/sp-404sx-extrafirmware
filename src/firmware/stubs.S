@@ -755,6 +755,32 @@ ptnera_stub:
 .Lc_ptnera:     .long chr_ptnera
         .global ptnera_stub
 
+/* ---- Roland's import jobs, WAV and AIFF (no arguments; pad in param 61; 0 = done), called from the import command's
+   handler (sample task) through one literal each, right after its `cmp/eq #34,r0` (build.py checks those instructions):
+   T still says which, 1 = WAV. chop_xop(orig, 2). 24 B, the whole of a free piece: the tail is recstubs'. */
+        .section .text.impstub,"ax"
+        .balign 2
+imp_stub:
+        mov.l   .Limpw_orig,r4
+        bt      1f
+        mov.l   .Limpa_orig,r4
+1:      mov.l   .Limp_xop,r0
+#ifdef DIAG
+        mov     #2,r5
+        CALL_R0
+#else
+        /* bra call_tail: gas has none to another section. From that section's first label: gas adds a label's offset
+           in its section twice here (build.py checks where it lands) */
+        .reloc  ., R_SH_IND12W, recref_stub + (call_tail - recref_stub) - 4
+        .word   0xA000
+        mov     #2,r5
+#endif
+        .balign 4
+.Limp_xop:      .long chop_xop
+.Limpw_orig:    .long 0x0C0880FC
+.Limpa_orig:    .long 0x0C08838C
+        .global imp_stub
+
 /* ---- the octave on the pattern record page (feat/chroma.c): the page's event and refresh methods, each reached only
    through its vtable slot (0x0C12EF40, 0x0C12EF58); UI task: chr_rec(page, event or 0 at a refresh, orig). Its
    message method (0x0C12EF50): chr_rec_msg(page, message, orig). */
@@ -768,7 +794,10 @@ recref_stub:
 rec_stub:
         mov.l   .Lrec_orig,r6
 8:      mov.l   .Lc_rec,r0
-9:      CALL_R0
+9:
+        .global call_tail               /* (imp_stub's too) */
+call_tail:
+        CALL_R0
 recmsg_stub:
         ENTRY   .Lrecmsg_orig, r6, .Lc_recmsg, 9b
         .balign 4

@@ -247,6 +247,7 @@ static void copy_roland_save(void) {                     /* Roland's PAD_INFO sa
   chop_repoint();                                              /* reval_stub */
 }
 static int job_calls; static int job_ok(void) { job_calls++; return 0; }
+static int job_bad(void) { job_calls++; return 1; }          /* a job of Roland's that fails */
 /* Roland's copy worker (0x0C087A64), as traced: the pads from params 60 / 61; the file names from the pad numbers
    (0x0C0953FC, through the worker's own literal -> path_stub -> chop_cpath); the source's entry read through the
    pointer table; both head buffers closed (each close resets its pad's entry by number); both entries = the
