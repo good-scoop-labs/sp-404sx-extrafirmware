@@ -314,22 +314,24 @@ NOINLINE int chop_isopen(void *vol, u32 cl, void *out, lkfn orig) {
 /* One pad's head buffer. A slice: Roland's load of the source pad opens the source's file in this buffer and
    checks it; then the buffer is given the slice's pad and filled again, from the slice's points. The source pad's
    own buffer, above the slices after a re-slice to fewer: the same (the slices have its file open). Any other pad:
-   Roland's load, if the pad has a sample. While a slice or the source loads (guard), the file may be open already
+   Roland's load, if the pad has a sample and isn't loaded: a job of Roland's (exchange, copy, import) may have loaded
+   it since it was queued (the tick, which asks for the steps, stands still while Roland's pages with card work are
+   open), and Roland's load doesn't close what the buffer has open: the file system would refuse the file a second time
+   and the pad stay silent. While a slice or the source loads (guard), the file may be open already
    (chop_isopen) and a failure must not make Roland reset a PAD_INFO entry (chop_reset). */
 static int chop_kept(int pad, int src);
 NOINLINE static void chop_load_pad(int pad) {
     unsigned char *buf = HEADBUF(pad);
     if (chop_kept(pad, 1)) {                        /* a slice, or its bank's source */
+        int r;
         chop_st.guard = 1;
-        if (R_LOADPAD(buf, chop_tab.s[chop_at(pad)].src) && *(int *)(buf + HB_FILE) >= 0) {
-            buf[HB_PAD] = (unsigned char)pad;
-            R_FILLHEAD(buf);
-        }
-        buf[HB_PAD] = (unsigned char)pad;
+        r = R_LOADPAD(buf, chop_tab.s[chop_at(pad)].src);
+        buf[HB_PAD] = (unsigned char)pad;           /* (loaded or not) */
+        if (r && *(int *)(buf + HB_FILE) >= 0) R_FILLHEAD(buf);
         chop_st.guard = 0;
     } else {
         const unsigned char *e = PADPTR[pad];       /* Roland's own "has a sample" test (0x0C0903D4) */
-        if (e && *(const u32 *)(e + 4) > 512) R_LOADPAD(buf, pad);
+        if (e && *(const u32 *)(e + 4) > 512 && *(int *)(buf + HB_FILE) < 0) R_LOADPAD(buf, pad);
     }
 }
 /* Roland's MARK command handler (cmd_stub): our argument = one step of our work, anything else is Roland's. Chop

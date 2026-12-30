@@ -3970,3 +3970,23 @@ asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C
   right every time, and the pads play, also after a power cycle. In a chromatic bank the moved sample is silent by design (the pad plays
   the bank's source, or nothing in `POL`), which fits part of the report. Recording was not tried. Open: which bank, chromatic or chopped, and
   whether the card has errors.
+
+## Issue #10, second fault: a sample moved to a pad whose reload is still queued (2026-12-30, on v2.50; not run on hardware, no firmware file built)
+- **Fault (chop mode, v2.40 on also `POL`; found by reading, shown in the host model):** chop mode or `POL` going off queues every pad of the bank for
+  loading, empty ones too, one per step. If a job of Roland's (exchange, copy, import) loads such a pad first, the step loaded it again over the open
+  buffer: Roland's load doesn't close what the buffer has open, and the FAT driver refuses the file a second time.
+  - Expected on the unit (not seen there): the pad is silent, though its entry says it has a sample, as in the report; a handle may be lost.
+  - The queue only moves while the tick runs, and Roland's pages with card work stop the tick (0x0C0EF4AC). Import and backup are traced; that the
+    exchange and copy pages do too is not. If they do, the time to hit it is not the second or so the loads take but until the page is left.
+- **Fix:** chop_load_pad loads a pad from its own file only if its buffer has none open. To make room, a slice's pad number is written into the buffer
+  once, right after Roland's load, not twice: chop_load_pad stays 200 B (its piece has 204). Every symbol keeps its address; in the linked
+  code only bytes of this function differ from v2.50. The diagnostics build links too.
+- **Tests:** queued_tests in test_chop.c (exchange, copy, import; chop mode and `POL` going off); without the fix the model aborts. All host tests.
+- **Not done:** build.py's checks and a firmware file (they need Roland's 1.07), the emulator, hardware. same.sh will say `differ`.
+- **Open: `FUL` when recording with 87 minutes left.** Not reproduced, cause unknown; Roland's recorder has to be traced in the 1.07 image.
+
+### Hardware checklist
+1. A chopped bank with an empty pad. Chop mode off, then at once the exchange page: a sample from another bank to the empty pad. It plays after
+   leaving the page, also after a power cycle. The same with two filled pads, and with copy.
+2. The same with a `POL` bank of a long sample, `POL` off.
+3. As before: chop, re-slice to fewer, chop off; `POL` on and off; every pad of the bank plays its own sample.

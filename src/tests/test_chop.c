@@ -33,6 +33,7 @@ static void pol_cache_tests(void);
 static void pol_serve_tests(void);
 static void pol_reverse_tests(void);
 static void pol_newfile_tests(void);
+static void queued_tests(void);
 /* bank C chromatic with source pad src (its fingerprint, else chromatic mode's tick turns it off), mode (8: POL) */
 static void chrb(int src, int mode) { chr_tab.b[2].src = src + 1; chr_tab.b[2].ch = 5; chr_tab.b[2].mode = mode; chr_tab.b[2].fp = pad_fp(src); chr_st.dirty = 1; }
 
@@ -508,6 +509,7 @@ int main(void) {
   pol_serve_tests();
   pol_reverse_tests();
   pol_newfile_tests();
+  queued_tests();
   printf("%d failures\n", fails);
   return fails != 0;
 }
@@ -788,4 +790,54 @@ static void pol_newfile_tests(void) {
     e[20] = 0; memcpy(snap, padinfo, sizeof snap); work(14); CHECK(cache_ok(B, S, 33), "  (off again)"); }
   heads[S][90168] = 200; { struct pcache t[10]; memcpy(t, pol_c, sizeof t); chop_reset(200, no_reset); CHECK(!memcmp(t, pol_c, sizeof t), "  a buffer without a pad's number (200): no cache touched"); } heads[S][90168] = (unsigned char)S;
   CHECK(handles_ok() && table_same() && no_resets(), "  handles and Roland's table in order");
+}
+
+/* ---- Roland loads a pad whose reload is still queued (issue #10: a sample moved there went silent) */
+/* Roland's exchange worker: both buffers closed, the entries and files swapped, both pads loaded again. */
+static int job_exch_roland(void) {
+  int a = prm[60], b = prm[61]; unsigned char ea[32], eb[32], t; unsigned d;
+  memcpy(ea, padptr[a], 32); memcpy(eb, padptr[b], 32);
+  heads[a][90168] = (unsigned char)a; heads[b][90168] = (unsigned char)b;
+  roland_close(a); roland_close(b);
+  memcpy(padptr[a], eb, 32); memcpy(padptr[b], ea, 32);
+  t = smp[a]; smp[a] = smp[b]; smp[b] = t; d = dend[a]; dend[a] = dend[b]; dend[b] = d; t = fnew[a]; fnew[a] = fnew[b]; fnew[b] = t;
+  copy_roland_save();
+  r_loadpad(heads[a], a); r_loadpad(heads[b], b);
+  return 0;
+}
+/* Roland's import onto pad 61: closed, a new file and entry, loaded. */
+static int job_import_roland(void) {
+  int p = prm[61];
+  heads[p][90168] = (unsigned char)p; roland_close(p);
+  sample(p, 8, 0, 0, 2); r_loadpad(heads[p], p);
+  return 0;
+}
+static int in_todo(int p) { return !!(TODO(p) & TBIT(p)); }
+/* Bank C's pads given back (pol: POL off, else chop mode off) and all queued; then Roland's job runs before the steps
+   do: they are posted by the tick, which Roland's pages with card work stop while they are open (0x0C0EF4AC). The
+   steps that follow must leave a pad Roland loaded alone: a load over an open buffer is refused by the FAT driver (the
+   file is open already) and spoils the buffer; the model aborts on it. */
+static void queued_job(int pol, int a, int b, int (*job)(void), int exch, const char *what) {
+  char t[200]; int ok = 1, r0, q;
+  new_card();
+  if (pol) { chrb(26, 10); work(30); chr_tab.b[2].src = 0; tick(); run_cmds(); }
+  else { chop(26, 12); work(30); open_menu(26); knob(1, 0); confirm(); tick(); run_cmds(); }
+  q = in_todo(b) && hf(b) < 0; r0 = refused;
+  prm[60] = a; prm[61] = b;
+  sprintf(t, "%s off, %s before the pads are loaded again", pol ? "POL" : "chop mode", what);
+  CHECK(q && chop_xop(job, exch) == 0 && own(a) && own(b), t);
+  work(30);
+  for (int p = 0; p < 120; p++) if (!own(p)) ok = 0;
+  CHECK(ok && !todo_left(), "  then every pad of the unit is loaded with its own sample");
+  CHECK(refused == r0 && handles_ok(), "  no file opened twice, no handle lost");
+}
+static void queued_tests(void) {
+  for (int pol = 0; pol < 2; pol++) {
+    queued_job(pol, 50, 25, job_exch_roland, 1, "a sample moved to an empty pad");
+    queued_job(pol, 50, 27, job_exch_roland, 1, "two samples exchanged");
+    queued_job(pol, 29, 31, job_exch_roland, 1, "two of the bank's own exchanged");
+    queued_job(pol, 27, 25, job_exch_roland, 1, "one moved within the bank");
+    queued_job(pol, 50, 25, job_copy_roland, 0, "a sample copied to an empty pad");
+    queued_job(pol, 50, 25, job_import_roland, 2, "an import onto an empty pad");
+  }
 }
