@@ -3838,3 +3838,6 @@ asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C
 5. While a pattern plays: `Ptn`. A protected bank: `Prt`.
 6. Afterwards: power off and on, the copy plays; pads, menus, resampling as always.
 (Pulling the card can be left out: there is no spare card.)
+
+### N2 on hardware (owner, 2026-12-29)
+"It works." The checklist's items were not reported one by one. Next: N3 (the same pad), on the owner's OK.
