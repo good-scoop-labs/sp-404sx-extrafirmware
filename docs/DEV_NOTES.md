@@ -3878,3 +3878,6 @@ asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C
 6. A long sample that is the source of a `POL` bank: hold notes to the end, no jump in level. The same in `MON`.
 7. A chopped bank: `---`. A pattern that uses the pad: plays, louder.
 8. A copy on a free pad still works.
+
+### N3 on hardware (owner, 2026-12-30)
+"The normalization works." The checklist's items were not reported one by one. NORM is complete; next: phase 4 (release), on the owner's OK.
