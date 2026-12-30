@@ -63,7 +63,7 @@
 <main>
   <header>
     <h1>SP-404SX/A EXTRAfirmware</h1>
-    <p>Tape-style varispeed for every pad, a chromatic keyboard mode (pads and MIDI, mono or chords), chop mode (equal slices across a bank's pads), mute groups, per-pad pan, chromatic notes and slices in patterns, resampling of patterns, and settings kept in Roland's backups, on the Roland SP-404SX and SP-404A (same firmware, works the same on both).</p>
+    <p>Tape-style varispeed for every pad, a chromatic keyboard mode (pads and MIDI, mono or chords), chop mode (equal slices across a bank's pads), mute groups, per-pad pan, chromatic notes and slices in patterns, resampling of patterns, settings kept in Roland's backups, and optional add-ons (the first one normalizes a pad), on the Roland SP-404SX and SP-404A (same firmware, works the same on both).</p>
     <span class="badge" id="badge">Release &hellip;</span>
   </header>
 
@@ -95,7 +95,21 @@
       <li>The display shows <code>UPd</code> and then <code>Fin</code> after about ten seconds. Never power off while it says <code>UPd</code>.</li>
       <li>Power off, take out the card and delete <code>sp404sx_up.bin</code> from it on your computer (otherwise it updates again at every power-on), then put the card back in the SP-404SX/A.</li>
     </ol>
-    <p class="muted">To check the install, hold MARK while powering on: the display shows <code>2.42</code> (stock shows 1.07). To go back to stock or an older release, first turn chop mode off on every chopped bank, then install that file the same way.</p>
+    <p class="muted">To check the install, hold MARK while powering on: the display shows <code>2.50</code> (stock shows 1.07). To go back to stock or an older release, first turn chop mode off on every chopped bank, then install that file the same way.</p>
+  </section>
+
+  <section>
+    <h2>Optional: the <code>NORM</code> add-on (normalize a pad)</h2>
+    <p>From v2.50 on, a file in a folder <code>EXTRA</code> on the card can add a function. The first one, <code>NORM</code>, makes a pad&rsquo;s sample as loud as it can get without clipping. The firmware works the same without it.</p>
+    <p><a href="addons/NORM.BIN" download="NORM.BIN"><strong>Download NORM.BIN</strong></a> &middot; <a href="https://github.com/good-scoop-labs/sp-404sx-extrafirmware/blob/main/docs/NORM.md" rel="noopener">its guide</a></p>
+    <ol>
+      <li><strong>Back up your SD card.</strong> Replacing a pad&rsquo;s sample can&rsquo;t be undone.</li>
+      <li>Make a folder named <code>EXTRA</code> in the root of the card, copy <code>NORM.BIN</code> into it (keep that exact name), and switch the unit on with that card.</li>
+      <li>Play a pad and press <strong>SHIFT&nbsp;+&nbsp;RESAMPLE</strong>. The display shows how much louder it can get: <code>G&nbsp;6</code> = 6&nbsp;dB.</li>
+      <li>Press <strong>REC</strong>, and <strong>REC</strong> again at <code>rEP</code>, to replace the pad&rsquo;s sample. Or press a free pad, then REC, for a louder copy there. CANCEL goes back.</li>
+      <li>Never power off or take the card out while the dots blink. If it happens, don&rsquo;t record or import onto that pad: its old sample can be <a href="https://github.com/good-scoop-labs/sp-404sx-extrafirmware/blob/main/addons/norm/rescue.py" rel="noopener">rescued</a> (see the guide).</li>
+    </ol>
+    <p class="muted">To start without add-ons, hold SUB PAD while powering on. Only install add-ons from people you trust: they run with full control of the unit.</p>
   </section>
 
   <section>
@@ -131,7 +145,7 @@
       <li>Non-destructive: nothing is copied or changed on the card; the bank&rsquo;s own samples are hidden and come back when chop mode is turned off. The main screen shows <code>X.ON</code> on a chopped bank.</li>
       <li>Each slice is a normal pad: polyphony, patterns, MIDI, START/END/LEVEL, varispeed, mute groups and pan. Slices start with the source&rsquo;s GATE, speed, group and pan, LOOP off. Only the slices play from the pads and MIDI (as in a chromatic bank).</li>
       <li>CTRL&nbsp;3 stops at the most slices the sample has room for (<code>C--</code> if it is too short). Re-chopping (also at the same count, after touching CTRL&nbsp;3) resets every slice.</li>
-      <li>Up to three banks at once, one chopped sample per bank. COPY copies a slice to a free pad as a sample of its own.</li>
+      <li>Up to three banks at once, one chopped sample per bank. COPY copies a slice to a free pad as a sample of its own. Importing onto a slice&rsquo;s or the chopped sample&rsquo;s pad is refused (<code>FUL</code>): turn chop mode off first.</li>
       <li>Turn it off with CTRL&nbsp;2 to <code>OFF</code> and REC on a slice, or hold SHIFT&nbsp;+&nbsp;MARK and press CANCEL.</li>
     </ul>
 

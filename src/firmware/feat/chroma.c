@@ -411,7 +411,7 @@ NOINLINE int chr_request(void *q, int kind, int pad, int vel) {
             chr_st.show = 1;
         } else pad = chr_keydown(b, pad);
     }
-    r = R_PLAYREQ(q, kind, pad, vel);
+    r = AD_REQ(q, kind, pad, vel);
     chr_st.pend = 0;
     return r;
 }
@@ -462,7 +462,7 @@ NOINLINE int chr_note(unsigned char *ev, notefn orig) {
     chr_st.key[b] = KEY_MIDI;
     chr_st.pend = (unsigned char)(note - 60 + S0);
     chr_st.show = 1;
-    R_PLAYREQ(REQOBJ, kind, src, vel);              /* its own kind: a pattern's (2) stops with the pattern */
+    AD_REQ(REQOBJ, kind, src, vel);                 /* its own kind: a pattern's (2) stops with the pattern */
     chr_st.pend = 0;
     return 0;
 }

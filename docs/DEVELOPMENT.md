@@ -14,7 +14,7 @@ SP-404SX's own updater copies it to flash. EXTRAfirmware adds code to that image
 | Factory test pages | Test mode disabled at boot; methods of CPageTestDevice / Midi / LED reused for varispeed, methods of most other test pages (and the helper block after the CPageTestSw constructor) for chromatic mode, mute groups and pan (runs of a page's methods, and helper functions called only by them); each slot pointed at its page's `return 0` method |
 | CPageSmplEdit (TIME/BPM page) | Event and display hooks; light and refresh mode ranges include the CTRL 3 view |
 | 10 CSmplCharge vtables | `fill()` wrapped: asks Roland's fill for `ratio ×` the frames and resamples them (linear interpolation) |
-| Version text (`0x0C0F1142`, `0x0C0F115A`, `0x0C0F116C`) | Version screen shows `2.42` |
+| Version text (`0x0C0F1142`, `0x0C0F115A`, `0x0C0F116C`) | Version screen shows `2.50` |
 | PAD_INFO load / 100 ms auto-save | Load and save `VARISPD.BIN` and `CHROMA.BIN` (and, through the tick below, `MUTEGRP.BIN` and `PAN.BIN`) alongside Roland's pad settings |
 | Pad copy / exchange worker literals | Varispeed moves with the sample when Roland's copy / exchange succeeds |
 | Play request literal, pad start / release pointers | Chromatic mode: keys (and empty pads) play the source pad at the key's pitch |
@@ -104,6 +104,8 @@ The areas our code takes are `AREAS` there.
 | PAD_INFO save: table check | bsr | `0x0c089e1a` | `bf13 0009` | `reval_stub` | chop | task not traced; PAD_INFO save; chop_repoint does nothing while no slot is ready (chop_st: 0 in the image) |
 | FAT open: open-file lookup | literal | `0x0c0d6d68` | `0x0c0db59c` | `isopen_stub` | chop | may run before it (any file open; the updater's not ruled out): Roland's answer unless chop_st.guard, which is 0 in the image and set only in the sample task |
 | copy worker: file name | literal | `0x0c087d68` | `0x0c0953fc` | `path_stub` | chop | file task, on a copy the UI starts |
+| import job (WAV) | literal | `0x0c088d24` | `0x0c0880fc` | `imp_stub` | chop | sample task: waits for the start task's event 0x8000, after the update check |
+| import job (AIFF) | literal | `0x0c088d20` | `0x0c08838c` | `imp_stub` | chop | sample task: waits for the start task's event 0x8000, after the update check |
 | backup name filter: strcmp | literal | `0x0c081138` | `0x0c0f2f4c` | `bk_stub` | backup | UI task (page methods): started by the start task only after the update check (event 0x8000); the backup page (Save's file list, Load's space check) |
 | Backup Save | literal | `0x0c0c182c` | `0x0c08135c` | `bks_stub` | backup | UI task (page methods): started by the start task only after the update check (event 0x8000); the backup page, with the tick loop off |
 | Backup Load | literal | `0x0c0c121c` | `0x0c0821dc` | `bkl_stub` | backup | UI task (page methods): started by the start task only after the update check (event 0x8000); the backup page, with the tick loop off |
@@ -155,6 +157,9 @@ src/tools/baseline.json       the last build confirmed on hardware: fixed items'
 src/tools/same.sh             restructure check: rebuilds and compares with the recorded hashes ("same" or a list;
                               "unconfirmed" while a build has no confirmed baseline)
 src/tests/                    host tests for the C code and the release tools (run_tests.sh)
+docs/addons/                  downloads: the add-on NORM.BIN, the release's addon-map.json (for add-on authors)
+addons/norm/                  the NORM add-on: source, tests, check.py and rescue.py (docs/NORM.md)
+sdk/, addons/registry/        for add-on authors: the interface, the pack tool, an example; the registered add-ons (docs/ADDONS.md)
 official/                     put Roland's sp404sx_up.bin here (gitignored)
 ```
 
@@ -179,7 +184,7 @@ python3 src/tools/build.py official/sp404sx_up.bin -o out/sp404sx_up.bin
 
 The code is compiled for SH-4 without FPU (`-m4-nofpu -mb -Os`, plus the size flags `SIZE_FLAGS` in build.py for
 everything but the audio path), and every generated instruction is checked
-against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12, v2.20, v2.30, v2.40, v2.41 and v2.42 with GCC 13.3.0 /
+against an SH-2A allow-list. Release v2.00 was built with GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04), v2.10, v2.11, v2.12, v2.20, v2.30, v2.40, v2.41, v2.42 and v2.50 with GCC 13.3.0 /
 binutils 2.42 built from source on macOS (it rebuilds v2.00 byte-identical); another
 compiler version can produce a different (but equally valid) file, so the release is defined by the patch
 data and its SHA-256, not by rebuilding.
@@ -248,7 +253,9 @@ recorder, with `diag.py`'s report) and `test_release_py.py` (the release tools).
 5. Update `CHANGELOG.md`, the version and SHA-256 in `README.md` and `docs/INSTALL.md`, `docs/STATUS.md`, and
    the version shown in `docs/USER_GUIDE.md`, `docs/TROUBLESHOOTING.md`, `docs/index.html`, the version-text
    row above and `.github/ISSUE_TEMPLATE/bug_report.md` (`git grep` the previous version).
-6. Commit and tag (`git tag -a vX.YZ`).
+6. Copy `build/addon-map.json` to `docs/addons/`. If an add-on in `docs/addons/` was rebuilt: its file there, its `NAME.json` in
+   `addons/registry/` and its SHA-256 in its guide.
+7. Commit and tag (`git tag -a vX.YZ`).
 
 Never commit `sp404sx_up.bin` files (stock or built): they are Roland's code. `.gitignore` excludes them.
 

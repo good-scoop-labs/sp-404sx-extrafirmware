@@ -19,7 +19,7 @@ Patches on top of stock 1.07 (addresses in the unpacked image, loaded at 0x0C080
   * CPageSmplEdit (TIME/BPM page): event vtable slot 0x0C12F414 -> ev_stub; 12-byte trampoline at 0x0C0CB5D4 ->
     disp_stub; light (0x0C0CBF0C) and refresh (0x0C0CC0E6) mode ranges extended to the CTRL 3 view
   * fill() slot of all 10 CSmplCharge vtables -> fill_fwd / fill_rev (wrapping Roland's 0x0C0914B8 / 0x0C0921FC)
-  * version screen text 1.07 -> 2.42 (0x0C0F1142, 0x0C0F115A, 0x0C0F116C)
+  * version screen text 1.07 -> 2.50 (0x0C0F1142, 0x0C0F115A, 0x0C0F116C)
   * PAD_INFO load pointer 0x0C093D78 and 100 ms auto-save pointer 0x0C0EF4E8 -> load_stub / tick_stub
   * chromatic mode: the note handler's play request literal 0x0C08948C -> req_stub, pad start pointer 0x0C093F44
     and pad release pointer 0x0C093F38 -> play_stub / rel_stub,
@@ -48,7 +48,7 @@ if not __debug__:                                          # every check below i
     sys.exit('build.py needs its asserts: run it without -O and without PYTHONOPTIMIZE')
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import sp404fw
+import addonmap, sp404fw
 from sha import movl_pc, jmp, nop, long
 
 OFFICIAL_MD5 = '96a4e2622738acd48cbbbfc667ebcfe5'
@@ -56,7 +56,7 @@ BASE = 0x0C080000
 CAVE, CAVE_END = 0x0C080400, 0x0C080800
 DUMP, DUMP_END = 0x0C089EF4, 0x0C08A360
 SRC = os.path.join(HERE, '..', 'firmware')                 # the source
-BUILD = os.path.join(HERE, '..', '..', 'build')            # build products (gitignored)
+BUILD = os.path.abspath(os.environ.get('BUILD_DIR') or os.path.join(HERE, '..', '..', 'build'))   # build products (gitignored)
 # The last build confirmed on hardware (baseline.json's _what names it): where its fixed items sit (the packer anchors them there),
 # its pinned functions, the value each patch site gets, the audio path's bytes. Written once from that build; the
 # default build is checked against it.
@@ -95,10 +95,10 @@ LED_RANGE, LED_RANGE_OLD, LED_RANGE_NEW = 0x0C0CBF0C, bytes.fromhex('e406 3346 8
 REFRESH_RANGE, REFRESH_OLD, REFRESH_NEW = 0x0C0CC0E6, bytes.fromhex('e402 73fb 3346 890e'), 0xE403
 # Version screen (hold MARK at power-on): Roland's text routine 0x0C0F112C turns the version number 107 into
 # digits by adding '0'. The number itself (0x0C0F1128, also read by the removed test pages) stays 107; only
-# the text changes: last digit 7 + 0x2B = '2', middle digit 0 + 0x34 = '4', first digit 1 + 0x31 = '2': 2.42.
+# the text changes: last digit 7 + 0x29 = '0', middle digit 0 + 0x35 = '5', first digit 1 + 0x31 = '2': 2.50.
 # (src/tools/make_patch_data.py reads the release back from these three instructions.)
-VERSION_TEXT = ((0x0C0F1142, 0x7030, 0x702B),   # add #48,r0 -> add #43,r0 (ones digit: '7' -> '2')
-                (0x0C0F115A, 0x7030, 0x7034),   # add #48,r0 -> add #52,r0 (tens digit: '0' -> '4')
+VERSION_TEXT = ((0x0C0F1142, 0x7030, 0x7029),   # add #48,r0 -> add #41,r0 (ones digit: '7' -> '0')
+                (0x0C0F115A, 0x7030, 0x7035),   # add #48,r0 -> add #53,r0 (tens digit: '0' -> '5')
                 (0x0C0F116C, 0x7030, 0x7031))   # add #48,r0 -> add #49,r0 (hundreds digit: '1' -> '2')
 # More test page methods with no literal pool used from outside, no branch in, one vtable pointer:
 # (section, start, end, vtable slot, the same page's `return 0` method). An area made of a page's consecutive
@@ -250,6 +250,8 @@ PMASK_PTR, PMASK_FN, PMASK_LOAD = 0x0C0F1FE0, 0x0C085074, 0x0C0F1EDE
 # Varispeed follows copy / exchange: the file task's job wrappers (commands 12 / 11, 0x0C088BB0 / 0x0C088C6C) call
 # Roland's workers through their own literals, each loaded once; the workers take the pads from params 60 / 61
 XCOPY_PTR, XCOPY_FN, XCOPY_LOAD = 0x0C088BF8, 0x0C087A64, 0x0C088BD2   # copy worker (0 = done)
+IMPW_PTR, IMPW_FN, IMPW_LOAD = 0x0C088D24, 0x0C0880FC, 0x0C088CE8      # import jobs, WAV and AIFF (0 = done)
+IMPA_PTR, IMPA_FN, IMPA_LOAD = 0x0C088D20, 0x0C08838C, 0x0C088CF0
 XEXCH_PTR, XEXCH_FN, XEXCH_LOAD = 0x0C088CB4, 0x0C087DEC, 0x0C088C8E   # exchange worker (0 = done)
 # TIME/BPM LED: modes other than 1..8 (the chromatic menu, mode 9) blink the TIME/BPM button instead of
 # turning it off: `mov #0,r5` -> `mov #2,r5` (LED value 2 = blink)
@@ -274,6 +276,8 @@ VT, VT_END = 0x0C12F6B0, 0x0C1303BC
 # Diagnostics build (DIAG=1): the recorder (feat/diag.c) and its counters; DIAG.BIN on the card (docs/DEV_NOTES.md
 # "Diagnostics"). Never a release. Its identity in the file: the commit, '+' when tracked files differ from it.
 DIAG = os.environ.get('DIAG', '') == '1'
+# The add-on host (docs/ADDONS.md): in every build since v2.50 but the diagnostics build (it and the recorder do not both fit).
+ADDON = not DIAG
 def diag_id():
     root = os.path.join(HERE, '..', '..')
     try:
@@ -549,6 +553,11 @@ HOOKS = (
       'in the image and set only in the sample task', at=((6, '430b'),), only=tuple(OPEN_FN_LITS), nobranch=(-2, 2)),
     H('copy worker: file name', 'literal', {PATH_PTR: tuple(PATH_LOADS)}, PATH_FN, 'path_stub', 'chop',
       'file task, on a copy the UI starts', at=((0, 'd3'),), check=(_path_loads, 'the copy worker\'s file name literal')),
+    # (imp_stub tells them apart by T: the handler's cmp/eq #34,r0 / bf, nothing between them and the calls that sets it)
+    H('import job (WAV)', 'literal', {IMPW_PTR: (IMPW_LOAD,)}, IMPW_FN, 'imp_stub', 'chop', SMP,
+      at=((-4, '8822 8b03'), (2, '434b')), only=True, nobranch=(0, 2)),
+    H('import job (AIFF)', 'literal', {IMPA_PTR: (IMPA_LOAD,)}, IMPA_FN, 'imp_stub', 'chop', SMP,
+      at=((-12, '8822 8b03'), (2, '434b')), only=True, nobranch=(0, 2)),
     # ---- backups
     H('backup name filter: strcmp', 'literal', {BKCMP_PTR: BKCMP_LOADS}, BKCMP_FN, 'bk_stub', 'backup',
       UI + '; the backup page (Save\'s file list, Load\'s space check)', at=((4, '430b'),), only=True),
@@ -599,7 +608,25 @@ HOOKS = (
       UI + '; Roland\'s refresh, then the octave while it is open', only=True),
     H('pattern record page message (octave)', 'slot', {RECMSG_SLOT: None}, RECMSG_FN, 'recmsg_stub', 'chroma',
       UI + '; Roland\'s method, but not its redraw at a step while the octave is open', only=True),)),
-)
+) + ((
+    H('play page message', 'slot', {0x0C12E068: None}, 0x0C0C53B8, 'pmsg_stub', 'addon', UI, only=True),
+) if ADDON else ())
+
+def release():
+    """The release number the version screen shows, times 100: 241."""
+    ones, tens, hundreds = (int(chr(d + (new & 0xFF))) for d, (_, _, new) in zip((7, 0, 1), VERSION_TEXT))
+    return 100 * hundreds + 10 * tens + ones
+
+def addon_map():
+    """The map add-ons are checked against (addonmap.py): every area, patch site and RAM block of ours. A site is all
+    the bytes its row may change; vtable slots of the reused test pages' methods and the constants moved into the dead
+    filename helper are ours too."""
+    size = {'literal': 4, 'slot': 4, 'word': 4, 'insn': 2, 'bsr': 2, 'move': 2, 'code': len(DISP_OLD)}
+    areas = [(n, lo, hi) for n, lo, hi, *_ in AREAS if lo < CHOPRAM] + [('moved literals', HELPER, HELPER_CODE)]
+    sites = [(h['name'], h['kind'], s, size[h['kind']]) for h in HOOKS for s in h['sites']] + \
+            [('test page method', 'slot', s, 4) for s in (DEV_SLOT, *(x for _, _, _, slot, _ in EXTRA for x in slots_of(slot)))]
+    return addonmap.make_map(release(), any(h['feature'] == 'addon' for h in HOOKS), areas, sites,
+                             (CHOPRAM, CHOPRAM + CHOPRAM_LEN))
 
 def hook_value(h, syms):
     """What a row writes: its stub's address or a plain value."""
@@ -867,7 +894,7 @@ PLACEMENT = (
     ('.led', 'led', ('chr_knob', '.text.bkstubs', '.text.ptnstubs', 'vari_ev', '.text.rspstubs')),
     ('.dev', 'dev', ('base_bpm', 'cur_pad', 'show_bpm', 'pad_ratio')),
     ('.chra', 'chra', ('chop_xop',)),
-    ('.chrb', 'chrb', ()),
+    ('.chrb', 'chrb', ('.text.pmsgstub',) if ADDON else ()),
     ('.chrd', 'chrd', ('mute_page_event', 'chop_pend', '.text.smpstub', 'chr_smpmode', 'pol_fill')),
     ('.chrf', 'chrf', ('.text.panstubs', '.text.polstop', 'chr_stop')),
     ('.chri', 'chri', ('chop_set',)),
@@ -879,7 +906,7 @@ PLACEMENT = (
     ('.chru', 'chru', ('.text.chrstubs', 'chop_plan')),
     ('.chrv', 'chrv', ('chr_release', 'chop_erase', 'pan_channels')),
     ('.chrx', 'chrx', ('chr_check', 'chop_confirm', 'chop_count', 'pan_led')),
-    ('.chry', 'chry', ('chr_request', 'chr_page_refresh', 'pol_kept', '.rodata.st')),
+    ('.chry', 'chry', ('chr_request', 'chr_page_refresh', 'pol_closed', '.rodata.st')),
     ('.chrw', 'chrw', ('chop_tick', 'chr_rseek', 'chop_reset')),
     ('.chrg', 'chrg', ('.rodata.chr', A4, '.mutedata')),
     ('.mutea', 'mutea', ('pan_event', 'st_tick')),
@@ -912,7 +939,7 @@ PLACEMENT = (
     # all cleared by the first tick past the UI guard (ram_lo .. ram_hi): chop mode's slots, speeds, resampler state,
     # pan, pan glide
     ('.chopram (NOLOAD)', 'chopram', ('ram_lo = .;', '.chopram', A4, '.vbss', A4, '.pandata', A4, '.panram', A4,
-                                      '.ledram', A4, 'ram_hi = .;')))
+                                      '.ledram', A4, *(('.adram', A4) if ADDON else ()), 'ram_hi = .;')))
 # The placement packer (N1, owner 2026-12-12): what the build links, from PLACEMENT (the committed layout), REQUESTS and
 # the compiled objects' section sizes. Everything stays where PLACEMENT puts it, except: a requested move (item: piece);
 # a section PLACEMENT doesn't name (the recorder, in diagnostics builds) gets a place; a unit that overflows (a piece, or
@@ -938,7 +965,7 @@ DIAG_UNPIN = {a for a, *_, names in AREAS if len(names) > 1} - {'helper_m'} - \
 UI_CODE = ('chr_free', 'chr_holdget', 'chr_knob', 'chr_menu', 'chr_menu_ev', 'chr_off', 'chr_open', 'chr_padkey',  # (DEV_NOTES
            'chr_page_refresh', 'chr_used', 'chop_confirm', 'chop_pend', 'mute_close', 'mute_page_event',         #  "N1" c)
            'mute_page_refresh', 'mute_show', 'pan_event', 'pan_led', 'pan_open', 'pan_pos', 'pan_show', 'vari_display',
-           'vari_ev', 'vari_event', 'chop_valid')
+           'vari_ev', 'vari_event', 'chop_valid', 'ad_msg', 'ad_tick')
 # N1's layout (owner 2026-12-12): UI code into the two data blocks, chosen to empty whole areas (chrd, led, mutea,
 # chopm, chopw, polx1, chrs), so the space they free is in large pieces. (UI code followed by a stub stays: the vtable
 # block's, the free area's.)
@@ -946,6 +973,22 @@ REQUESTS = {'chr_knob': 'dumptxt',               # (with chr_menu until chr_knob
             **dict.fromkeys(('mute_page_event', 'chop_pend', 'pan_event', 'vari_event', 'chr_open', 'pan_show', 'chr_used',
                              'chr_menu_ev', 'chr_padkey', 'chr_holdget', 'chr_page_refresh', 'mute_page_refresh',
                              'chr_off'), 'fxtab')}
+# With the add-on host the space is too tight for the packer's search: where each function goes that has no place then,
+# found offline and checked like every layout (it must be the linker's, to the byte).
+# '<item': into the gap before that fixed item, which keeps its address. A function named here that has a place gives it up.
+# (recstubs first: at its baseline address, the start of aa5f0.)
+HOMES = {}
+if ADDON:
+    REQUESTS.update(chr_menu='bkstr', pan_led='fxtab')
+    del REQUESTS['chr_used']                     # (92 B: it stays in chrs)
+    HOMES = {'recstubs': 'aa5f0', 'ad_msg': 'bkstr', 'ad_tick': 'dumptxt', 'chr_ledwant': 'mutea', 'chr_ledsync': 'bd7c4', 'chr_ledtick': 'be510',
+             'chr_recbank': 'mutee', 'chr_octshow': 'aa5f0', 'ad_load': 'chrd', 'ad_scan': 'chopv', 'ad_focus': 'mutea',
+             'ad_all': 'aa5f0', 'ad_find': '<chr_page', 'ad_launch': 'cf568', 'ad_event': 'be258', 'ad_req': 'chrd',
+             'chr_vstopk': '<.text.polfind', 'chr_ledmask': '<.text.polstubs', 'chr_padled': 'bdbc8', 'chr_ptnera': 'aa5f0',
+             'chr_rec': '<chr_rseek', 'chr_rec_msg': '<.text.fillstub', 'chr_kstop': 'chrb', 'rsp_rsmev': 'mutea',
+             'rsp_ptnev': 'be258', 'rsp_ptnmsg': 'be510', 'rsp_ptnmidi': '<chr_rseek', 'rsp_start': 'be404', 'rsp_idle':
+             'polf2', 'rsp_refresh': 'bdpool', 'chr_ptnmap': 'polf1', 'chop_erase': 'chrx', 'st_tick': 'pand', 'chop_cpath':
+             'polt', 'chr_holdclr': '<chop_repoint', 'chr_smpmode': '<pan_channels', 'impstub': 'aa7a8'}
 DATA_PIECES = frozenset(n for n, lo, hi, k, _ in NEW if k == 'rodata')
 DATA_SECS = frozenset({'.wsp', '.vtdata', '.chopram (NOLOAD)', *('.' + n for n in CHR_DATA)})   # no code goes in these
 assert all(it in UI_CODE for it, pc in REQUESTS.items() if pc in DATA_PIECES), 'only UI code into a data piece'
@@ -954,7 +997,7 @@ assert all(it in UI_CODE for it, pc in REQUESTS.items() if pc in DATA_PIECES), '
 NEW_USED, MOVES, ITEMS, GAPS, NEW_SITES = (), (), {}, 0, []
 # Read-only data pieces overwritten whole (N1, owner 2026-12-12): the bytes their sections don't cover become FILL_BYTE,
 # so the hardware checklist tests every byte (if a table were live, what reads it gets zeros: an effect sounds wrong).
-FILL, FILL_BYTE = ('dumptxt', 'fxtab'), 0x00
+FILL, FILL_BYTE = ('dumptxt', 'fxtab') + (('bkstr',) if ADDON else ()), 0x00
 assert all(k == 'rodata' for n, _, _, k, _ in NEW if n in FILL), 'only data pieces are filled'
 DISCARD = ('.comment', '.note*', '.eh_frame*', '.data*', '.bss*')
 
@@ -1120,6 +1163,25 @@ def pack(ins):
             assert mov, f'{u}: {over} B too many and nothing it may give up'
             it = next((it for n, it in mov if n >= over), mov[-1][1])
             moves.append((it, size(it), remove(it), None)); homeless.append(it)
+    for it in HOMES:                                       # the written-down places
+        if it not in homeless:
+            assert it in claim and movable(it), f'HOMES: {it} is not a function that may move'
+            moves.append((it, size(it), remove(it), None)); homeless.append(it)
+    for it, pc in HOMES.items():
+        homeless.remove(it)
+        if pc.startswith('<'):                             # a gap: before the anchor of the item named
+            s = next(s for s in secs if pc[1:] in s[2])
+            k = s[2].index(pc[1:]) - 1
+            assert k >= 0 and _anchor(s[2][k]) is not None and s[0] not in DATA_SECS, f'HOMES: {it}: no gap before {pc[1:]}'
+            s[2].insert(k, it)
+            anch = {}
+            _layout(secs, ins, claim, anchors=anch)
+            assert anch[(s[0], k + 1)] >= 0, f'HOMES: no room for {it} ({size(it)} B) before {pc[1:]}'
+            continue
+        assert pc not in DATA_PIECES or it in UI_CODE, f'HOMES: {it} -> {pc}'
+        s = [s for s in secs if s[1] == pc and s[0] not in DATA_SECS][-1:] or [('.' + pc, pc, [])]
+        add(s[0], it)
+        assert free(unit(pc)) >= 0, f'HOMES: no room for {it} ({size(it)} B) in {pc}'
     homeless.sort(key=lambda it: (-size(it), it))
     def dfs(k):
         if k == len(homeless): return True
@@ -1169,7 +1231,7 @@ def run(cmd, **kw):
 def compile_all():
     os.makedirs(BUILD, exist_ok=True)
     run(['python3', os.path.join(SRC, 'gen_ratio.py')])
-    stage = ['-DPOL_ASM'] + (['-DDIAG=1', f'-DDIAG_ID="{diag_id()}"'] if DIAG else [])
+    stage = ['-DPOL_ASM'] + (['-DADDON', f'-DAD_HOST={release()}'] if ADDON else []) + (['-DDIAG=1', f'-DDIAG_ID="{diag_id()}"'] if DIAG else [])
     for c in (os.path.join(SRC, 'extra.c'), 'ratio.c'):
         run(['sh4-linux-gnu-gcc', *CF, *stage, '-c', c, '-o', os.path.basename(c)[:-2] + '.o'])
     run(['sh4-linux-gnu-gcc', '-mb', *stage, '-c', os.path.join(SRC, 'stubs.S'), '-o', 'stubs.o'])
@@ -1517,6 +1579,10 @@ def build(official):
         all(syms['ram_lo'] <= syms[n] and syms[n] + syms['size'][n] <= syms['ram_hi']
             for n in ('vari_tab', 'vari_dirty_ms', 'vari_vs', 'vari_snap', 'pan_tab', 'pan_gl')), 'heap RAM layout'
     changed = apply_hooks(img, new, syms)                 # every patch site (HOOKS)
+    if not DIAG:                                         # imp_stub's bra, a relocation written by hand: it lands on the tail
+        a = syms['imp_stub'] + 8
+        w, = struct.unpack('>H', new[a - BASE:a - BASE + 2])
+        assert w >> 12 == 0xA and a + 4 + 2 * (((w & 0xFFF) ^ 0x800) - 0x800) == syms['call_tail'], 'imp_stub: its branch'
     if not DIAG:                                         # every patch site of the baseline gets what it gets there
         got = {f'{s:#010x}': f'{hook_value(h, syms):#x}' for h in HOOKS if h['to'] is not None for s in h['sites']}
         bad = sorted(s for s in BASELINE['sites'] if got.get(s) != BASELINE['sites'][s])
@@ -1600,11 +1666,16 @@ def build(official):
                {x - BASE for n in NEW_USED for x in range(start(n), start(n) + len(extra[n]))} |
                {x - BASE for n in FILL for x in range(*PIECE[n])})
     assert set(diff) <= allowed, [hex(BASE + d) for d in diff if d not in allowed]
+    amap = addon_map()                                    # the add-ons' map names every byte that isn't Roland's any more
+    left = addonmap.covers(amap, [BASE + d for d in diff])
+    assert not left, f'changed bytes the add-on map does not name: {[hex(a) for a in left]}'
+    clash = addonmap.check_registry(amap)
+    assert not clash, 'a registered add-on would break: ' + '; '.join(clash)
     info = dict(extra={n: len(b) for n, b in extra.items()}, dev=len(dev), cave=len(cave), dump=len(dump), diff=len(diff), rewritten=rewritten, seen=sorted(seen),
                 stubs=dict(disp=disp_stub, ev=ev_stub, fill_fwd=fill_fwd, fill_rev=fill_rev, dump_ok=dump_ok),
                 ram=(syms['ram_lo'], syms['ram_hi']), persist=len(persist), wsp=len(wsp), helper=len(helper),
                 vt=(len(vt), vtd - VT, len(vtdata), VT_END - vtd),
-                load_stub=load_stub, tick_stub=tick_stub, free=syms['free'])
+                load_stub=load_stub, tick_stub=tick_stub, free=syms['free'], amap=amap)
     return out, info
 
 if __name__ == '__main__':
@@ -1624,6 +1695,7 @@ if __name__ == '__main__':
     out, info = build(open(a.official, 'rb').read())
     os.makedirs(os.path.dirname(a.o) or '.', exist_ok=True)
     open(a.o, 'wb').write(out)
+    json.dump(info['amap'], open(os.path.join(BUILD, 'addon-map.json'), 'w'), indent=1)
     print(f'wrote {a.o} ({len(out)} bytes, MD5 {hashlib.md5(out).hexdigest()})')
     print(f"free area: {info['cave']} of {CAVE_END - CAVE} B code/data; heap RAM tables {info['ram'][0]:#x}..{info['ram'][1]:#x} "
           f"(cleared at the first tick past the UI guard); "

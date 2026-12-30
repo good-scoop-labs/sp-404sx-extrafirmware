@@ -92,6 +92,17 @@ static int mock_seek(int h, int off, int a, int w) { return 0; }
 #define RAM_CLEAR() (memset(&chop_tab, 0, sizeof chop_tab), memset(&vari_tab, 0, sizeof vari_tab), memset(vari_vs, 0, sizeof vari_vs), \
                      memset(vari_snap, 0, sizeof vari_snap), vari_dirty_ms = 0, memset((void *)&pan_tab, 0, sizeof pan_tab), \
                      memset(pan_gl, 0, sizeof pan_gl), memset(pol_c, 0, sizeof pol_c))
+#if defined ADDON && !defined R_MALLOC                       /* the add-on host (test_addon models its card and heap) */
+static void *mock_malloc(unsigned n) { return malloc(n); }
+static void mock_free(void *p) { free(p); }
+static void mock_purge(unsigned a, unsigned n) {}
+static int mock_keynow(int id) { return 0; }
+#define R_MALLOC mock_malloc
+#define R_FREE   mock_free
+#define R_OPURGE mock_purge
+#define R_IPURGE mock_purge
+#define R_KEYNOW mock_keynow
+#endif
 #ifndef R_REFILL                                            /* Roland's card refill: nothing streams here */
 static int mock_refill(void *feeder) { return 1; }           /* (test_stream models it) */
 #define R_REFILL mock_refill

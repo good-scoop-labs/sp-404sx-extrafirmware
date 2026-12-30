@@ -3577,3 +3577,396 @@ slots. The new check fails without the fix; the whole suite passes.
   changing bank, leaving while open, the chromatic menu afterwards; the octave saved 1.5 s after leaving. Build B fails
   the first two, as on hardware.
 - baseline.json has the page's three slots and .text.recstubs (0x0C0AA5F0); patch data, same.sh and the docs are on C's hash.
+
+## Add-ons: phase 0, traces and size (2026-12-21; official image read only, nothing run on hardware)
+Brief: docs/ADDON_BUILD_PROMPT.md. "Read" = seen in the code; "open" = not settled.
+
+### For the host
+- a. **malloc 0x0C0EFF70 / free 0x0C0F0010** (read): 8-byte aligned, sizes rounded up to 48 B steps, 0 when it fails,
+  free(0) harmless. Both lock (0x0C0EE7A8 / 0x0C0EE7E0) while 0x0C138F4C is set; its setter 0x0C0EFF68 is loaded only in
+  start-up code (0x0C0E4CB0). Fine from the tick.
+- b. **0x0C080828(addr, len)** (read): operand cache only, write back + invalidate per 16 B line (0xF0800008), run from
+  the uncached mirror. Its twin **0x0C080820** does the instruction cache (0xF0000008); Roland's vector installer
+  0x0C0E6164 calls both. The loader must call both: 828, then 820.
+- c. **Folders** (read): Roland's scan 0x0C0878B8 opens `/ROLAND/IMPORT` (no slash at the end) with mode 1, reads 520 B
+  entries until a read is < 0, skips attribute 0x10; long names at +8; a missing folder is an open < 0. Use `/EXTRA`.
+  Open: a file opened while the folder is open (no Roland code found that does it). The scan collects names first.
+- d. **Buttons** (read): RESAMPLE 33 (LED 17), REC 32 (LED 64), SUB PAD 0 (LED 62). Stock ignores SHIFT for 32 / 33: REC
+  opens page 4, RESAMPLE page 5; their releases do nothing. Id 0 isn't in the page's table. pev_stub sees press and
+  release first. SUB PAD's sound is a separate path (panel note 45 -> chr_note -> chr_request, chr_st.sub set): the
+  play request is dropped there while SHIFT is held and an add-on has the button. Menu to close first on the play page:
+  mute_st.open. Power-on: Roland's checks (0x0C0D18D4.., 0x0C0BFC54..) never ask for id 0. They use 0x0C0AFBB8(id), the
+  key matrix itself: use that for "SUB PAD held", not R_HELD (an event-fed table; open whether it knows a button
+  held since power-on). RESAMPLE and SHIFT held at power-on do have stock meanings.
+- e. **Play requests**: the note loop runs in the sample task. chr_request sees the note handler's requests with their own
+  kind. It doesn't see chr_note's own R_PLAYREQ (chromatic MIDI and pattern notes), nor two Roland callers, 0x0C08B34C
+  (kind 6) and 0x0C0947F4 (kind 0; no caller found). H_PAD therefore sits in one function both of ours call.
+- f. **Tick stack** 4 KB. R_OPEN's own frame is 296 B; header 44 B + names 52 B are small beside it. Estimate, not measured.
+- g. **Leaving the page** (read): every page change goes through 0x0C0BE800 / 0x0C0BE890, which call the old page's leave
+  method (play page: slot 0x0C12E058 -> 0x0C0C5328). The tick's CURPAGE test sees a change that lasts 100 ms, but not
+  while the tick loop is off (o).
+- h. **Message slot 0x0C12E068** (read): 0x0C0C53B8, reached only through the vtable, not in HOOKS yet. It acts on
+  messages 18 / 19 only: an import reply on the play page is ignored.
+- i. **When to scan**: the first tick after the one that read CHOP.BIN (chop_tick returns early on that one).
+- **State**: the play page event and the play request can run before the first tick has cleared the heap RAM. Focus,
+  count and "done" must be in the image (0 there); only the table of add-ons may be in heap RAM.
+
+### For NORM
+- j. **Import** (read): 0x0C095FF4 sets parameter 46 (pointer to the name) and 61 (pad) and posts 34 / 35. The job copies
+  the name when it starts; keep it until the reply. WAV job 0x0C0880FC: delete `.TMP`, rename the pad file to `.TMP`,
+  save the entry in RAM, convert, set the entry, save PAD_INFO, reload the head buffer, delete `.TMP` and the source. A
+  failed conversion puts file and entry back. **A failed PAD_INFO save does not**, and leaves `.TMP` and the source.
+  **A power cut in between leaves the old sample only as `.TMP`**: every use of that name is in the file jobs, none at
+  start-up, and the next job on that pad deletes it.
+- k. **Bit for bit** (read): 16-bit 44.1 kHz takes 0x0C085D1C: bytes swapped on reading (0x0C087000), frames passed on
+  unchanged, swapped back on writing (0x0C087260). No gain, dither or trim seen; frames = data bytes / (2 x channels).
+  To confirm on hardware by comparing files.
+- l. **Pad file** (read): audio from 512, entry +4 and +12 = 512 + bytes, +21 = 1 WAV / 0 AIFF, +22 channels, 16-bit.
+- m. **Setter 0x0C082B98(id, value, pad, 0)** (read): ids 31..44 are posted to the sample task with the pad number, so any
+  pad works. 32 start, 33 end, 36 lo-fi, 38 gate, 39 loop, 40 reverse, 41 level, 42 original BPM, 43 sync, 44 the BPM at
+  +28. 0x0C08F274 is the same call with flag 0. The tick's auto-save 0x0C08A700 saves. The import itself resets only start,
+  end, loop, gate and the two BPMs: level, lo-fi, reverse and sync stay.
+- n. **Card speed: open.** Not in the code; needs a measurement on hardware.
+- o. **Fingerprint** (read): pad_fp reads +4, +21, +22. The job writes them only with the same values when format, length
+  and channels are the same. Roland's import page also stops the tick loop first (0x0C0EF4AC at 0x0C0C1EDC, on again
+  0x0C0EF4BC when it closes). **API point 4 (H_TICK returning 2) isn't needed.** If NORM stops the loop too: no H_TICK, no
+  forced H_CLOSE and no auto-save meanwhile, so its timeout and turning it on again belong in H_REFRESH / H_MSG.
+- A pad file held open by its head buffer: a second open for reading is refused only if the first allows writing
+  (0x0C0DBA44); opening for writing is refused.
+
+### Real size (host in the real functions; scratch builds, never flashed)
+Compiled code, data and the new stub, against v2.41 (2,064 B free, 668 B in gaps):
+
+| Variant | Size | Free after | 
+|---|---|---|
+| name-list scan, own buttons (the brief's) | 1,608 B | 492 B |
+| files opened inside the folder loop, own buttons (needs c) | 1,520 B | 580 B |
+| name-list scan, RESAMPLE only | 1,488 B | 612 B |
+| one fixed file name, own buttons | 1,388 B | 712 B |
+
+- **Owner, 2026-12-21: the ceiling is raised to about 1.6 KB; the brief's version gets built** (name-list scan, own
+  buttons), knowing that envelope, swing, tempo per pattern and MFX buttons don't fit after it without new space.
+- All are above the brief's 1.3 KB ceiling. The largest free piece left is 80..160 B; the gaps (632 B) lie between fixed items.
+- They link only with extra placement: play page UI code and ad_tick into `bkstr` / `dumptxt` (bkstr then has to be
+  filled and tested like the other two), chr_used out of fxtab. The exhaustive packer didn't finish in 8 minutes; the
+  scratch builds used a bounded random search.
+
+## Add-ons: phase 1, specification, SDK, tools, tests (2026-12-22; firmware file unchanged, nothing run on hardware)
+- **docs/ADDONS.md** is the specification. `sdk/addon.h` is the one interface file: the host includes it too.
+- **core/addon.c** is the host. extra.c includes it with -DADDON only; no build sets it, no function calls into it yet.
+  For test build A: `ad_event` at the head of mute_page_event, `ad_focus(H_REFRESH, ..)` at the head of mute_page_refresh
+  (AD_NONE: go on), `ad_req` in place of R_PLAYREQ in chr_request and chr_note, `ad_msg` from a new stub for slot
+  0x0C12E068, and in chop_tick `ad_st.done |= 1` where it has read CHOP.BIN, `ad_tick(ms)` after that early return.
+- **Size with those calls: 1,628 B compiled + 16 B for the stub = 1,644 B** (section sizes against v2.41, not linked).
+  Phase 0's sketch was 1,608 B; the limit is about 1.6 KB (stop at 1,650). 48 B of heap RAM.
+- Changed against the phase 0 sketch:
+  - The scan keeps 32 names, not 4: four text files in the folder would have kept every add-on out. In the heap block, not
+    on the stack.
+  - A relocation outside the image refuses the file (the sketch passed over it).
+  - The launch press's release is taken (`ad_st.eat`).
+  - H_INIT < 0: the block goes back to the heap (both caches are purged at every load, so a reused block can't be stale).
+  - SHIFT + SUB PAD is only silent on the play page, and gives no H_PAD.
+  - `ad_focus` answers -1 for every "done"; no focus is AD_NONE (-2).
+- **A window that stays:** a task can be interrupted between "is the focus still mine?" and clearing it. If the UI task
+  opened another add-on exactly there, that one would lose the focus at once; its button opens it again. A few
+  instructions wide; closing it needs interrupts off.
+- **build.py** writes build/addon-map.json (addonmap.py), checks that every changed byte of the image lies in one of the
+  map's areas or sites, and stops if a registered add-on's address is ours. `api` is null until a HOOKS row has the feature
+  `addon`.
+- **sdk/roland107.h** is generated (`python3 sdk/gen_roland107.py`); a name is added to the list in that script. A test
+  fails if it is out of date.
+- **Tests:** test_addon.c (host) and test_addon_py.py (tools; with SH_PREFIX also the example: packed, relocated as the
+  linker does it, taken by the host). Each check of the host was taken out in turn and the test failed, except the header's
+  own short read: the read after it fails as well.
+- For test build A: the packer needs a bounded search (phase 0), bkstr filled and tested (owner agreed), a Backup Save and
+  Load in the checklist, AD_HOST to the build's release.
+
+## Add-ons: phase 2, test build A (2026-12-22; not run on hardware yet)
+- **Build:** `ADDON=1 python3 src/tools/build.py official/sp404sx_up.bin -o OUT` (SHA-256 ed7a2112c2b33e85...). Without ADDON the
+  build is v2.41 to the byte. same.sh checks both, side by side. The version screen still says 2.41.
+- **DIAG=1 and ADDON=1 don't fit together** (28 B of RAM and too much code): build.py refuses. Owner agreed 2026-12-22.
+- **Placement:** the packer's search doesn't finish with the host in. build.py's HOMES says where each homeless function goes
+  (found offline by annealing over the measured sizes). chr_menu and ad_msg in bkstr (filled, so tested), ad_tick in dumptxt,
+  pan_led in fxtab. **436 B free, the largest piece 60 B**; 636 B in gaps. A function that grows can need a new HOMES table.
+- **What changed in the code** (each function compared with v2.41's, addresses and constants' places aside): only chr_request,
+  chr_note, chop_tick, mute_page_event, mute_page_refresh, each by its call. chop_tick is the same up to its CURPAGE guard. The
+  audio path's bytes are the baseline's.
+- **404Next's emulator** (its main at be53fd9; doesn't model the caches): its flash gate passes on build A line for line as on
+  v2.41, with Roland's update taking the unit back to 1.07. src/tests/emu_addon.py makes the card files and runs nine sessions
+  with add-ons: all pass on build A.
+- It found two things: R_SHOWS's second argument must be 1 (0: a dark display; the proof of concept's example had 0), and
+  SHIFT + SUB PAD is silent on v2.41 already, though phase 0 (d) read it as a note. `ad_req` drops the note anyway; if hardware
+  is silent too, that part (about 40 B) can go.
+- In a chromatic bank H_PAD gets the source pad, not the key.
+
+### Hardware checklist, test build A (never flashed; test build B below replaces it)
+Card files from `python3 src/tests/emu_addon.py OUT`: put the content of one set into a folder EXTRA on the card.
+0. **On v2.41, before flashing:** SHIFT + SUB PAD with a sample on the last pad: silent?
+1. No EXTRA folder: SHIFT + RESAMPLE, SHIFT + SUB PAD and SHIFT + REC as on v2.41; resampling, pads, SUB PAD, MIDI, chromatic
+   (MON and POL), chop, pan and mute menus, effects one by one; **Backup Save and Load**; the chromatic menu (it moved).
+2. **Update back to v2.41 from the card with GOOD in EXTRA, and forward to build A again.** Early, so the way back is known.
+3. An empty EXTRA folder: as 1. Then BROKEN: the unit starts as always; SHIFT + SUB PAD opens the one good file.
+4. GOOD: SHIFT + RESAMPLE opens the example: RESAMPLE and pad 1 blink, the display says Err (no LIBRARY folder), EVN or ODD.
+   Pads are silent. CANCEL closes it; pads, menus and display as always. SHIFT + SUB PAD opens the other one and closes the
+   first. Open and close 50 times.
+5. While it is open: MIDI notes (silent), a running pattern's pads (silent), the card pulled.
+6. SAME: SHIFT + RESAMPLE goes from the first to the second, then closes.
+7. **Ten power cycles with GOOD, opening the example each time** (the caches: only hardware can show this).
+8. SUB PAD held at power-on: no add-on opens, bank protection as it was.
+
+## Add-ons: test build B, the host on v2.42 (2026-12-23, branch addon-v242; confirmed on hardware)
+Replaces test build A (on v2.41, never flashed). addon-phase2 with main (v2.42) merged in; the interface is unchanged (0.1).
+
+| build | SHA-256 | MD5 | program bytes changed | free | gaps |
+|---|---|---|---|---|---|
+| B, `ADDON=1` | `691b3fcfcfa381fcf1a5bb012ce7fb38576acd8393a98a8cd17c3d13f45970d2` | 4139aded708ba9cad8fcb51207e17272 | 21,100 | 472 B in 42 pieces (largest 60 / 40 / 32) | 28 B |
+
+- **Without ADDON the build is v2.42 to the byte.** The version screen of B says 2.42 too.
+- **Space:** v2.42 had 1,420 B free and 668 B in gaps before fixed items; the host needs about 1,600 B. HOMES may now name such a
+  gap (`'<item'`), and a placed function that has to move (chr_smpmode, 28 B: without that move it was 4 B short). Found by
+  annealing over the measured sizes. deadclosure.py and deaddata.py list nothing new to reclaim on v2.42.
+  What is left is too scattered for another feature: the next one needs new space.
+- **Owner: SHIFT + SUB PAD is silent on the unit.** `ad_req`'s case for it is gone (40 B); the button still opens an add-on.
+- **Changed code against v2.42** (sections of the object files): chop_tick, chr_note, chr_request, mute_page_event and
+  mute_page_refresh, each by its call. The other functions are the same; 34 moved. New patch site: 0x0C12E068 only. Pinned
+  functions, stubs and the audio path are at the baseline's addresses (build.py checks).
+- **Checks:** all host tests with and without the host; same.sh; 404Next's emulator: its flash gate passes (with Roland's
+  update back to 1.07), and all ten add-on sessions (new: SHIFT + SUB PAD opens the add-on and makes no note).
+  The emulator doesn't model the caches: item 7 below is only shown by hardware.
+
+### Hardware checklist, test build B
+Card files: out/addon-test-B (or `python3 src/tests/emu_addon.py OUT`). Copy a set's EXTRA folder to the top of the card.
+1. No EXTRA folder: SHIFT + RESAMPLE, SUB PAD and REC as on v2.42; resampling, pads, SUB PAD, MIDI, effects one by one,
+   **Backup Save and Load**.
+2. **Update back to v2.42 from the card with GOOD's EXTRA on it, and forward to B again.** Early, so the way back is known.
+3. What moved: the chromatic menu; MON and POL, a stereo source with several notes (no dropouts); the pads' lights in a
+   chromatic bank; HOLD; chop mode on and off; mute, pan and speed menus with their lights.
+4. Patterns: record and play chromatic notes and slices; a one-shot note stops with the pattern; DEL + a held key; the octave
+   on the record page (SHIFT + TIME/BPM, CTRL 3), also in `ErS`; record a pattern while resampling.
+5. An empty EXTRA folder: as 1. BROKEN: the unit starts as always; SHIFT + SUB PAD opens the one good file.
+6. GOOD: SHIFT + RESAMPLE opens the example: RESAMPLE and pad 1 blink, the display says Err (no LIBRARY folder), EVN or ODD.
+   Pads are silent. CANCEL closes it; pads, menus and display as always. SHIFT + SUB PAD opens the other one and closes the
+   first. Open and close 50 times.
+7. **Ten power cycles with GOOD, opening the example each time** (the caches).
+8. While it is open: MIDI notes (silent), a running pattern's pads (silent), the card pulled.
+9. SAME: SHIFT + RESAMPLE goes from the first to the second, then closes.
+10. SUB PAD held at power-on: no add-on opens, bank protection as it was.
+
+### Test build B confirmed (2026-12-23)
+- **Hardware (owner):** "everything went as expected", the example opens (Err, pad 1 blinks); then "you can record build b as
+  confirmed". The checklist's items were not reported one by one: if a fault turns up later, start with the ten power cycles.
+- **Emulator, more than before:** the update from B to v2.42 and from v2.42 to B, by the update gate (its card has no EXTRA folder);
+  the example opened and closed 50 times; ten power cycles; v2.42's own sessions (the octave on the record page, erasing, MON and
+  POL, banks, HOLD, menus afterwards, the octave saved over a power cycle): 19 pass on B as on v2.42. Six others fail alike on
+  both: early drafts of those sessions with wrong expectations, replaced before v2.42's release.
+- same.sh now expects B's hash with ADDON=1. The new site 0x0C12E068 goes into baseline.json when the host is in the default build.
+
+## NORM: part 1, the speed test (2026-12-23, branch addon-norm; no firmware change)
+- **A clock (phase 0 "n" and the recorder's "no timer" are answered):** the word 0x0C1389E8 goes up by 24 every ms, in the
+  timer interrupt 0x0C0B244C (MTU2 channel 2; start-up 0x0C0B2570, about 3.2 s after power-on). Plain RAM, reading it has no side
+  effect. Found through 404Next's docs/hardware/core.md, read in the image. R_CLOCK in the SDK.
+- **A pad's file name:** 0x0C0953FC(buf, pad), .WAV or .AIF by the entry's +21. R_PADFILE in the SDK.
+- R_LOCK is a semaphore (0x0C0EB0A0), it masks no interrupt: the clock runs on during a read.
+- **addons/speed/speed.c -> SPEED.BIN:** reads the last pad's file, 48 pieces each of 4, 8, 16 and 32 KB, up to 40 ms a tick. Shows
+  P 4, the average time of a piece in tenths of a ms, H + the longest in ms, then P 8 ...; reads only.
+- Emulator, build B: long, short and no sample; CANCEL while reading and opening again; the card pulled; a sample sounding
+  meanwhile plays exactly. **Its card has no delays** (4 KB: 0.0 ms), so the numbers can only come from the unit.
+- 404Next's emulator measures a 10 s sample as about 5.8 s, on stock 1.07 as on ours: use sounds of 4 s or less there.
+
+### The speed test on the unit (owner, 2026-12-23; 8 GB SDHC, Micron)
+| Piece | nothing playing: average / longest | a sample playing: average / longest |
+|---|---|---|
+| 4 KB | 1.2 / 2 ms | 1.3 / 2 ms |
+| 8 KB | 2.1 / 3 ms | 2.3 / 10 ms |
+| 16 KB | 3.5 / 4 ms | 4.4 / 11 ms |
+| 32 KB | 6.5 / 7 ms | 7.1 / 13 ms |
+
+About 5 MB/s. `---` lasted about 1.5 s; the averages at 40 ms a tick give 1.6 s, so the clock is right. No dropouts heard
+(owner, 2026-12-24). NORM takes 16 KB pieces (32 KB is hardly faster and holds the card longer) and 40 ms a tick: about 1.5 MB/s, a stereo
+minute in about 7 s (estimate).
+
+## NORM: part 2, step N1, measure only (2026-12-24, branch addon-norm; no firmware change; not run on hardware yet)
+- addons/norm: norm.c, norm_core.c (the brief's arithmetic), test_norm.c, check.py (the expected display for each pad of a card,
+  on a computer). User's page: docs/NORM.md. Emulator sessions in emu_addon.py.
+- **A slice** is told by Roland's data only: PADPTR[pad] isn't the pad's own entry. Its pad has no file of its own.
+- **Points** are byte positions in the file; whole frames are measured, also one a point cuts.
+- **Decided here:** a run is a number, the tick's results count only for the run the page wants, so closing and opening again
+  before the next tick can't mix two samples up. The pad is read when it opens; playing another pad afterwards doesn't change it.
+- **Checks:** 1,021 host checks (18 of 18 deliberate faults caught); emulator on build B: G24, G 6 (WAV mono, AIFF stereo), G 0, an
+  empty pad, CANCEL, the card pulled; every sample on the card is unchanged afterwards. The image names no write or create routine.
+
+### Hardware checklist, N1 (out/addon-norm; take SPEED.BIN and EXAMPLE.BIN out of EXTRA: the same button)
+1. WAV and AIFF, mono and stereo: the display against check.py. A long sample too: how long does it count?
+2. A sample trimmed with START / END so that its loudest part is outside: more dB than untrimmed.
+3. Silence, an empty pad, a chop slice: `---`.
+4. While it counts: pads silent, a sample already playing goes on without dropouts. At the result: pads play.
+5. CANCEL halfway, SHIFT + RESAMPLE halfway, then another pad: the right result.
+6. Afterwards: pads, menus and resampling as always.
+
+### N1 on hardware (owner, 2026-12-24)
+"The counter looks good", on to N2. The checklist's items were not reported one by one. For N2, read in the image: the import page
+asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C1F54).
+
+## NORM: part 3, step N2, a louder copy on a free pad (2026-12-24, branch addon-norm; no firmware change; not run on hardware yet)
+- **How:** NORM writes /ROLAND/IMPORT/XNORM.WAV or .AIF (the source times the gain, all of it, not only between the points), 16 KB
+  pieces, 40 ms a tick; then Roland's import puts it on the pad, asked for as Roland's page does (roland.h has the sequence); then the
+  source's settings are set on the copy. The source's file is only opened for reading.
+- **Before the import:** the pad must still be free and its bank unprotected; the source's entry must be the one that was measured.
+- **It deletes only its own two names:** when stopped or failed, and when it opens (a power cut can leave one). Not while
+  Roland's job may still read it (no reply, or the page gone): then at the next opening.
+- **Traced:** parameters 32 / 33 (0x0C08B090, 0x0C08B0B8) take PAD_INFO's value less 512 and keep a smallest length; the first version gave
+  every copy points 512 bytes too high, found by comparing whole cards. Posting the job hands over to the file task at once, so what the
+  display shows meanwhile must be written before. Roland's reply for a card pulled during the import is "full", not 19.
+- **No reply:** given up after 30 s + 8 x the time the writing took.
+- **src/tests/emu_norm.py:** compares every file and every pad's entry on the card before, after and after a power cycle, and the copy
+  with its source sample by sample. It needs a local patch of 404Next's emulator: a script step `save_card = "file"` (the
+  card in the slot as a raw image, Card::write_image_file) and EMU_CARD_MB, the size of the formatted card (it can't format 64 MB; 128 works).
+- **Results:** 2,073 host checks; 34 of 35 deliberate faults caught (the 35th, not turning the lights off before the bank changes, makes no
+  lasting difference: the next redraw does it). Emulator on build B, all pass: WAV / AIFF, mono / stereo, 40 s, changed settings, another bank, two in a
+  row, `G 0`, `Prt`, `Ptn`, CANCEL while writing, a full card (writing, and importing), the card pulled (writing, and importing), power off while writing.
+  Where no copy was made the card is as before. The 14 add-on sessions pass; default build and build B unchanged.
+- **Left behind:** card pulled or power cut while writing: up to a few lost clusters (space, no file harmed), as with any
+  recording. Card pulled during the import: Roland's unfinished pad file; the pad stays empty and the next copy to it is right.
+- VARISPD.BIN appears on the card after the copy: our firmware saves it after any import (checked with a plain one).
+
+### Hardware checklist, N2 (out/addon-norm; build B; a fresh backup of the card first, opened to see that it works)
+1. One small sample: SHIFT + RESAMPLE, a blinking pad, REC. The copy is louder, the source as before. On the computer:
+   `check.py CARD SOURCE COPY`. Go on only if it says the copy is right.
+2. WAV and AIFF, mono and stereo; a trimmed one, one with loop / reverse / lo-fi. check.py for each.
+3. A long sample: how long does it count, how long do the dots blink?
+4. CANCEL while it counts: the pad stays empty, ROLAND/IMPORT has no XNORM file.
+5. While a pattern plays: `Ptn`. A protected bank: `Prt`.
+6. Afterwards: power off and on, the copy plays; pads, menus, resampling as always.
+(Pulling the card can be left out: there is no spare card.)
+
+### N2 on hardware (owner, 2026-12-29)
+"It works." The checklist's items were not reported one by one. Next: N3 (the same pad), on the owner's OK.
+
+## NORM: part 4, step N3, the same pad (2026-12-30, branch addon-norm; no firmware change; not run on hardware yet)
+- **How:** REC at the result asks `rEP`, REC again replaces: N2's writing and import with the pad itself as the destination. Until Roland's
+  import the sample is only read. Right before it: the entry must be what was measured, the bank unprotected and not sliced.
+- **A failed import:** Roland's job has put the old sample back. If only its PAD_INFO save failed, the louder one is there: NORM sets the
+  settings and measures again, so the gain is never applied twice.
+- **No reply** (30 s + 8 x the writing time): `Err`, it can only be closed; a late reply is still taken. Seen in the emulator with the card pulled at some moments
+  of the import; at others Roland replies "full".
+- **POL cache (found in the emulator, bit by bit):** pol_step starts a bank's cache over only when the source's handle, head end or piece count
+  changes. After an import of the same length all three can be the same: notes had the new audio for the first 0.37 s (the head) and the
+  old after it. NORM moves the start point 4 KB on for 0.6 s, then back (one frame isn't seen: the card position is rounded).
+  A plain Roland import of a sample of the same length over a POL source has the same fault, in v2.40 .. v2.42 too: reproduced and
+  fixed for v2.50 (next section). NORM keeps its way round, for firmware without the fix.
+- **Tempo:** setting start or end makes Roland load the pad again (event 256), and that estimates both BPMs anew. So the tempo is set last, 0.6 s after
+  the last start point; for a copy too.
+- **Chop mode:** a slice shows `---`. The chopped sample's own pad, above its slices, could be measured: it isn't replaced (the slices hold the old
+  audio), REC shows `---`; a copy is allowed. Told by Roland's data: a pad of the bank whose PADPTR isn't its own entry.
+- **Chromatic mode:** the current pad is the source, whichever key was played.
+- **Power off during the import:** pad file unfinished, the pad's entry empty after switching on, the old sample whole as
+  A00000nn.TMP; the next import or recording on that pad deletes it. A pad file from an AIFF has a WAV header but big-endian audio, so it can't
+  be imported again as it is: addons/norm/rescue.py writes an ordinary WAV from the .TMP (byte order by the smoother signal); imported again in
+  the emulator every sample is the same (WAV, AIFF, mono, stereo).
+- **Emulator:** the local patch has one more step, `save_audio = "file"`: what was played since `capture`, 16-bit stereo, little-endian. emu_norm.py compares it
+  with the pad's file on the card.
+- **Results:** 2,553 host checks; 32 of 33 deliberate faults caught (the 33rd is covered by the check for slices). On build B: the 33 sessions of
+  emu_norm.py and the 14 of emu_addon.py pass; all host tests pass; default build and build B unchanged.
+- **Not tried in the emulator:** a pattern that plays the replaced pad (the pattern file is compared, not heard).
+
+### Hardware checklist, N3 (out/addon-norm; build B; a fresh backup first, on the computer)
+1. One short sample that may be lost: SHIFT + RESAMPLE, REC (`rEP`), REC. Louder? `check.py CARD A1 BACKUP`. Go on only if it says it is right.
+2. CANCEL at `rEP`, and while it counts: the sample as before.
+3. The same pad again: `G 0`, REC does nothing.
+4. A pad with speed, pan, mute group, loop, reverse: all as before, also after switching off and on.
+5. AIFF, mono, a trimmed one, a long one (how long do the dots blink?).
+6. A long sample that is the source of a `POL` bank: hold notes to the end, no jump in level. The same in `MON`.
+7. A chopped bank: `---`. A pattern that uses the pad: plays, louder.
+8. A copy on a free pad still works.
+
+### N3 on hardware (owner, 2026-12-30)
+"The normalization works." The checklist's items were not reported one by one. NORM is complete; next: phase 4 (release), on the owner's OK.
+
+## v2.50, part 1: the POL cache after an import (2026-12-30, branch release-v250; test build A; not run on hardware yet)
+- **Fault (v2.40 .. v2.42):** a sample of the same length imported over a POL bank's source: its notes play the new audio for 0.37 s, then the
+  old one, until the cache starts over for another reason. Reproduced in the emulator with Roland's own import (emu_norm.py, `import: over a
+  POL source`): v2.42 and build B fail.
+- **Fix:** Roland's close of a head buffer (0x0C08A880) calls the entry reset exactly once, with the pad, on either way through it, and so
+  chop_reset (reset_stub). Import, copy, exchange, delete and a load of the pad close its buffer first. pol_kept, which chop_reset asks last, is
+  now pol_closed: for a pad that isn't one of the 11 kept ones it sets its bank's cache handle to -1. So pol_serve serves nothing from it at
+  once, and the next pol_step starts it over. (The handle, not n = 0: a limit left by a failed read must go too.)
+- **Space:** +12 B. Free: default 1,408 B, ADDON=1 460 B in 42 pieces + 28 B in gaps. No REQUESTS / HOMES change; pinned items, sites and audio
+  as in the baseline.
+- **Compared:** only pol_closed's code differs from v2.42 / build B (objects without addresses); 159 bytes of the unpacked image, at the same 5
+  places in both builds.
+- **Tests:** pol_newfile_tests in test_chop.c (9 of its checks fail without the fix); 7 of 7 deliberate faults caught; all host tests; ADDON=1: 34
+  sessions of emu_norm.py, 14 of emu_addon.py; default build: the import session.
+- **SHA-256:** default 78c69c9917a2c6bcd0bb5e4fed54c10d7a33c2115592099d2202642385bda5d4, ADDON=1
+  8f80f1578984abb33fbb69a522de3d62aa8cce999e1e7c4f0172e90d61b10db6 (test build A). same.sh says `differ` until the hardware OK.
+- Found on the way: imports in a chopped bank (part 2).
+
+### Hardware checklist, part 1 (in out/v250-test-B too)
+1. A long sample as the source of a `POL` bank; hold a note to the end. Import another sample of exactly the same length over it: a held
+   note plays the new one to its end, also a chord, also with REVERSE.
+2. As before: `POL` / `MON`, long chords at a high pitch without dropouts, start / end edits of the source, copy / exchange with a pad of the bank.
+3. A chopped bank, a pattern with chromatic notes, NORM.
+
+## v2.50, part 2: imports in a chopped bank (2026-12-30, branch release-v250; test build B; not run on hardware yet)
+- **Fault (chop mode, up to v2.42; seen in the emulator with Roland's import):** the import job writes the pad's entry through the pointer table
+  (PADPTR), and for a slice's pad that is the slice's entry in chop_tab, not the pad's own in PAD_INFO.
+  - Onto a slice's pad: the slice's points are overwritten (it then plays another part of the chopped sample); the hidden pad's file is replaced
+    without a word, and the pad's own entry is reset (empty), so the pad is empty with chop mode off. The file stays on the card.
+  - Onto the chopped sample's pad when that is a slice too (pad 1), another length: chop mode goes off by itself, the sample plays, and the
+    pad is empty after switching off and on.
+  - Onto the chopped sample's pad, the same length: the other slices play the old sample until switching off and on (their buffers and handles
+    are the old file's; pad_fp doesn't change).
+  - (Not a fault, reported as one at first: the chopped sample's own pad above its slices is silent. It is meant to be.)
+- **Fix (owner: refuse, as delete and exchange do; Roland's own error is enough):** the import command's handler 0x0C088CC0 calls the WAV job 0x0C0880FC
+  and the AIFF job 0x0C08838C through one literal each (0x0C088D24, 0x0C088D20) -> imp_stub -> chop_xop(job, 2): 1 = failed, before Roland's
+  job runs, if param 61 is a slice's pad or the source's; else the job. The page shows **`FUL`** for every failed import.
+- **imp_stub** is 24 B, the whole of the free piece aa7a8: one entry for both jobs, told apart by T, which the handler's `cmp/eq #34,r0`
+  has just set (1 = WAV; `at` in HOOKS checks those instructions); its tail is recstubs' (call_tail). gas has no bra to another section, so
+  the relocation is written by hand, from that section's first label: with call_tail itself gas counted the label's offset twice and the branch
+  went 10 bytes too far. build.py checks where it lands. Diagnostics builds have no recstubs: a tail of its own there.
+- **chop_xop** had filled its piece (chra, 316 B): chop_kept(a) asked once, the two pol_drop in a loop: 304 B with the new case.
+- **Not used:** a data piece no code has been in yet (tab131), which would need its own proof on hardware.
+- **Space:** free: default 1,396 B, ADDON=1 448 B in 41 pieces + 28 B in gaps. Pinned items, sites and audio as in the baseline; two new sites.
+- **Tests:** test_chop.c (import onto every pad of the unit, chopped and not); 10 of 10 deliberate faults caught; emu_norm.py: 11 new sessions
+  (WAV / AIFF, same / other length, a hidden sample, pad 1 and above the slices; the card is the same after the refusal and after a power
+  cycle; allowed imports beside them), 8 of which fail on test build A. ADDON=1: 45 sessions of emu_norm.py, 14 of emu_addon.py; all host tests.
+- **SHA-256:** default 7f28078f2950b7508293a711aa0bbd546d9edf620716a53bb2fe95278ed967ac, ADDON=1
+  63723833cb90055ed154d7041d23a3bfe6328b6f8e8c0d3216e9e569369a2a3e (test build B). same.sh says `differ` until the hardware OK.
+
+### Hardware checklist, part 2 (out/v250-test-B/sp404sx_up.bin: add-on test build B + parts 1 and 2; a backup first)
+1. A chopped bank: import onto a slice's pad: `FUL`, the slices play as before. The same onto the chopped sample's pad.
+2. Import onto a free pad above the slices and onto another bank: works. Chop off: the imported pad plays.
+3. Chop mode off, then import onto a pad that was a slice: works, also after switching off and on.
+4. Copy a slice to a free pad; exchange two ordinary pads (chop_xop was rearranged).
+5. An AIFF import, if there is one at hand.
+
+## v2.50, part 3: the release build (2026-12-30, branch release-v250; test build C; confirmed on hardware, released as v2.50)
+- **Scope (owner, 2026-12-30):** NORM, the POL cache fix, the refused imports. Further ideas go to a later version.
+- **The add-on host is in every build but the diagnostics build** (build.py: ADDON = not DIAG; no ADDON=1 any more). run_tests.sh still runs the
+  tests without it too, for the diagnostics build. Version text 2.50; add-ons are told 250.
+- **Against v2.50's test build B: three bytes** of the unpacked image: 0x0C0F1143 and 0x0C0F115B (the digits), 0x0C0CE553 (the number for
+  add-ons). A hardware check of test build B holds for this one but for the version screen.
+- **NORM.BIN** packed against this build's map is the file confirmed on hardware (SHA-256 87fcde46...).
+- **baseline.json:** only the two digits changed. The new sites (0x0C088D20, 0x0C088D24, 0x0C12E068) and stub sections go in after the hardware OK, and
+  the hash into same.sh (it says `unconfirmed` until then).
+- **Checks:** all host tests; 45 sessions of emu_norm.py, 14 of emu_addon.py; the emulator's update gate: from 1.07 and back, from v2.42 and back.
+- **SHA-256:** c14d85b608fa9d8f64a9ee21f8ed4e074681baf1a939df9f24641db99e54f8ee (test build C).
+
+### Hardware checklist, part 3 (out/v250-test-C)
+1. Test build B's checks, on B or on this one (parts 1 and 2 above).
+2. This one: hold MARK while switching on: `2.50`. Pads play. With /EXTRA/NORM.BIN on the card: SHIFT + RESAMPLE opens NORM, CANCEL closes it.
+3. Without the EXTRA folder: as v2.42.
+
+## Release v2.50 = test build C (2026-12-30)
+- **Hardware (owner, test build C):** "all went well", not item by item. If a fault turns up later, start with parts 1 to 3's checklists above.
+- The release file is test build C byte for byte: SHA-256 c14d85b608fa9d8f64a9ee21f8ed4e074681baf1a939df9f24641db99e54f8ee, MD5
+  408cb191e91c217f95faad9a1d7ded8f, 21,126 program bytes changed. NORM.BIN is the file confirmed on hardware (87fcde46...).
+- baseline.json: the sites 0x0C088D20, 0x0C088D24, 0x0C12E068 and the sections .text.impstub, .text.pmsgstub; same.sh: `same`, also with NORM in
+  addons/registry (every build now checks its areas and sites against NORM's addresses).
+- docs/extrafirmware-patch.js regenerated (631 runs); patch.py gives the identical file; so does the web patcher's core under JavaScriptCore, which
+  also recognises a patched file and refuses a modified one. The page itself was not opened in a browser. All host tests.
+- Downloads in docs/addons (served by Pages): NORM.BIN, addon-map.json. rescue.py is linked in the repository, so there is one copy only.
+- **Issue #10** (v2.42, a sample gone after exchange or a move to an empty pad; `FUL` when recording with 87 minutes left): the exchange was
+  tried in the emulator on 1.07, v2.42 and v2.50: two filled pads, WAV with AIFF, an empty pad, another bank (plain, `MON`, `POL`). The card is
+  right every time, and the pads play, also after a power cycle. In a chromatic bank the moved sample is silent by design (the pad plays
+  the bank's source, or nothing in `POL`), which fits part of the report. Recording was not tried. Open: which bank, chromatic or chopped, and
+  whether the card has errors.

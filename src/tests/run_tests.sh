@@ -11,11 +11,14 @@ mkdir -p "$B"
 python3 "$FW/gen_ratio.py" "$B"
 CC=${CC:-gcc}
 SAN="-fsanitize=address,undefined -fno-sanitize-recover=all"
-for t in test_ui test_resampler test_persist test_chroma test_stream test_mute test_pan test_chop test_boot test_poly test_backup test_resmp; do
+for t in test_ui test_resampler test_persist test_chroma test_stream test_mute test_pan test_chop test_boot test_poly test_backup test_resmp test_addon; do
   $CC -O1 -w $SAN -I"$FW" -I"$B" -o "$OUT/$t" $t.c -lm
+  # the same test with the add-on host in (every build but the diagnostics build), beside it
+  ( $CC -O1 -w $SAN -DADDON -I"$FW" -I"$B" -o "$OUT/$t.ad" $t.c -lm && "$OUT/$t.ad" ) > "$OUT/$t.ad.log" 2>&1 & AD=$!
   printf '%-16s ' "$t"
   "$OUT/$t" > "$OUT/$t.log" || { cat "$OUT/$t.log"; echo "FAILED: $t"; exit 1; }
-  tail -1 "$OUT/$t.log"
+  wait $AD || { cat "$OUT/$t.ad.log"; echo "FAILED: $t with the add-on host"; exit 1; }
+  echo "$(tail -1 "$OUT/$t.log"); with the add-on host: $(tail -1 "$OUT/$t.ad.log")"
 done
 # the settings files, byte for byte and tick for tick, as N1 wrote them (store_expected.txt)
 $CC -O1 -w $SAN -I"$FW" -I"$B" -o "$OUT/test_store" test_store.c -lm
@@ -39,6 +42,12 @@ python3 test_diag_py.py > "$OUT/diag_py.log" || { cat "$OUT/diag_py.log"; echo "
 $CC -O1 -w -I"$FW" -I"$B" -c -o "$OUT/nodiag.o" test_ui.c
 if nm "$OUT/nodiag.o" | grep -q -i diag; then echo "FAILED: recorder code built without DIAG"; exit 1; fi
 printf '%-16s %s\n' diag.py "report as expected, formats 1 and 2 read, format 9 refused, nothing built without DIAG"
+# the add-ons in addons/ (NORM: its arithmetic alone, then the whole of it against a mock card)
+$CC -O2 -w $SAN -DNORM_CORE_TEST -o "$OUT/norm_core" ../../addons/norm/norm_core.c -lm
+$CC -O1 -w $SAN -I../../sdk -o "$OUT/test_norm" ../../addons/norm/test_norm.c -lm
+printf '%-16s ' norm; { "$OUT/norm_core" && "$OUT/test_norm"; } > "$OUT/test_norm.log" || { cat "$OUT/test_norm.log"; echo "FAILED: norm"; exit 1; }
+tail -1 "$OUT/test_norm.log"
+printf '%-16s ' add-ons; python3 test_addon_py.py "$OUT/test_addon" || { echo "FAILED: add-on tooling"; exit 1; }   # (SH_PREFIX: with the cross compiler)
 printf '%-16s ' release; python3 test_release_py.py || { echo "FAILED: release tooling"; exit 1; }
 $CC -O1 -g -w $SAN -I"$FW" -I"$B" -o "$OUT/test_stress" test_stress.c
 printf '%-16s ' test_stress; "$OUT/test_stress"

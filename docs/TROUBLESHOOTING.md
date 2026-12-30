@@ -78,6 +78,10 @@ a second while its slices are loaded again.
 **Delete, exchange or copy does nothing on a slice.** Slices and the chopped sample can't be deleted, exchanged or
 copied onto. Turn chop mode off first. Copying *from* a slice to an empty pad works.
 
+**An import shows `FUL`, but the card isn't full.** The pad belongs to a chopped bank's slices, or is the chopped sample's own
+pad: importing there is refused. Turn chop mode off first, or import onto a free pad above the slices or onto another bank.
+`FUL` is Roland's sign for every failed import.
+
 **The other pads of a `POL` bank are silent.** A `POL` bank uses its other 11 pads' memory as a cache for its
 source. Turn CTRL 2 to `MON` or `OFF`: about a second later they play their own samples again.
 
@@ -115,9 +119,19 @@ pads follow the pan straight away.
 **Mute groups or pans are not restored after power-off.** As with speeds: wait a second after the last change
 before powering off, and make sure the card isn't write-protected or full.
 
+**An add-on doesn't open.** Its file must be in a folder named `EXTRA` in the root of the card, with its exact name (`NORM.BIN`,
+not `NORM (1).BIN`), when you switch the unit on, and the firmware must be v2.50 or later. It opens on the main screen only.
+Don't hold SUB PAD while switching on: that loads none.
+
+**The unit misbehaves with an add-on on the card.** Hold **SUB PAD** while switching on (no add-on is loaded), or delete its file
+from `EXTRA`.
+
+**The power went off, or the card came out, while `NORM` replaced a pad.** The pad can be empty, but its old sample is still on
+the card. **Don't record or import onto that pad.** See [NORM.md](NORM.md#if-the-power-went-off-or-the-card-came-out-while-the-dots-blinked).
+
 **Dropouts with several fast pads.** Very high speeds read samples faster. Please open an issue with what
 was playing.
 
 ## Reporting a problem
 
-Open an issue with: SP-404SX or SP-404A, release (v2.42, shown at power-on with MARK held), what you did, what you expected and what happened.
+Open an issue with: SP-404SX or SP-404A, release (v2.50, shown at power-on with MARK held), the add-ons in `EXTRA` if you use any, what you did, what you expected and what happened.

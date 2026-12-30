@@ -32,6 +32,7 @@ static unsigned char hsnap[12][90684];
 static void pol_cache_tests(void);
 static void pol_serve_tests(void);
 static void pol_reverse_tests(void);
+static void pol_newfile_tests(void);
 /* bank C chromatic with source pad src (its fingerprint, else chromatic mode's tick turns it off), mode (8: POL) */
 static void chrb(int src, int mode) { chr_tab.b[2].src = src + 1; chr_tab.b[2].ch = 5; chr_tab.b[2].mode = mode; chr_tab.b[2].fp = pad_fp(src); chr_st.dirty = 1; }
 
@@ -266,6 +267,15 @@ int main(void) {
   prm[60] = 50; prm[61] = 28; CHECK(chop_xop(job_ok, 0) == 1 && !job_calls, "copy onto a slice's pad: refused");
   prm[60] = 28; prm[61] = 60; CHECK(chop_xop(job_ok, 1) == 1 && !job_calls, "exchange with a slice's pad: refused");
   prm[60] = 60; prm[61] = 26; CHECK(chop_xop(job_ok, 1) == 1 && !job_calls, "  (either way round)");
+  { unsigned char t0[sizeof chop_tab], h0 = held[28].file; memcpy(t0, &chop_tab, sizeof t0);
+    for (int p = 26; p < 30; p++) for (int a = 0; a < 120; a += 26) { prm[60] = a; prm[61] = p; if (chop_xop(job_ok, 2) != 1) job_calls = 99; }
+    CHECK(!job_calls && !memcmp(t0, &chop_tab, sizeof t0) && held[28].file == h0 && !todo_left() && handles_ok() && table_same(),
+          "import onto a slice's pad: refused, nothing touched"); }
+  { int ok = 1, j; for (int p = 0; p < 120; p++) for (int a = 26; a < 120; a += 40) {
+      int kept = chop_kept(p, 1); prm[60] = a; prm[61] = p; j = job_calls;
+      if (chop_xop(job_ok, 2) != kept || job_calls != j + !kept) ok = 0; }
+    CHECK(ok && !todo_left() && handles_ok(), "import onto any other pad: Roland's, once, whatever pad was copied last (param 60)"); job_calls = 0; }
+  prm[60] = 28; prm[61] = 60; CHECK(chop_xop(job_bad, 2) == 1 && job_calls == 1, "  its error is passed on"); job_calls = 0;
   prm[60] = 50; prm[61] = 34; CHECK(chop_xop(job_ok, 1) == 0 && job_calls == 1, "exchange between pads that aren't slices: Roland's");
   prm[60] = 50; prm[61] = 60; CHECK(chop_xop(job_ok, 0) == 0 && job_calls == 2, "copy elsewhere: Roland's");
   { unsigned char e[16] = { 0xA4, 6, 0, 13, 0, 0, 0, 1 }; CHECK(chop_cmd(e, orig_mark) == 7 && marks == 1, "Roland's own MARK command (pressed): to Roland");
@@ -314,6 +324,8 @@ int main(void) {
   CHECK(req(K_PANEL, 25) && !req(K_PANEL, 26) && !req(K_PANEL, 27) && !req(K_PANEL, 31), "  pads above the 2 slices are silent even with samples of their own, the source's pad too");
   chop_erase(31, orig_erase); CHECK(erased == -1, "  delete on that source: not passed on");
   prm[60] = 31; prm[61] = 50; CHECK(chop_xop(job_ok, 1) == 1, "  exchange with it: refused");
+  { int j0 = job_calls; prm[60] = 50; prm[61] = 31; CHECK(chop_xop(job_ok, 2) == 1 && job_calls == j0 && own(31) && sliced(31, 2), "  import onto it: refused (the slices play its file)");
+    prm[61] = 28; CHECK(chop_xop(job_ok, 2) == 0 && job_calls == j0 + 1, "  onto a pad above the slices, not the source: Roland's"); job_calls = j0; }
   prm[60] = 31; prm[61] = 42;
   CHECK(chop_xop(job_copy_roland, 0) == 0 && smp[42] == smp[31] && !memcmp(padinfo + 42 * 32, padinfo + 31 * 32, 32) && own(42) && no_resets(),
         "  copy of it: Roland's copy, with the slices closed meanwhile; the new pad is the whole sample");
@@ -495,6 +507,7 @@ int main(void) {
   pol_cache_tests();
   pol_serve_tests();
   pol_reverse_tests();
+  pol_newfile_tests();
   printf("%d failures\n", fails);
   return fails != 0;
 }
@@ -738,4 +751,41 @@ static void pol_reverse_tests(void) {
   padinfo[24 * 32 + 20] = 1; memcpy(snap, padinfo, sizeof snap); chrb(24, 10); work(30);
   CHECK(pol_c[B].first == 0 && cache_ok(B, 24, 8), "a reverse source with 8 pieces: all 8 cached (first 0)");
   padinfo[24 * 32 + 20] = 0; memcpy(snap, padinfo, sizeof snap);
+}
+
+static void no_reset(int pad) { (void)pad; }
+/* Another sample of the same length in pad p's file (an import over it): Roland closes the buffer, writes the file and the
+   entry, loads the pad again. Same handle number, same head end, same piece count: only the bytes differ. */
+static void import_over(int p) {
+  int r = resets[p];
+  roland_close(p); memcpy(padinfo, snap, sizeof snap); resets[p] = r; fnew[p] += 91; r_loadpad(heads[p], p);
+}
+/* v2.50: the source replaced by a sample of the same length (bank B POL, its cache full) */
+static void pol_newfile_tests(void) {
+  const int B = 2, S = 26;                               /* bank C, source pad 3: 61 card pieces */
+  unsigned base;
+  int c0, h0, ok;
+  new_card(); queued = 0; chrb(S, 10); work(30);
+  base = *(unsigned *)(heads[S] + 90144); h0 = hnd(S);
+  CHECK(cache_ok(B, S, 33), "(the cache full, to replace the source)");
+  import_over(S);
+  CHECK(hnd(S) == h0 && *(unsigned *)(heads[S] + 90144) == base && pol_c[B].cnt == *(unsigned *)(heads[S] + 90164) && pol_c[B].taken,
+        "import of a sample of the same length over the source: same handle, head end and piece count");
+  c0 = creads; CHECK(fread_k(S, 2, base, hnd(S)) == 24576 && got_is(S, base + 2 * 24576) && creads == c0 + 1, "  a note before the next step: the new sample, from the card");
+  tick(); run_cmds(); CHECK(pol_c[B].n == 3 && cache_ok(B, S, 3), "  the cache starts over");
+  work(12); CHECK(cache_ok(B, S, 33), "  and holds the new sample's bytes");
+  c0 = creads; ok = 1; for (int k = 0; k < 33; k++) ok &= fread_k(S, k, base, hnd(S)) == 24576 && got_is(S, base + k * 24576);
+  CHECK(ok && creads == c0, "  its notes play them from RAM again");
+  { int p0 = posts; work(5); CHECK(posts == p0, "  then nothing more is posted"); }
+  tick(); import_over(S); tick(); run_cmds(); import_over(S); work(14); CHECK(cache_ok(B, S, 33), "  replaced again while the cache fills: the last sample's bytes");
+  chop_reset(27, no_reset); CHECK(pol_c[B].n == 33 && pol_c[B].fd == hnd(S), "  Roland's close of one of the 11 pads: the cache stays");
+  import_over(60); CHECK(pol_c[B].n == 33 && pol_c[B].fd == hnd(S), "  an import over another bank's pad: the cache stays");
+  rd_fail = 2; import_over(S); work(5); CHECK(pol_c[B].lim == 1, "  (a card read failing: 1 piece)");
+  import_over(S); work(14); CHECK(cache_ok(B, S, 33), "  the next sample is cached whole again");
+  { unsigned char *e = (unsigned char *)padinfo + S * 32; e[20] = 1; memcpy(snap, padinfo, sizeof snap); work(14);
+    CHECK(pol_c[B].first == 28 && cache_ok(B, S, 33), "  (REVERSE: its last 33 pieces)");
+    import_over(S); work(14); CHECK(pol_c[B].first == 28 && cache_ok(B, S, 33), "  replaced with REVERSE on: the new sample's last 33");
+    e[20] = 0; memcpy(snap, padinfo, sizeof snap); work(14); CHECK(cache_ok(B, S, 33), "  (off again)"); }
+  heads[S][90168] = 200; { struct pcache t[10]; memcpy(t, pol_c, sizeof t); chop_reset(200, no_reset); CHECK(!memcmp(t, pol_c, sizeof t), "  a buffer without a pad's number (200): no cache touched"); } heads[S][90168] = (unsigned char)S;
+  CHECK(handles_ok() && table_same() && no_resets(), "  handles and Roland's table in order");
 }

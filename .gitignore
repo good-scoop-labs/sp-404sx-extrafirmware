@@ -1,5 +1,7 @@
 # Roland firmware files (stock or built) must never be committed
 *.bin
+# (the add-on people download: our own code, no Roland code in it)
+!docs/addons/NORM.BIN
 official/*
 !official/README.md
 out/

@@ -1,6 +1,7 @@
 # Status
 
-What has been confirmed on hardware, and what hasn't yet. Release v2.42 = v2.42 test build C, byte for byte (DEL +
+What has been confirmed on hardware, and what hasn't yet. Release v2.50 = v2.50 test build C, byte for byte (add-ons, the
+`NORM` add-on, two fixes). Release v2.42 = v2.42 test build C, byte for byte (DEL +
 a held pad erases chromatic notes and slices; the octave on the pattern record page). Release v2.41 = v2.41 test build A plus the `2.41` version
 screen (one byte; a pattern's chromatic notes stop with the pattern). Release v2.40 = v2.40 test build H, byte for byte (which
 includes polyphonic chromatic mode, Backups, chromatic notes / slices in patterns, patterns while resampling and the
@@ -10,6 +11,25 @@ mute groups) plus the `2.20` version screen (two bytes). Release v2.12 = test bu
 version screen (one byte). Release v2.11 = the last fix test build plus the `2.11` version screen. Release v2.10 =
 test build v2.10c (byte-identical).
 Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX and SP-404A run the same firmware, so this applies to both.
+
+## v2.50 (add-ons, `NORM`, imports)
+
+Confirmed on hardware (the owner's reports, not item by item):
+- The add-on host (its test build B, on v2.42) with the example add-on: "everything went as expected".
+- `NORM`: measuring, a copy on a free pad, replacing the pad itself. The file is the released `NORM.BIN`, byte for byte.
+- The release file (test build C): "all went well".
+
+Checked in an emulator only (404Next's, on the release file):
+- `NORM` with the power cut, the card taken out or the card full at different moments; WAV and AIFF, mono and stereo, a 40 s
+  sample; CANCEL at every step; every sample of the results compared.
+- The two fixes in detail: the `POL` notes after an import of the same length; the refused imports, with the card's
+  contents unchanged, also after a power cycle.
+- Updating from Roland's 1.07 and from v2.42, and back.
+- Exchange with a filled and an empty pad, in the same and another bank: as Roland's 1.07 (after a user's report of a
+  lost sample on v2.42, which was not reproduced).
+
+Not checked: a pattern playing a pad that `NORM` replaced; the web page in a browser (its patcher's code, run on its own,
+gives the release file).
 
 ## v2.42 (erasing chromatic notes and slices from a pattern, the octave while recording)
 

@@ -40,6 +40,7 @@ NOINLINE int chop_tick(int ret, int ms) {
         chop_st.dirty = 0;
         chop_valid(n, sum);
         chop_st.sum = chop_sum();
+        AD_READY();
         return ret;
     }
     for (s = 0; s < CHOP_SLOTS; s++)
@@ -57,6 +58,7 @@ NOINLINE int chop_tick(int ret, int ms) {
        group / pan in place of the pads' own (kept in CHOP.BIN). Turned off: after them. */
     sum = chop_sum();
     if (sum != chop_st.sum) { chop_st.sum = sum; chop_st.dirty = chop_st.early ? 250 : 1; }
+    AD_TICK(ms);                                    /* (the first one comes after the tick that read the settings) */
     if (due(&chop_st.dirty, ms)) { chop_st.early = 0; file_io(chop_path, 1, &chop_tab, sizeof chop_tab, &chop_st.sum, 4); }
     return ret;
 }

@@ -32,6 +32,7 @@
 #include "feat/pan.h"
 #include "feat/chop.h"
 #include "feat/diag.h"
+#include "core/addon.h"
 #include "core/ui.c"
 #include "core/pages.c"
 #include "feat/vari.c"
@@ -44,6 +45,9 @@
 #include "feat/chop.c"
 #include "feat/poly.c"
 #include "feat/diag.c"
+#ifdef ADDON
+#include "core/addon.c"          /* (every build but DIAG=1: docs/ADDONS.md) */
+#endif
 #include "core/tick.c"
 #include "feat/backup.c"
 #include "feat/resmp.c"

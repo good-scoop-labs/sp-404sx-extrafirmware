@@ -49,7 +49,7 @@ unsigned char chr_tvel SECT(".ledram");
 struct pcache { unsigned char n, lim, src, taken; int fd; u32 base, cnt; unsigned short first, spare; };
 struct pcache pol_c[10] SECT(".vbss");
 static int pol_step(int act);                       /* (feat/poly.c) */
-static int pol_kept(int pad);
+static int pol_closed(int pad);
 /* Roland's copy / exchange of a pad of a bank with a cache (either side): its cache emptied first (Roland loads the
    pads it touched afterwards; the steps take them back and fill it again). */
 #define pol_drop(pad) do { if ((unsigned)(pad) < 120) pol_c[chr_bankof(pad)].n = 0; } while (0)

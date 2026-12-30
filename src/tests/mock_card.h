@@ -46,7 +46,8 @@ static int cr(const char *p) { if (cr_fail && !strcmp(p, cr_fail)) return -1; in
 static int op(const char *p, int m) { for (int i = 0; i < 8; i++) if (!strcmp(fname[i], p) && flen[i]) { fpos[i] = 0; return i; } return -1; }
 /* a sample file (handle H(pad)): byte o is fbyte(pad, o); one file position per file (its buffers share the handle) */
 static unsigned hpos[120]; static int creads, rd_fail;
-static unsigned char fbyte(int pad, unsigned o) { return (unsigned char)(o * 7 + (o >> 11) + pad * 13); }
+static unsigned char fnew[120];                          /* another sample in the pad's file (an import over it) */
+static unsigned char fbyte(int pad, unsigned o) { return (unsigned char)(o * 7 + (o >> 11) + pad * 13 + fnew[pad]); }
 static int tseek(int f, int off, int a, int w) { if (f < 1000 || f >= 1120) abort(); hpos[f - 1000] = (unsigned)off; return 0; }
 #define R_SEEK tseek
 #define R_MEMCPY memcpy
@@ -246,6 +247,7 @@ static void copy_roland_save(void) {                     /* Roland's PAD_INFO sa
   chop_repoint();                                              /* reval_stub */
 }
 static int job_calls; static int job_ok(void) { job_calls++; return 0; }
+static int job_bad(void) { job_calls++; return 1; }          /* a job of Roland's that fails */
 /* Roland's copy worker (0x0C087A64), as traced: the pads from params 60 / 61; the file names from the pad numbers
    (0x0C0953FC, through the worker's own literal -> path_stub -> chop_cpath); the source's entry read through the
    pointer table; both head buffers closed (each close resets its pad's entry by number); both entries = the

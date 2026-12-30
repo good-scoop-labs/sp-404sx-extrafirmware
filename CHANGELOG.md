@@ -1,5 +1,24 @@
 # Changelog
 
+## v2.50
+
+Add-ons, the first one (`NORM`), and two fixes. The version screen shows `2.50`. Output `sp404sx_up.bin` SHA-256
+`c14d85b608fa9d8f64a9ee21f8ed4e074681baf1a939df9f24641db99e54f8ee`.
+
+- **Add-ons:** a file in a folder `EXTRA` on the card can add a function, without a new firmware file. SHIFT + the
+  add-on's button opens it. Without that folder nothing changes. Hold SUB PAD while switching on to load none. For
+  people who write add-ons: [docs/ADDONS.md](docs/ADDONS.md) (API 0.1, provisional: an add-on built for it will need a
+  rebuild later).
+- **`NORM`, an optional add-on that normalizes a pad:** SHIFT + RESAMPLE measures the last pad played and shows how much
+  louder it can get; REC makes the pad itself that loud, or a copy on a free pad. **Replacing a pad can't be undone: back up
+  the card first.** Download and guide: [docs/NORM.md](docs/NORM.md). `NORM.BIN` SHA-256
+  `87fcde46fefc148bccbeba8e64376064a7efef9c12f4f37f518476ed3c1c3240`.
+- **Fixed:** after importing a sample of exactly the same length onto the source pad of a `POL` bank, its notes could go
+  on playing parts of the old sample (v2.40 to v2.42).
+- **Fixed:** importing onto a slice's pad, or onto the chopped sample's pad, damaged the chop and could leave that pad
+  empty. It is refused now; the display shows `FUL` (Roland's sign for a failed import: the card isn't full).
+  Turn chop mode off first. Free pads above the slices and other banks can be imported to as before.
+
 ## v2.42
 
 A fix and an addition. The version screen shows `2.42`. Output `sp404sx_up.bin` SHA-256
