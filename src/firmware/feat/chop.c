@@ -316,8 +316,8 @@ NOINLINE int chop_isopen(void *vol, u32 cl, void *out, lkfn orig) {
    own buffer, above the slices after a re-slice to fewer: the same (the slices have its file open). Any other pad:
    Roland's load, if the pad has a sample and isn't loaded: a job of Roland's (exchange, copy, import) may have loaded
    it since it was queued (the tick, which asks for the steps, stands still while Roland's pages with card work are
-   open), and Roland's load doesn't close what the buffer has open: the file system would refuse the file a second time
-   and the pad stay silent. While a slice or the source loads (guard), the file may be open already
+   open), and Roland's load doesn't close what the buffer has open: a handle would be lost and the file stay open, the
+   pad silent after its next close and `FUL` for a recording onto it. While a slice or the source loads (guard), the file may be open already
    (chop_isopen) and a failure must not make Roland reset a PAD_INFO entry (chop_reset). */
 static int chop_kept(int pad, int src);
 NOINLINE static void chop_load_pad(int pad) {

@@ -3971,22 +3971,39 @@ asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C
   the bank's source, or nothing in `POL`), which fits part of the report. Recording was not tried. Open: which bank, chromatic or chopped, and
   whether the card has errors.
 
-## Issue #10, second fault: a sample moved to a pad whose reload is still queued (2026-12-30, on v2.50; not run on hardware, no firmware file built)
-- **Fault (chop mode, v2.40 on also `POL`; found by reading, shown in the host model):** chop mode or `POL` going off queues every pad of the bank for
-  loading, empty ones too, one per step. If a job of Roland's (exchange, copy, import) loads such a pad first, the step loaded it again over the open
-  buffer: Roland's load doesn't close what the buffer has open, and the FAT driver refuses the file a second time.
-  - Expected on the unit (not seen there): the pad is silent, though its entry says it has a sample, as in the report; a handle may be lost.
-  - The queue only moves while the tick runs, and Roland's pages with card work stop the tick (0x0C0EF4AC). Import and backup are traced; that the
-    exchange and copy pages do too is not. If they do, the time to hit it is not the second or so the loads take but until the page is left.
+## Issue #10: a handle lost when a pad is loaded twice (2026-12-30/31, on v2.50; test build issue10-test-A; not run on hardware)
+- **Fault (chop mode, v2.40 on also `POL`; v2.42, the reporter's version, has it; found by reading, shown in the host model):** chop mode or `POL`
+  going off queues every pad of the bank for loading, empty ones too, one per step. If a job of Roland's (exchange, copy, import) loads such a pad
+  first, the step loaded it again over the open buffer. Traced in 1.07:
+  - Roland's load (0x0C08AAEC) doesn't close what the buffer has open. The driver refuses the file (-5), and that -5 replaces the second handle
+    (+90156). The first (+90152) stays, so the pad still plays at this point. The second is lost: the file stays open in the driver until the card
+    is mounted again (power cycle).
+  - The pad's next close and load (another exchange, chop or `POL` again): refused (-5). The pad is silent, its entry still says it has a sample.
+  - Delete (0x0C0954A0; driver 0x0C0D9CE0) is refused for an open file (-5); the answer is ignored and the entry reset, so the pad looks empty
+    while its file stays on the card.
+  - Recording onto that pad: the sampling page closes, deletes and creates the file when armed (0x0C0840E8). Create (0x0C0D629C) refuses an open
+    file (-16), the buffer stays without a file, and the start (0x0C0841A4) gives up at once: the page shows `FUL`, whatever is free.
+  - The time to hit it is long: the queue only moves while the tick runs, and the exchange page (0x0C0C46DA) and the copy page (0x0C0C32A4) stop the
+    tick right before they start the job. (Import and backup too, traced before.)
+- **How far this explains the report:** both halves, for the pads concerned. Not proven to be what the reporter had: it needs chop mode or `POL` turned
+  off in that bank shortly before. "No other pad can be recorded either" fits only if those were pads of the same kind; a pad whose file was not
+  loaded twice still records in this account. If `FUL` is on every pad, or survives a power cycle, there is another cause.
+- **Ruled out for `FUL`:** a wrong free count stored on the card (the driver counts the whole FAT at mount, 0x0C0DDE24); our tick's work closing the file
+  being recorded (the sampling page stops the tick on entry, 0x0C0CCD60, and every restart is followed by leaving it). An overrun loses audio, it
+  doesn't end the recording. Not checked: the resampling page's tick sites; a failed write to a bad card ends a recording the same way.
 - **Fix:** chop_load_pad loads a pad from its own file only if its buffer has none open. To make room, a slice's pad number is written into the buffer
   once, right after Roland's load, not twice: chop_load_pad stays 200 B (its piece has 204). Every symbol keeps its address; in the linked
   code only bytes of this function differ from v2.50. The diagnostics build links too.
-- **Tests:** queued_tests in test_chop.c (exchange, copy, import; chop mode and `POL` going off); without the fix the model aborts. All host tests.
-- **Not done:** build.py's checks and a firmware file (they need Roland's 1.07), the emulator, hardware. same.sh will say `differ`.
-- **Open: `FUL` when recording with 87 minutes left.** Not reproduced, cause unknown; Roland's recorder has to be traced in the 1.07 image.
+- **Tests:** queued_tests in test_chop.c (exchange, copy, import; chop mode and `POL` going off): no handle lost, the pad plays after one more close and
+  load, and once deleted it can be recorded onto. Without the fix all three fail. mock_card.h loads over an open buffer as Roland does (it aborted
+  before); any test in which that happens fails at its end.
+- **Checks:** all host tests, with Roland's 1.07 present; the full build (build.py's own checks) gives test build issue10-test-A, SHA-256
+  99d0f24f6e92acad031a7ea6809c76b18710a886b011313a4a020afd1a85f27d (version text still 2.50); same.sh says `differ` with that hash, as it should
+  until a baseline is confirmed. Unmodified v2.50 built here gives the release file. **Not done:** the emulator, hardware.
 
 ### Hardware checklist
 1. A chopped bank with an empty pad. Chop mode off, then at once the exchange page: a sample from another bank to the empty pad. It plays after
    leaving the page, also after a power cycle. The same with two filled pads, and with copy.
 2. The same with a `POL` bank of a long sample, `POL` off.
-3. As before: chop, re-slice to fewer, chop off; `POL` on and off; every pad of the bank plays its own sample.
+3. After 1 or 2, without a power cycle: exchange the pad once more, it plays; delete it and record onto it, no `FUL`.
+4. As before: chop, re-slice to fewer, chop off; `POL` on and off; every pad of the bank plays its own sample.

@@ -812,11 +812,16 @@ static int job_import_roland(void) {
   sample(p, 8, 0, 0, 2); r_loadpad(heads[p], p);
   return 0;
 }
+/* Roland's delete of a pad (0x0C0954A0: closed, its file deleted, its entry reset), then the sampling page armed on it
+   (0x0C0840E8: closed, deleted, created). The driver refuses to delete (-5) or create (-16) a file it has open; the
+   delete's answer is ignored, a failed create leaves the buffer empty and the recording ends at once: `FUL`. */
+static void job_erase_roland(int p) { heads[p][90168] = (unsigned char)p; roland_close(p); if (!opens[p]) smp[p] = 0; reset_entry(p); }
+static int rec_arm_roland(int p) { roland_close(p); if (!opens[p]) smp[p] = 0; return opens[p] ? -16 : 0; }
 static int in_todo(int p) { return !!(TODO(p) & TBIT(p)); }
 /* Bank C's pads given back (pol: POL off, else chop mode off) and all queued; then Roland's job runs before the steps
    do: they are posted by the tick, which Roland's pages with card work stop while they are open (0x0C0EF4AC). The
-   steps that follow must leave a pad Roland loaded alone: a load over an open buffer is refused by the FAT driver (the
-   file is open already) and spoils the buffer; the model aborts on it. */
+   steps that follow must leave a pad Roland loaded alone: a load over an open buffer loses a handle (mock_card.h), and
+   with it the pad: silent once it is closed and loaded again, then `FUL` for every recording onto it. */
 static void queued_job(int pol, int a, int b, int (*job)(void), int exch, const char *what) {
   char t[200]; int ok = 1, r0, q;
   new_card();
@@ -830,6 +835,10 @@ static void queued_job(int pol, int a, int b, int (*job)(void), int exch, const 
   for (int p = 0; p < 120; p++) if (!own(p)) ok = 0;
   CHECK(ok && !todo_left(), "  then every pad of the unit is loaded with its own sample");
   CHECK(refused == r0 && handles_ok(), "  no file opened twice, no handle lost");
+  heads[b][90168] = (unsigned char)b; { unsigned char e[32]; memcpy(e, padptr[b], 32); roland_close(b); memcpy(padptr[b], e, 32); }
+  CHECK(r_loadpad(heads[b], b) && own(b), "  closed and loaded once more (the next exchange): it still plays");
+  job_erase_roland(b);
+  CHECK(!smp[b] && !rec_arm_roland(b), "  deleted: its file is gone, and a recording onto the pad can start (no FUL)");
 }
 static void queued_tests(void) {
   for (int pol = 0; pol < 2; pol++) {

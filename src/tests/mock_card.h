@@ -96,7 +96,7 @@ static void chop_reset(int pad, void (*orig)(int));
 static int bufno(unsigned char *buf) { return (int)((buf - heads[0]) / 90684); }
 static void r_close(unsigned char *buf) {                /* Roland's 0x0C08A880 */
   int *h = (int *)(buf + 90152);
-  cl(h[0]); h[0] = -1; cl(h[1]); h[1] = -1;
+  cl(h[0]); h[0] = -1; if (h[1] != -5) cl(h[1]); h[1] = -1;       /* (-5: the driver just says no) */
   held[bufno(buf)].file = -1;
   chop_reset(buf[90168], orig_reset);                    /* its reset literal -> reset_stub -> chop_reset */
 }
@@ -117,10 +117,17 @@ static unsigned dend[120];                               /* a pad file's exact d
    its own literal -> isopen_stub -> chop_isopen; anything but -1 and the open fails with -5 */
 static int chop_isopen(void *vol, unsigned cl, void *out, int (*orig)(void *, unsigned, void *));
 static int mock_lookup(void *vol, unsigned cl, void *out) { return opens[cl] ? 0 : -1; }
+/* A load over a buffer that has a file open: Roland's load doesn't close it. The open is refused and its -5 replaces the
+   second handle (the first stays, so the pad still plays); that handle is lost, and the file stays open in the driver
+   until the card is mounted again. Never right: a test in which it happened fails at its end. */
+static int load_over;
+static void __attribute__((destructor)) load_over_end(void) {
+  if (load_over) { printf("FAIL: %d loads over a buffer with a file open\n", load_over); fflush(stdout); _Exit(1); }
+}
 static int r_loadpad(unsigned char *buf, int pad) {      /* Roland's 0x0C08AAEC: the file named after `pad` */
   int *h = (int *)(buf + 90152), b = bufno(buf);
   load_calls++; loads[b]++;
-  if (h[0] >= 0) abort();                                /* Roland doesn't close what the buffer had open */
+  if (h[0] >= 0) load_over++;
   buf[90168] = (unsigned char)pad;
   if (!smp[pad]) { h[1] = -1; return 0; }
   path_opens[pad]++;
