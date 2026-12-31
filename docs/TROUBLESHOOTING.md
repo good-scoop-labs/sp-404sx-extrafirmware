@@ -84,7 +84,11 @@ pad: importing there is refused. Turn chop mode off first, or import onto a free
 
 **A pad went silent after an exchange, copy or import, or recording onto a pad shows `FUL` with space left (v2.50 and earlier).** This
 could happen to a pad exchanged, copied or imported onto right after chop mode or `POL` was turned off in its bank. v2.51 fixes that
-cause. On an older release, switch the unit off and on. If it still happens on v2.51, please open an issue.
+cause. On an older release, switch the unit off and on. If it still happens on v2.51 or later, please open an issue.
+
+**A chromatic note keeps sounding after its key is let go (v2.51 and earlier).** It could happen when the page was changed with a key
+held, when MARK was pressed under a held `POL` key, and with fast `POL` chords at octave +2 on a long stereo sample. v2.52 fixes these. On an
+older release, turn CTRL 2 to `OFF` in the chromatic menu; if the unit doesn't answer, switch it off and on.
 
 **The other pads of a `POL` bank are silent.** A `POL` bank uses its other 11 pads' memory as a cache for its
 source. Turn CTRL 2 to `MON` or `OFF`: about a second later they play their own samples again.
@@ -138,4 +142,4 @@ was playing.
 
 ## Reporting a problem
 
-Open an issue with: SP-404SX or SP-404A, release (v2.51, shown at power-on with MARK held), the add-ons in `EXTRA` if you use any, what you did, what you expected and what happened.
+Open an issue with: SP-404SX or SP-404A, release (v2.52, shown at power-on with MARK held), the add-ons in `EXTRA` if you use any, what you did, what you expected and what happened.

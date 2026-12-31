@@ -1,10 +1,22 @@
 # Changelog
 
+## v2.52
+
+Fixes for chromatic notes that kept sounding, by Jerome Boivin (404Next, pull request 9). The version screen shows `2.52`. Output
+`sp404sx_up.bin` SHA-256 `71d49dad4b9aa36340fbcbbd6c4be7ceee78d2b73e95e91d71840924cdc874c9`.
+Confirmed on hardware, together with v2.51's fix ([docs/STATUS.md](docs/STATUS.md)).
+
+- **Fixed:** a chromatic key held while the page changed (PATTERN SELECT, for example) kept sounding after it was let go, in `MON`
+  and in `POL`.
+- **Fixed:** MARK pressed while a `POL` key was held left a note sounding after the key was let go.
+- **Fixed:** fast `POL` chords at octave +2 on a long stereo sample could leave notes playing for good, with the pads and CTRL 2 `OFF` no
+  longer answering. Under very heavy playing the last notes can still end a second or two late.
+
 ## v2.51
 
 A fix. The version screen shows `2.51`. Output `sp404sx_up.bin` SHA-256
 `2a5d01d94942dced77d4b9510a00407083ac4acd9692b09ace8afbd1ae7e311a`.
-Checked with the host tests only: not confirmed on hardware yet ([docs/STATUS.md](docs/STATUS.md)). Back up the card first.
+Released after the host tests only; the fix was confirmed on hardware with v2.52 ([docs/STATUS.md](docs/STATUS.md)).
 
 - **Fixed:** after turning chop mode or `POL` off, a pad of that bank that was exchanged, copied or imported onto before the
   bank's pads were loaded again could go silent later, though it still counted as holding a sample; and a recording onto it

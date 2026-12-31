@@ -25,8 +25,8 @@ python3 patch.py path/to/sp404sx_up.bin
 It prints
 
 ```
-SP-404SX/A EXTRAfirmware v2.51 written to out/sp404sx_up.bin
-SHA-256 2a5d01d94942dced77d4b9510a00407083ac4acd9692b09ace8afbd1ae7e311a
+SP-404SX/A EXTRAfirmware v2.52 written to out/sp404sx_up.bin
+SHA-256 71d49dad4b9aa36340fbcbbd6c4be7ceee78d2b73e95e91d71840924cdc874c9
 ```
 
 Either way the file you get is named `sp404sx_up.bin` and has that SHA-256. The SP-404SX/A only installs
@@ -44,7 +44,7 @@ a file with exactly that name.
 
 ## 3. Check it
 
-Power off, then hold **MARK** while powering on: the display shows the version, **`2.51`**
+Power off, then hold **MARK** while powering on: the display shows the version, **`2.52`**
 (Roland's firmware shows `1.07`). You can also select a pad, press **TIME/BPM** and turn **CTRL 3**: the
 display shows a BPM that changes as you turn it.
 

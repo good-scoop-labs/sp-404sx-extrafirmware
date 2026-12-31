@@ -4012,9 +4012,9 @@ asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C
 - issue10-test-A plus two bytes: 0x0C0F1143 (the version's last digit) and 0x0C0CE553 (the release number for add-ons, 251). SHA-256
   2a5d01d94942dced77d4b9510a00407083ac4acd9692b09ace8afbd1ae7e311a, MD5 3078097c09da19e831ae435caec8d681, 21,128 program bytes changed.
 - baseline.json: the version site; addon-map.json: "host" 251, nothing else (NORM.BIN is unchanged). docs/extrafirmware-patch.js: 629 runs.
-- **Hardware: open.** The checklist above applies to this file. When it passes, say so in STATUS.md, CHANGELOG.md, same.sh and baseline.json.
+- **Hardware:** no separate report on this file; the fix was confirmed with pr9-test-A (below).
 
-## 404Next's pull request 9: chromatic notes that kept sounding (2026-12-31, on v2.51; test build pr9-test-A; not run on hardware)
+## 404Next's pull request 9: chromatic notes that kept sounding (2026-12-31, on v2.51; test build pr9-test-A; confirmed on hardware)
 - **Merged as written** (their commit 0abdb35, on v2.42). Three faults, all in v2.41 to v2.51:
   - A key let go on another page (PATTERN SELECT with a key held): its release went to the pad, the note never ended (`MON`, `POL`). `chr_release`
     looks for the key's note whatever the page.
@@ -4031,7 +4031,7 @@ asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C
   (chr_blim before it). Every other function has the same code; 88 of 135 are at another address. The audio path, the stubs and the pinned functions
   are at the baseline's addresses with the baseline's bytes (build.py checks). addon-map.json is unchanged.
 - **Checks:** all host tests; each of the four changes taken out in turn makes test_poly fail; the build twice, byte for byte; the diagnostics build
-  links. same.sh says `differ` with the hash below until a baseline is confirmed. **Not done:** the emulator, hardware.
+  links. same.sh says `differ` with the hash below until a baseline is confirmed. **Not done:** the emulator.
 - **SHA-256** c92d64a57792fb22c6660a985b0ff48d5cf7c9407db58c1939819ba18de2bbc3, MD5 bec7f7a934aa7f8c0906aba099aa7010, 21,348 program bytes changed.
   The version screen still says 2.51.
 
@@ -4046,3 +4046,9 @@ asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C
 6. Patterns: record and play chromatic notes and slices; DEL + a held key; the octave on the record page; record a pattern while resampling.
 7. With /EXTRA/NORM.BIN: SHIFT + RESAMPLE opens it, measure, CANCEL. Without the folder: as before. **Ten power cycles, opening it each time.**
 8. Update back to v2.50 from the card, and forward again. Effects one by one.
+
+## Release v2.52 = test build pr9-test-A plus the version (2026-12-31)
+- Owner's hardware report on pr9-test-A: "it seems like these all work" (the list as a whole, not item by item).
+- Two bytes differ: 0x0C0F1143 (the version's last digit) and 0x0C0CE553 (the release number for add-ons, 252). SHA-256
+  71d49dad4b9aa36340fbcbbd6c4be7ceee78d2b73e95e91d71840924cdc874c9, MD5 c473842f0fec08b38cb0f5619deaa3a7, 21,347 program bytes changed.
+- baseline.json: the version site; addon-map.json: "host" 252, nothing else.

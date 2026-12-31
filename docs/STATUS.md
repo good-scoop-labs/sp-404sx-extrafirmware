@@ -1,7 +1,8 @@
 # Status
 
-What has been confirmed on hardware, and what hasn't yet. Release v2.51 = test build issue10-test-A plus the `2.51` version
-screen and the release number add-ons read (two bytes); **not confirmed on hardware yet**. Release v2.50 = v2.50 test build C, byte for byte (add-ons, the
+What has been confirmed on hardware, and what hasn't yet. Release v2.52 = test build pr9-test-A plus the `2.52` version screen and the
+release number add-ons read (two bytes). Release v2.51 = test build issue10-test-A plus the `2.51` version screen and the release number (two
+bytes; its fix was confirmed with pr9-test-A, there is no separate report on the v2.51 file). Release v2.50 = v2.50 test build C, byte for byte (add-ons, the
 `NORM` add-on, two fixes). Release v2.42 = v2.42 test build C, byte for byte (DEL +
 a held pad erases chromatic notes and slices; the octave on the pattern record page). Release v2.41 = v2.41 test build A plus the `2.41` version
 screen (one byte; a pattern's chromatic notes stop with the pattern). Release v2.40 = v2.40 test build H, byte for byte (which
@@ -13,9 +14,18 @@ version screen (one byte). Release v2.11 = the last fix test build plus the `2.1
 test build v2.10c (byte-identical).
 Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX and SP-404A run the same firmware, so this applies to both.
 
+## v2.52 (chromatic notes that kept sounding)
+
+Confirmed on hardware with test build pr9-test-A (the owner's report, 2026-12-31, for the whole list, not item by item: "it seems like these all
+work"): the three faults and v2.51's fix, and the menus, pads, backups, patterns, effects and `NORM` after most functions moved. The release file
+differs from it by two bytes and has not been run itself. Neither was run in an emulator.
+
+Open: the known issue of a stuck `POL` note (USER_GUIDE). It looked different on the recording (nothing was waiting to be played), so it is not
+counted as fixed.
+
 ## v2.51 (pads loaded twice after chop mode or `POL` goes off)
 
-Not confirmed on hardware yet, and not run in an emulator. Checked:
+Confirmed on hardware as part of pr9-test-A (above). Before that:
 - The fault was found by reading the code and shown in the host tests' model of Roland's card code; with the fix the same
   tests pass (exchange, copy and import, after chop mode and after `POL`).
 - Against v2.50, only one function's code, the version screen and the release number add-ons read differ.
