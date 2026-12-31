@@ -931,11 +931,13 @@ PLACEMENT = (
                    'chop_kept.constprop.0', 'chop_shut', 'chop_repoint', 'chop_cpath', 'chr_note', '.text.polstart',
                    'chr_page_event', 'mute_choke', '.text.polstubs', 'chr_cancel.isra.0', 'chr_keyof',
                    'chr_keydown', 'pan_pos', 'chr_free', 'chr_page', 'due', 'chr_srcbank', 'pan_open',
-                   'chr_page_enter', 'mute_close', 'chr_holdclr', 'chr_fillbrk', '.text.fillstub', 'chop_knob')),
+                   'chr_page_enter', *(('mute_close',) if DIAG else ()), 'chr_holdclr', 'chr_fillbrk', '.text.fillstub', 'chop_knob')),
     ('.vtdata', 'vt', ('vtdata_start = .;', '.rodata.chop', A4, '.chopdata', A4, 'vtdata_end = .;')),
     ('.chrk', 'chrk', ('.chrdata',)),
     ('.f11a0', 'f11a0', ('.text.kstopstub',)),           # (stubs confirmed on hardware: they stay there)
     ('.bffa0', 'bffa0', ('.text.ptnerastub',)),
+    # (chr_owner: not in diagnostics builds; mute_close leaves .vt to a longer chr_fillbrk, so chr_srcbank stays there)
+    ('.aa5f0', 'aa5f0', ('.text.recstubs', *(() if DIAG else ('chr_owner', 'mute_close')))),
     # all cleared by the first tick past the UI guard (ram_lo .. ram_hi): chop mode's slots, speeds, resampler state,
     # pan, pan glide
     ('.chopram (NOLOAD)', 'chopram', ('ram_lo = .;', '.chopram', A4, '.vbss', A4, '.pandata', A4, '.panram', A4,
