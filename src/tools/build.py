@@ -978,19 +978,32 @@ REQUESTS = {'chr_knob': 'dumptxt',               # (with chr_menu until chr_knob
 # With the add-on host the space is too tight for the packer's search: where each function goes that has no place then,
 # found offline and checked like every layout (it must be the linker's, to the byte).
 # '<item': into the gap before that fixed item, which keeps its address. A function named here that has a place gives it up.
-# (recstubs first: at its baseline address, the start of aa5f0.)
+# Since 404Next's pull request 9: annealed again over the measured sizes, with a cost on each function that leaves v2.51's
+# place. Not to move: cur_pad, show_bpm (before pad_ratio), due (before chr_srcbank): the audio path calls what follows.
 HOMES = {}
 if ADDON:
     REQUESTS.update(chr_menu='bkstr', pan_led='fxtab')
-    del REQUESTS['chr_used']                     # (92 B: it stays in chrs)
-    HOMES = {'recstubs': 'aa5f0', 'ad_msg': 'bkstr', 'ad_tick': 'dumptxt', 'chr_ledwant': 'mutea', 'chr_ledsync': 'bd7c4', 'chr_ledtick': 'be510',
-             'chr_recbank': 'mutee', 'chr_octshow': 'aa5f0', 'ad_load': 'chrd', 'ad_scan': 'chopv', 'ad_focus': 'mutea',
-             'ad_all': 'aa5f0', 'ad_find': '<chr_page', 'ad_launch': 'cf568', 'ad_event': 'be258', 'ad_req': 'chrd',
-             'chr_vstopk': '<.text.polfind', 'chr_ledmask': '<.text.polstubs', 'chr_padled': 'bdbc8', 'chr_ptnera': 'aa5f0',
-             'chr_rec': '<chr_rseek', 'chr_rec_msg': '<.text.fillstub', 'chr_kstop': 'chrb', 'rsp_rsmev': 'mutea',
-             'rsp_ptnev': 'be258', 'rsp_ptnmsg': 'be510', 'rsp_ptnmidi': '<chr_rseek', 'rsp_start': 'be404', 'rsp_idle':
-             'polf2', 'rsp_refresh': 'bdpool', 'chr_ptnmap': 'polf1', 'chop_erase': 'chrx', 'st_tick': 'pand', 'chop_cpath':
-             'polt', 'chr_holdclr': '<chop_repoint', 'chr_smpmode': '<pan_channels', 'impstub': 'aa7a8'}
+    for it in ('chr_holdget', 'chr_menu', 'chr_menu_ev', 'chr_used', 'pan_led'): del REQUESTS[it]
+    HOMES = {'ad_load': '<chr_page', 'chr_play': 'chrd', 'chop_apply': '<chop_repoint', 'st_tick': 'mutee',
+             'chop_xop': '<.text.polstubs', 'st_xop': 'chrd', 'ad_scan': '<.text.polfind', 'chr_rec': 'aa5f0',
+             'chr_ptnrec': 'chra', 'chr_release': 'chru', 'chop_plan': '<.text.polfind', 'chop_valid': 'fxtab',
+             'pol_fill': '<.text.polfind', 'chop_load_pad': 'midi', 'vari_display': '<chop_repoint', 'file_io':
+             'chopv', 'ad_launch': 'chopw', 'pol_serve': 'muteb', 'mute_show': 'bkstr', 'chr_ledwant': 'mutea',
+             'rsp_ptnev': 'be258', 'chr_show': 'polx1', 'chr_menu_ev': 'pand', 'ad_event': 'chrx', 'chop_cmd':
+             'chopy', 'chr_check': 'polt', 'chr_rread': '<chr_playmask', 'chr_owner': '<chr_playmask', 'chop_count':
+             'bdbc8', 'vari_show': 'muted', 'ad_all': 'pand', 'chr_padled': '<.text.fillstub', 'chr_ptnera':
+             '<pan_channels', 'chr_kstop': 'chrb', 'chop_unload': 'be258', 'chr_page_event': '<chr_rseek',
+             'chop_open': 'bd7c4', 'chr_keyof': 'cf568', 'chr_fillbrk': 'chopv', 'chr_menu': 'chrx', 'chr_octshow':
+             'chra', 'chr_ledsync': 'aa5f0', 'ctrl3': 'chrl', 'chr_used': 'dumptxt', 'mute_choke': 'be510',
+             'chr_keydown': 'chrs', 'chr_ledmask': 'polf1', 'chr_ptnmap': 'chrl', 'ad_tick': 'fxtab', 'chr_vstopk':
+             'mutea', 'ad_focus': 'chopm', 'bk_name': '<pan_channels', 'chr_cancel.isra.0': '<chop_repoint',
+             'rsp_rsmev': 'mutea', 'pol_closed': 'polx1', 'chop_kept.constprop.0': 'chrx', 'pan_pos': 'polx1',
+             'chr_free': 'vt', 'chop_slot': '<chr_rseek', 'ad_req': '<chr_rseek', 'chop_find': 'midi', 'chr_holdget':
+             'chrm', 'chr_ledtick': 'polt', 'rsp_ptnmsg': 'pand', 'pan_led': 'mutee', 'chop_knob': '<.text.fillstub',
+             'pan_open': '<chr_page', 'ad_msg': 'chopw', 'ad_find': 'muteb', 'rsp_refresh': 'bdpool', 'mute_close':
+             'cf568', 'rsp_start': 'be404', 'chop_erase': 'chrm', 'chop_cpath': '<chr_rseek', 'chr_holdclr': 'be510',
+             'chr_recbank': 'cf568', 'chr_rec_msg': 'be258', 'chr_smpmode': 'chry', 'rsp_ptnmidi': 'cd3fc',
+             'rsp_idle': 'polf2', 'impstub': 'aa7a8'}
 DATA_PIECES = frozenset(n for n, lo, hi, k, _ in NEW if k == 'rodata')
 DATA_SECS = frozenset({'.wsp', '.vtdata', '.chopram (NOLOAD)', *('.' + n for n in CHR_DATA)})   # no code goes in these
 assert all(it in UI_CODE for it, pc in REQUESTS.items() if pc in DATA_PIECES), 'only UI code into a data piece'
