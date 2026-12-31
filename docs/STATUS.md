@@ -1,6 +1,7 @@
 # Status
 
-What has been confirmed on hardware, and what hasn't yet. Release v2.50 = v2.50 test build C, byte for byte (add-ons, the
+What has been confirmed on hardware, and what hasn't yet. Release v2.51 = test build issue10-test-A plus the `2.51` version
+screen and the release number add-ons read (two bytes); **not confirmed on hardware yet**. Release v2.50 = v2.50 test build C, byte for byte (add-ons, the
 `NORM` add-on, two fixes). Release v2.42 = v2.42 test build C, byte for byte (DEL +
 a held pad erases chromatic notes and slices; the octave on the pattern record page). Release v2.41 = v2.41 test build A plus the `2.41` version
 screen (one byte; a pattern's chromatic notes stop with the pattern). Release v2.40 = v2.40 test build H, byte for byte (which
@@ -11,6 +12,15 @@ mute groups) plus the `2.20` version screen (two bytes). Release v2.12 = test bu
 version screen (one byte). Release v2.11 = the last fix test build plus the `2.11` version screen. Release v2.10 =
 test build v2.10c (byte-identical).
 Release v2.00 = internal build 13 plus the `2.00` version screen. The SP-404SX and SP-404A run the same firmware, so this applies to both.
+
+## v2.51 (pads loaded twice after chop mode or `POL` goes off)
+
+Not confirmed on hardware yet, and not run in an emulator. Checked:
+- The fault was found by reading the code and shown in the host tests' model of Roland's card code; with the fix the same
+  tests pass (exchange, copy and import, after chop mode and after `POL`).
+- Against v2.50, only one function's code, the version screen and the release number add-ons read differ.
+
+Open: whether this is what issue #10 reports. `FUL` on every pad, or after switching off and on, would have another cause.
 
 ## v2.50 (add-ons, `NORM`, imports)
 

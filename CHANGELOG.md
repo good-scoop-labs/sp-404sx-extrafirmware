@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.51
+
+A fix. The version screen shows `2.51`. Output `sp404sx_up.bin` SHA-256
+`2a5d01d94942dced77d4b9510a00407083ac4acd9692b09ace8afbd1ae7e311a`.
+Checked with the host tests only: not confirmed on hardware yet ([docs/STATUS.md](docs/STATUS.md)). Back up the card first.
+
+- **Fixed:** after turning chop mode or `POL` off, a pad of that bank that was exchanged, copied or imported onto before the
+  bank's pads were loaded again could go silent later, though it still counted as holding a sample; and a recording onto it
+  could stop at once with `FUL` with plenty of space left, until the unit was switched off. This may be what issue #10
+  reports; that is not confirmed.
+
 ## v2.50
 
 Add-ons, the first one (`NORM`), and two fixes. The version screen shows `2.50`. Output `sp404sx_up.bin` SHA-256

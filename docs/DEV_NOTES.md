@@ -4007,3 +4007,9 @@ asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C
 2. The same with a `POL` bank of a long sample, `POL` off.
 3. After 1 or 2, without a power cycle: exchange the pad once more, it plays; delete it and record onto it, no `FUL`.
 4. As before: chop, re-slice to fewer, chop off; `POL` on and off; every pad of the bank plays its own sample.
+
+## Release v2.51 (2026-12-31; released at the owner's request before a hardware test)
+- issue10-test-A plus two bytes: 0x0C0F1143 (the version's last digit) and 0x0C0CE553 (the release number for add-ons, 251). SHA-256
+  2a5d01d94942dced77d4b9510a00407083ac4acd9692b09ace8afbd1ae7e311a, MD5 3078097c09da19e831ae435caec8d681, 21,128 program bytes changed.
+- baseline.json: the version site; addon-map.json: "host" 251, nothing else (NORM.BIN is unchanged). docs/extrafirmware-patch.js: 629 runs.
+- **Hardware: open.** The checklist above applies to this file. When it passes, say so in STATUS.md, CHANGELOG.md, same.sh and baseline.json.

@@ -27,6 +27,7 @@ def main():
     assert v(with_text(img, 0x29, 0x33, 0x31)) == '2.30'
     assert v(with_text(img, 0x29, 0x34, 0x31)) == '2.40'
     assert v(with_text(img, 0x29, 0x35, 0x31)) == '2.50'
+    assert v(with_text(img, 0x2A, 0x35, 0x31)) == '2.51'
     for bad in (with_text(img, 0x29, 0x80, 0x31),                  # not a digit
                 bytes(img[:SITES[1] - BASE]) + b'\x00\x09' + bytes(img[SITES[1] - BASE + 2:])):   # not `add #imm,r0`
         try: v(bad)

@@ -9,8 +9,8 @@ into equal slices across its bank's pads, per-pad **mute groups** (choke) and pe
 chromatic notes and slices, patterns can be resampled, and Roland's backups keep these settings. Optional **add-ons** on
 the card add more, the first one normalizes a pad.
 
-> **Current release: v2.50** (the version screen shows `2.50`), based on Roland's system 1.07.
-> Output file: `sp404sx_up.bin`, SHA-256 `c14d85b608fa9d8f64a9ee21f8ed4e074681baf1a939df9f24641db99e54f8ee`.
+> **Current release: v2.51** (the version screen shows `2.51`), based on Roland's system 1.07.
+> Output file: `sp404sx_up.bin`, SHA-256 `2a5d01d94942dced77d4b9510a00407083ac4acd9692b09ace8afbd1ae7e311a`.
 
 ## What it adds
 
