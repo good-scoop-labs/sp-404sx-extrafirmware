@@ -4012,7 +4012,7 @@ asks parameter 5 + bank before a pad or bank is chosen (not 0: protected; 0x0C0C
 - issue10-test-A plus two bytes: 0x0C0F1143 (the version's last digit) and 0x0C0CE553 (the release number for add-ons, 251). SHA-256
   2a5d01d94942dced77d4b9510a00407083ac4acd9692b09ace8afbd1ae7e311a, MD5 3078097c09da19e831ae435caec8d681, 21,128 program bytes changed.
 - baseline.json: the version site; addon-map.json: "host" 251, nothing else (NORM.BIN is unchanged). docs/extrafirmware-patch.js: 629 runs.
-- **Hardware:** no separate report on this file; the fix was confirmed with pr9-test-A (below).
+- **Hardware:** the reporter of issue #10 runs this file without problems (2026-12-31; issue closed); the fix was also confirmed with pr9-test-A (below).
 
 ## 404Next's pull request 9: chromatic notes that kept sounding (2026-12-31, on v2.51; test build pr9-test-A; confirmed on hardware)
 - **Merged as written** (their commit 0abdb35, on v2.42). Three faults, all in v2.41 to v2.51:

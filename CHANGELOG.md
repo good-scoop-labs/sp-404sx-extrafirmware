@@ -20,8 +20,8 @@ Released after the host tests only; the fix was confirmed on hardware with v2.52
 
 - **Fixed:** after turning chop mode or `POL` off, a pad of that bank that was exchanged, copied or imported onto before the
   bank's pads were loaded again could go silent later, though it still counted as holding a sample; and a recording onto it
-  could stop at once with `FUL` with plenty of space left, until the unit was switched off. This may be what issue #10
-  reports; that is not confirmed.
+  could stop at once with `FUL` with plenty of space left, until the unit was switched off. The reporter of issue #10 confirmed
+  that v2.51 works for them.
 
 ## v2.50
 

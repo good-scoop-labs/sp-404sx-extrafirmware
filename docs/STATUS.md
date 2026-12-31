@@ -2,7 +2,7 @@
 
 What has been confirmed on hardware, and what hasn't yet. Release v2.52 = test build pr9-test-A plus the `2.52` version screen and the
 release number add-ons read (two bytes). Release v2.51 = test build issue10-test-A plus the `2.51` version screen and the release number (two
-bytes; its fix was confirmed with pr9-test-A, there is no separate report on the v2.51 file). Release v2.50 = v2.50 test build C, byte for byte (add-ons, the
+bytes; its fix was confirmed with pr9-test-A, the reporter of issue #10 runs the v2.51 file without problems). Release v2.50 = v2.50 test build C, byte for byte (add-ons, the
 `NORM` add-on, two fixes). Release v2.42 = v2.42 test build C, byte for byte (DEL +
 a held pad erases chromatic notes and slices; the octave on the pattern record page). Release v2.41 = v2.41 test build A plus the `2.41` version
 screen (one byte; a pattern's chromatic notes stop with the pattern). Release v2.40 = v2.40 test build H, byte for byte (which
@@ -25,12 +25,13 @@ counted as fixed.
 
 ## v2.51 (pads loaded twice after chop mode or `POL` goes off)
 
-Confirmed on hardware as part of pr9-test-A (above). Before that:
+Confirmed on hardware as part of pr9-test-A (above), and by the reporter of issue #10 with the release file (2026-12-31: "everything is working
+smoothly so far with no problems"). Before that:
 - The fault was found by reading the code and shown in the host tests' model of Roland's card code; with the fix the same
   tests pass (exchange, copy and import, after chop mode and after `POL`).
 - Against v2.50, only one function's code, the version screen and the release number add-ons read differ.
 
-Open: whether this is what issue #10 reports. `FUL` on every pad, or after switching off and on, would have another cause.
+Issue #10 is closed. `FUL` on every pad, or after switching off and on, would have another cause.
 
 ## v2.50 (add-ons, `NORM`, imports)
 
